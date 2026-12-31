@@ -24,6 +24,7 @@ import { ritualMarkers } from "./rituals/feed-markers.js";
 import { mountVoice, type MountedVoice } from "./voice/mount.js";
 import { engineVoiceOn } from "./voice/auto-enable.js";
 import { mountQuickVoice, type QuickVoice } from "./voice/quick-voice-mount.js";
+import { turnVoiceOn } from "./voice/voice-off.js";
 import { initialPresence, presenceView, reducePresence, type PresenceEvent } from "./presence/state.js";
 import { isContent, isPassing, type RenderMode } from "./widgets/dismiss-policy.js";
 import { answerInline, outcomeInline, shownInPill } from "./palette/routing.js";
@@ -545,7 +546,7 @@ background(listen<unknown>(EV_APPEARANCE_PREF, (event) => {
 }), "main");
 const pillWrites = createSerial();
 quick = mountQuickVoice({
-  voice: () => voiceRef.current,
+  voice: () => voiceRef.current, turnVoiceOn: () => settingsWrite(() => turnVoiceOn(settingsApi)),
   pref: presencePref,
   orb: cornerOrb,
   onCollapsed: () => {

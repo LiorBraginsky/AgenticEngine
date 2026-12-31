@@ -29,10 +29,6 @@ export function mainWayOf(usage: UsageMode | undefined): MainWay {
   return usage === "voice" ? "voice" : "keyboard";
 }
 
-export function boundHotkeys(voiceOn: boolean): HotkeyId[] {
-  return voiceOn ? [...HOTKEY_IDS] : ["palette"];
-}
-
 export function fixPalette(h: Readonly<Record<HotkeyId, string>>): Record<HotkeyId, string> {
   if (!paletteCannotTake(h.palette) && h.palette !== h.voice) return { ...h };
   return { ...h, palette: h.voice === SECONDARY_PALETTE ? DEFAULT_HOTKEYS.palette : SECONDARY_PALETTE };

@@ -8,6 +8,8 @@ import type { OrbPose } from "../presence/avatar/pose.js";
 import type { MountedVoice } from "./mount.js";
 import { createPillView } from "./pill-view.js";
 import { createCompanionView } from "./companion-view.js";
+import { VOICE_DISABLED } from "./auto-enable.js";
+import { createLinger } from "./voice-off.js";
 import { popupCompanionMenu } from "./companion-menu.js";
 import { glideWindow, type Point } from "./window-glide.js";
 import {
@@ -20,6 +22,7 @@ import {
   orbStateNow,
   parkedSpot,
   placesOn,
+  roomForBubble,
   type CompanionEffect,
   type CompanionInput,
   type CompanionMenuEntry,
@@ -58,6 +61,7 @@ const PALETTE = { width: 750, height: 474 };
 
 export interface QuickVoiceOptions {
   voice(): MountedVoice | undefined;
+  turnVoiceOn(): Promise<boolean>;
   pref: PresencePref;
   onCollapsed(): void;
   onExpanded(): void;
@@ -141,11 +145,7 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
   let mode: QuickVoiceMode = "off";
   let cmode: CompanionMode = "off";
   let summonGen = 0;
-  let lingerTimer: ReturnType<typeof setTimeout> | undefined;
-  const stopLinger = (): void => {
-    clearTimeout(lingerTimer);
-    lingerTimer = undefined;
-  };
+  const lingering = createLinger({ over: endFromPill, turnVoiceOn: () => opts.turnVoiceOn(), startVoice: () => hotkey() });
   const serial = createSerial();
   const queue = (job: () => Promise<void>): void => {
     void serial(job).catch(() => {});
@@ -247,7 +247,6 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
   const crun = (effect: CompanionEffect, from: CompanionMode, by: CompanionInput["type"]): void => {
     switch (effect) {
       case "show":
-        stopLinger();
         opts.onCollapsed();
         if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
         queue(async () => {
@@ -278,7 +277,6 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
         opts.voice()?.stop();
         return;
       case "tuck":
-        stopLinger();
         queue(async () => {
           if (cmode !== "tucked") return;
           home ??= await currentMonitor();
@@ -294,10 +292,7 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
         });
         return;
       case "tuck-later":
-        lingerTimer = setTimeout(() => {
-          lingerTimer = undefined;
-          cstep({ type: "closing-elapsed" });
-        }, ERROR_LINGER_MS);
+        lingering.start(ERROR_LINGER_MS);
         return;
       case "untuck":
         ctucked = null;
@@ -311,7 +306,6 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
       }
       case "hush": opts.voice()?.hush(); return;
       case "hide": {
-        stopLinger();
         const gen = summonGen;
         queue(async () => {
           if (gen === summonGen) {
@@ -325,22 +319,21 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
         });
         return;
       }
-      case "expand-palette":
-        stopLinger();
-        {
-          const on = activeMonitor();
-          abovePalette = false;
-          dropped = null;
-          const standing = opts.orb?.standIn(serial(() => spotOnScreen(on)));
-          queue(async () => { await standing; await expandPalette(on); });
-        }
+      case "expand-palette": {
+        const on = activeMonitor();
+        abovePalette = false;
+        dropped = null;
+        const standing = opts.orb?.standIn(serial(() => spotOnScreen(on)));
+        queue(async () => { await standing; await expandPalette(on); });
         return;
+      }
     }
   };
   function cstep(input: CompanionInput): void {
     const from = cmode;
     const next = companionStep(cmode, input);
     cmode = next.mode;
+    if (from === "closing" && cmode !== "closing") lingering.end();
     for (const e of next.effects) crun(e, from, input.type);
   }
   const pickMenu = (id: CompanionMenuId): void => {
@@ -384,7 +377,6 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
   const run = (effect: QuickVoiceEffect): void => {
     switch (effect) {
       case "show-pill":
-        stopLinger();
         opts.onCollapsed();
         if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
         queue(async () => {
@@ -419,13 +411,9 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
         return;
       }
       case "hide-pill-later":
-        lingerTimer = setTimeout(() => {
-          lingerTimer = undefined;
-          step({ type: "closing-elapsed" });
-        }, ERROR_LINGER_MS);
+        lingering.start(ERROR_LINGER_MS);
         return;
       case "expand-palette":
-        stopLinger();
         queue(async () => {
           const m = await activeMonitor();
           setLayout(false);
@@ -438,6 +426,7 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
 
   function step(input: QuickVoiceInput): void {
     const next = quickVoiceStep(mode, input);
+    if (mode === "closing" && next.mode !== "closing") lingering.end();
     mode = next.mode;
     for (const e of next.effects) run(e);
   }
@@ -531,6 +520,8 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
       return mode !== "off" || companionOnScreen(cmode);
     },
     voiceState(state, detail, active) {
+      const isOff = state === "error" && detail === VOICE_DISABLED;
+      if (!isOff) lingering.dropOffer();
       view.setState(state, detail);
       companion.setState(state, detail);
       speaking = state === "speaking";
@@ -540,6 +531,15 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
         clearOrbMute();
         step({ type: "voice-ended", error: state === "error" });
         cstep({ type: "voice-ended", error: state === "error" });
+        if (isOff && mode === "closing") lingering.offer(view);
+        else if (isOff && cmode === "closing") {
+          lingering.offer(companion);
+          queue(async () => {
+            if (cmode !== "closing" || home === null) return;
+            cplaced = roomForBubble(home, cplaced);
+            await win.setPosition(new LogicalPosition(cplaced.x, cplaced.y));
+          });
+        }
       }
     },
     presence: (view) => {

@@ -197,6 +197,7 @@ body {
   flex-direction: column;
   justify-content: flex-end;
 }
+#companion .cp-bubble[data-kind="offer"] { display: flex; flex-direction: column; align-items: center; gap: var(--ds-space-2); }
 #companion .cp-bubble[hidden] { display: none; }
 #companion .cp-bubble[data-kind="user"] { color: var(--ds-text-2); }
 #companion .cp-bubble[data-kind="error"] { color: var(--ds-bad); }

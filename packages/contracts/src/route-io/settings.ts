@@ -56,6 +56,7 @@ export interface EngineSettings {
   memory?: MemorySwitches & { since: number | null };
   limits?: MonthLimits;
   tasks?: { mode: "manual" | "auto" };
+  seeScreen?: boolean;
   proactivity: {
     prepare: Permission;
     speakFirst: Permission;

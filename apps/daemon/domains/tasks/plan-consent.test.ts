@@ -105,6 +105,7 @@ test("without a consent the task waits, says so once and sends nothing; its card
   expect((await s.row(id)).card).toMatchObject({ n: 1, answers: ["deny", "always"], ask: { kind: "plan", plan: "Some AI" } });
   s.runner.recover();
   expect([s.store.task(id)!.status, s.t.sent, s.t.told]).toStrictEqual(["waiting", 0, ["waiting"]]);
+  expect(s.store.task(id)!.modelRef).toBeNull();
 });
 
 test("Allow is kept for this sign-in and starts every task that waited for it; later tasks do not ask", async () => {

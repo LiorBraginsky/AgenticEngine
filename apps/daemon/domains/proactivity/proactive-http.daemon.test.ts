@@ -100,7 +100,7 @@ test("POST /proactive/offer: a local trigger source goes through the same policy
   expect(res.status).toBe(202);
   await fetch(url("/offer"), { method: "POST", headers: headers(), body: JSON.stringify({ trigger: { kind: "wake", id: "x", label: "" }, text: "hi." }) });
   let items: { text: string; state: string }[] = [];
-  for (let i = 0; i < 50 && items.length <= before; i++) {
+  for (const end = Date.now() + 4_000; items.length <= before && Date.now() < end; ) {
     items = ((await (await fetch(url("?after=0"), { headers: headers() })).json()) as { items: { text: string; state: string }[] }).items;
     if (items.length <= before) await Bun.sleep(10);
   }

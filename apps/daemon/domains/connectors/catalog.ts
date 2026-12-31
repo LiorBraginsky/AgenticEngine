@@ -1,10 +1,10 @@
 import type { CatalogEntryView as CatalogEntryReply } from "@agentic/contracts";
 import { isAbsolute, resolve } from "node:path";
 import { z } from "zod";
-import { hostExecPath, isDirectory, pathExists } from "@agentic/kernel";
+import { hostEnv, hostExecPath, isDirectory, pathExists } from "@agentic/kernel";
 import { parseBaseUrl } from "../models/index.js";
 import { engineExamplesArgs } from "./examples/engine-examples-server.js";
-import { AddConnectorBody, CONNECTOR_ID_RE, ENV_NAME_RE, HEADER_NAME_RE, NON_SECRET_ENV } from "./types.js";
+import { AddConnectorBody, CONNECTOR_ID_RE, type ConnectorRecord, ENV_NAME_RE, HEADER_NAME_RE, NON_SECRET_ENV } from "./types.js";
 import { zod3Issues } from "./zod3-compat.js";
 
 export const CATALOG_FIELD_RE = /^[A-Z][A-Z0-9_]{0,31}$/;
@@ -56,6 +56,9 @@ const CatalogTransport = z.discriminatedUnion("type", [
     .strict(),
 ]);
 
+const CardWords = z.object({ ask: z.string().min(1).max(120), note: z.string().min(1).max(300) }).strict();
+export type CardWords = z.infer<typeof CardWords>;
+
 export const CatalogEntry = z
   .object({
     id: z.string().regex(CONNECTOR_ID_RE),
@@ -66,6 +69,8 @@ export const CatalogEntry = z
     params: z.array(CatalogParam).max(4),
     auth: CatalogAuth,
     docs_url: z.string().url().startsWith("https://"),
+    whole_work: CardWords.optional(),
+    offer: CardWords.extend({ when: z.string().min(1).max(600) }).optional(),
   })
   .strict()
   .superRefine((e, ctx) => {
@@ -105,7 +110,36 @@ const Catalog = z.array(CatalogEntry).superRefine((entries, ctx) => {
 const NPX = "npx";
 const UVX = "uvx";
 
+export function macControlEntry(program: string | undefined): unknown[] {
+  if (!program) return [];
+  return [
+    {
+      id: "mac-control",
+      name: "Control this Mac",
+      description: "Lets Engine switch windows, press, type and scroll in your apps. It asks once for each piece of work, and again before it sends, pays or deletes.",
+      category: "utilities",
+      transport: { type: "stdio", command: program, args: [], display: { command: "mac-control (built in)", args: [] } },
+      params: [],
+      auth: { type: "none" },
+      docs_url: "https://support.apple.com/guide/mac-help/allow-accessibility-apps-to-access-your-mac-mh43185/mac",
+      whole_work: { ask: "Let Engine control this Mac?", note: "Until you finish. It still asks before it sends, pays or deletes." },
+      offer: {
+        ask: "Turn on Control this Mac?",
+        note: "Engine will be able to open apps, press and type for you. Turn it off any time in Settings → Connectors.",
+        when: "the user asks you to do something in their apps or on their screen (open or close an app or a window, switch, press, type, scroll, send), or asks you to turn on control of the Mac",
+      },
+    },
+  ];
+}
+
+export function entryOf(record: ConnectorRecord, catalog: readonly CatalogEntry[]): CatalogEntry | undefined {
+  const { transport } = record;
+  if (transport.type !== "stdio") return undefined;
+  return catalog.find((e) => e.transport.type === "stdio" && e.transport.display !== undefined && e.transport.command === transport.command);
+}
+
 export const RAW_CATALOG: unknown[] = [
+  ...macControlEntry(hostEnv()["AGENTIC_MAC_CONTROL"]),
   // Token, not OAuth: no registration_endpoint in https://github.com/.well-known/oauth-authorization-server/login/oauth
   {
     id: "github",

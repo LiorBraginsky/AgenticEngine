@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { chosenPolicy, type ConnectorRecord, type Policy } from "./types.js";
+import { chosenPolicy, isConversationOnly, type ConnectorRecord, type Policy } from "./types.js";
 
 export interface ConnectorTool {
   name: string;
@@ -10,6 +10,7 @@ export interface ConnectorTool {
   destructive?: true;
   appUri?: string;
   modelVisible: boolean;
+  conversationOnly?: true;
 }
 
 const RawTool = z
@@ -58,6 +59,7 @@ export function parseTools(raw: unknown[]): ConnectorTool[] {
       ...(t.data.annotations?.destructiveHint === true ? { destructive: true as const } : {}),
       ...(appUri ? { appUri } : {}),
       modelVisible: visibility === undefined || visibility.includes("model"),
+      ...(isConversationOnly(t.data._meta?.["engine"]) ? { conversationOnly: true as const } : {}),
     });
   }
   return out;

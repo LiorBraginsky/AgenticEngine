@@ -250,6 +250,7 @@ async function engineCall(body: z.infer<typeof AppsCallBody>, deps: ConnectorsHt
   if (!args.success) return err(400, "bad_body", "approval_id must be a UUID");
   const approval = gate.pending.take(args.data.approval_id);
   if (!approval) return err(404, "not_found", "this approval has expired or was already answered");
+  if (always && approval.kind !== undefined) return err(403, "not_allowed", "this can be allowed only once");
   if (body.tool_name === DENY_TOOL) {
     console.log(`[connectors] approval declined on the card: ${approval.connectorId}/${approval.toolName}`);
     return Response.json({ result: { content: [{ type: "text", text: "Cancelled. Nothing ran." }] } });

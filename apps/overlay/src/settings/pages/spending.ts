@@ -2,7 +2,7 @@ import { background } from "../../lifecycle/background.js";
 import { mountUsagePanel } from "../usage-panel.js";
 import { panelRoot, type SettingsPage } from "./page.js";
 
-export const usage: SettingsPage = {
+export const spending: SettingsPage = {
   mount(host, { api, head }) {
     const period = document.createElement("div");
     period.id = "usage-period";

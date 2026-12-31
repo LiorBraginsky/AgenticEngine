@@ -5,7 +5,7 @@ import { mountTaskFolders } from "../task-folders.js";
 import { mountTasksMode } from "../tasks-mode.js";
 import { panelRoot, type SettingsPage } from "./page.js";
 
-export const tasks: SettingsPage = {
+export const permissions: SettingsPage = {
   cards: (view, draft, _ui, cb) => [proactivitySection(view, draft, cb)],
   mount(host, { api }) {
     const root = panelRoot("tasks-root", "Tasks");

@@ -108,10 +108,44 @@ test("the chart says each day to the pointer and to the keyboard, the list tells
   await all.getByText("$5.68", { exact: true }).waitFor();
   await s.getByRole("radio", { name: "List", exact: true }).click();
   const months = await s.locator(".us-list tbody tr").allInnerTexts();
-  expect(months.map((t) => t.split("\t").at(-1)?.trim())).toStrictEqual(["$2.68", "$3.00"]);
+  expect(months.map((t) => t.split("\t").at(-1)?.trim())).toStrictEqual(["$2.68\nplus 2 calls with unknown cost", "$3.00"]);
   await e.shot(s, "usage-list");
   expect(asked).toStrictEqual(["day"]);
   await s.setViewportSize({ width: 640, height: 480 });
   expect(await s.locator("#settings-main").evaluate((n) => n.scrollWidth - n.clientWidth)).toBe(0);
   await e.shot(s, "usage-small");
+}, T);
+
+test("the list keeps the day and the sum in sight in a narrow window, and every day of the month is on the page", async () => {
+  const e = (engine = await Engine.start());
+  const days = new Date(NOW.getFullYear(), NOW.getMonth() + 1, 0).getDate();
+  const names = ["claude-sonnet-5-5", "claude-opus-5-6", "claude-haiku-5-5", "a-model-with-a-long-name", "gpt-6-luna", "gemini-neon", "grok-5"];
+  const rows = Array.from({ length: days }, (_, i) => names.map((model, n) => row(new Date(NOW.getFullYear(), NOW.getMonth(), i + 1), model, (["task", "conversation", "memory"] as const)[n % 3]!, 107.25 - n)))
+    .flat().concat(row(new Date(NOW.getFullYear(), NOW.getMonth(), days), "claude-haiku-5-5", "memory", 0, { calls: 2, cost: { usd: null, unknownCalls: 2 } }));
+  await e.context.route((u) => u.pathname === "/settings/usage", (route) => route.fulfill({ json: { since: BEFORE.getTime(), rows } satisfies UsageDaysReply }));
+  const s = await usagePage(e);
+  await s.getByRole("radio", { name: "List", exact: true }).click();
+  const box = s.locator(".us-scroll");
+  const outside = (): Promise<string[]> => box.evaluate((n) => {
+    const own = n.getBoundingClientRect();
+    return [...n.querySelectorAll("tr > :is(:first-child, :last-child)")].filter((c) => {
+      const at = c.getBoundingClientRect();
+      const top = n.ownerDocument.elementFromPoint(at.x + at.width / 2, at.y + at.height / 2);
+      return at.left < own.left - 0.5 || at.right > own.right + 0.5 || (top !== null && n.contains(top) && !c.contains(top));
+    }).map((c) => c.textContent ?? "");
+  });
+  for (const width of [640, 720]) {
+    await s.setViewportSize({ width, height: 480 });
+    for (const by of ["Work", "Model", "Service"]) {
+      await s.getByRole("radio", { name: by, exact: true }).click();
+      for (const left of [0, 9999]) {
+        await box.evaluate((n, to) => { n.scrollLeft = to; }, left);
+        expect({ width, by, left, outside: await outside() }).toStrictEqual({ width, by, left, outside: [] });
+      }
+    }
+  }
+  expect(await box.evaluate((n) => n.scrollHeight - n.clientHeight)).toBe(0);
+  expect(await s.locator(".us-list tbody tr").count()).toBe(days);
+  expect(await s.locator("#settings-main").evaluate((n) => n.scrollWidth - n.clientWidth)).toBe(0);
+  await e.shot(s, "usage-list-small");
 }, T);

@@ -73,6 +73,7 @@ function list({ paid, times }: Spending, span: SpendSpan): HTMLElement {
     el("tbody", undefined, lines),
   ]);
   const scroll = el("div", "us-scroll", [table]);
+  new window.ResizeObserver(() => scroll.toggleAttribute("data-wide", scroll.scrollWidth > scroll.clientWidth)).observe(scroll);
   scroll.tabIndex = 0;
   scroll.setAttribute("role", "region");
   scroll.setAttribute("aria-label", nameOf("usage-activity"));

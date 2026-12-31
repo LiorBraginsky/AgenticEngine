@@ -82,3 +82,9 @@ test("a finished task that wrote a file offers it, and is asked about once", asy
   expect(await markers.list()[0]!.task!.file!.open()).toBe(true);
   expect(files).toEqual([idOf(1)]);
 });
+
+test("a task that the person did not allow to finish is news, but not a ready one", async () => {
+  const { markers } = setup(task(1, { status: "done", notAllowed: true, endedAt: NOW }));
+  await markers.refresh();
+  expect(markers.list().map((m) => [m.task?.status, m.task?.look, m.task?.line])).toEqual([["done", "denied", "Not allowed"]]);
+});

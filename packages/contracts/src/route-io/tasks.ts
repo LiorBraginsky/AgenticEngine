@@ -61,6 +61,7 @@ export const TaskRow = z.object({
   id: z.uuid(),
   title: z.string(),
   status: z.enum(TASK_STATUSES),
+  notAllowed: z.literal(true).optional(),
   model: TaskModel.optional(),
   reason: z.enum(TASK_FAILURES).nullable(),
   retryAt: z.number().nullable(),

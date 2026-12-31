@@ -252,3 +252,14 @@ test("words are one line without invisible marks, and not longer than the card h
   expect(said[0]).not.toMatch(/[\n\u202E]/);
   expect(said[0]!.length).toBeLessThanOrEqual(400);
 });
+
+test("the model is told when the person did not allow the last step of a task", async () => {
+  const n = news();
+  const id = add("Save the notes", "working");
+  store.addStep(id, { kind: "tool", status: "done", name: "write_file", input: "{}" }, clock);
+  db.query("UPDATE task_steps SET answer = 'deny' WHERE task_id = ? AND kind = 'tool'").run(id);
+  db.query("UPDATE tasks SET status = 'done', result = 'I could not save them.', ended_at = ? WHERE id = ?").run(++clock, id);
+  n.poke();
+  await until("the message", () => said.length === 1);
+  expect(sent().tasks[0]!.state).toBe("the user did not allow its last step");
+});

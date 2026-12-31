@@ -149,7 +149,7 @@ export class TaskNews {
     const failure = this.d.failure(task);
     return {
       title: visibleText(task.title),
-      state: task.status === "done" ? "done" : "did not finish",
+      state: this.d.store.endedNotAllowed(task) ? "the user did not allow its last step" : task.status === "done" ? "done" : "did not finish",
       ...(failure === undefined ? {} : { why: failure }),
       ...(task.result === null ? {} : { result: visibleText(cut(task.result, resultChars)) }),
     };

@@ -195,3 +195,24 @@ test("a failed task stays in the list however many tasks ended after it, in the 
   const { tasks } = await list();
   expect([tasks.length, tasks[0]!.title, tasks.at(-1)!.id]).toStrictEqual([ENDED_TASKS_MAX + 2, "failed last", failed]);
 });
+
+test("a done task whose last step the person did not allow says so; one that did something after the no is done", async () => {
+  const id = create("A");
+  const step = (answer: "deny" | null): void => {
+    end(id, "working", null, 2);
+    const n = store.addStep(id, tool("write_file", { path: "/d/a.md" }), 2)!;
+    db.query("UPDATE task_steps SET answer = ? WHERE task_id = ? AND n = ?").run(answer, id, n);
+    store.addStep(id, { kind: "model", status: "done", output: "words" }, 2);
+  };
+  const notAllowed = async () => [(await list()).tasks[0]!.notAllowed, (await view(id)).task.notAllowed];
+  step("deny");
+  expect(await notAllowed()).toStrictEqual([undefined, undefined]);
+  end(id, "done", "I could not save it", 3);
+  expect(await notAllowed()).toStrictEqual([true, true]);
+  step(null);
+  end(id, "done", "saved elsewhere", 3);
+  expect(await notAllowed()).toStrictEqual([undefined, undefined]);
+  step("deny");
+  end(id, "failed", null, 4);
+  expect(await notAllowed()).toStrictEqual([undefined, undefined]);
+});

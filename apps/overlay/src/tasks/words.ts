@@ -112,6 +112,10 @@ export function stepText(step: TaskStepLine): string {
   return step.status === "unknown" ? `Stopped partway: ${toolText(call, "now")}` : toolText(call, "now");
 }
 
+const NOT_ALLOWED = "Not allowed";
+export const lookOf = (task: TaskRow): TaskRow["status"] | "denied" => (task.notAllowed === true ? "denied" : task.status);
+export const endedText = (task: TaskRow, done: string): string => (task.notAllowed === true ? NOT_ALLOWED : done);
+
 const whom = (task: TaskRow): string => task.awayFrom ?? "this task’s AI";
 
 export function lineOf(task: TaskRow): string {
@@ -119,7 +123,7 @@ export function lineOf(task: TaskRow): string {
   switch (task.status) {
     case "waiting": return withCost(task.card === null ? "Waiting for you" : wants(task.card.ask), false);
     case "failed": return `Didn't finish: ${failedWords(task)}`;
-    case "done": return withCost("Ready", true);
+    case "done": return withCost(endedText(task, "Ready"), true);
     case "stopped": return withCost("Stopped", true);
     case "working":
       if (task.pausedBy === "offline") return withCost("Paused: no internet", false);
@@ -285,7 +289,7 @@ export function helpText(task: TaskRow): string | undefined {
 
 export function stateText(task: TaskRow, now: number): string {
   const paused = task.retryAt !== null || (task.pausedBy ?? null) !== null;
-  const words = { waiting: "Needs you", failed: "Didn’t finish", working: paused ? "Paused" : "Working", done: "Done", stopped: "Stopped" }[task.status];
+  const words = { waiting: "Needs you", failed: "Didn’t finish", working: paused ? "Paused" : "Working", done: endedText(task, "Done"), stopped: "Stopped" }[task.status];
   const ended = task.status !== "working" && task.status !== "waiting";
   return [words, task.status === "done" ? undefined : agoText(task.endedAt ?? task.updatedAt, now), costText(task.cost, ended)].filter((s) => s !== undefined).join(" · ");
 }

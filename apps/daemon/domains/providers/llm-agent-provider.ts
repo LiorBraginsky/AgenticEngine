@@ -118,7 +118,7 @@ export interface LlmAgentProviderOptions {
   connectorToolPort?: ConnectorToolPort;
   engineToolPort?: EngineToolPort;
   clock?: Clock;
-  rules?: () => readonly string[];
+  rules?: () => string;
   automaticFacts?: () => AutomaticFacts;
   outsideText?: OutsideText;
 }
@@ -248,7 +248,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
       const gate = connectorPort?.approvals;
       const answersCard = hooks?.threadId !== undefined && gate?.pending.forThread(hooks.threadId).some((ap) => ap.cardShownAt !== undefined);
       const sections = (parts: string[]): string => parts.filter((x) => x.length > 0).join("\n\n");
-      const fixedSystemText = sections([basePrompt, renderRules(opts.rules ?? (() => [])), renderToday(opts.clock ?? systemClock)]);
+      const fixedSystemText = sections([basePrompt, renderRules(opts.rules ?? (() => "")), renderToday(opts.clock ?? systemClock)]);
       const lastingSystemText = sections([fixedSystemText, renderMemorySection(facts.slice(0, lastingCount)), renderPageSection(state?.page ?? [])]);
       const replyLanguage = inbound.trigger === "user" || goesOn ? renderReplyLanguage(await hooks?.language?.()) : "";
       const systemPromptText = sections([lastingSystemText, replyLanguage, engineSection, renderThisTurn(model.ref, input, inbound.trigger === "external" && !goesOn, enginePort !== undefined, hooks?.speechModels?.()), notDone([]) ?? "", renderRecordsSection(state?.records ?? []), actionSection, memorySection]);

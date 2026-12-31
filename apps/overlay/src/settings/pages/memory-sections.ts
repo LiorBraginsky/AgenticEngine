@@ -53,7 +53,7 @@ const pageOf = ({ id, title, description }: SectionDescriptor): SettingsPage => 
     const { hosts, sections, liveness } = memoryOf(ctx);
     const box = setting(INSIDE[id], panelRoot(`${id}-root`, title, "mem-root"));
     box.append(hosts[id]);
-    host.append(...(id === "now" ? [] : [lead(description)]), box);
+    host.append(...(id === "now" || id === "rules" ? [] : [lead(description)]), box);
     return {
       onOpen(): void {
         if (sections.current() === id) {

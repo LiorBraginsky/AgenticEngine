@@ -4,7 +4,7 @@ import type { RulesResult } from "./api.js";
 import { NOTIFICATION_MS } from "../ui/index.js";
 import { createRuleNotes, DONE_NOTE_MS, SAVED_NOTE_MS } from "./notes.js";
 
-const ok: RulesResult = { kind: "ok", view: { rules: [], unused: 0, notices: [] } };
+const ok: RulesResult = { kind: "ok", view: { text: "", unused: 0, notices: [] } };
 const notice = (kind: RuleNote["kind"] = "saved"): RuleNotice => ({ id: crypto.randomUUID(), kind, text: "Always include <b>prices</b>." });
 
 function setup(reply: () => Promise<RulesResult> = () => Promise.resolve(ok)) {

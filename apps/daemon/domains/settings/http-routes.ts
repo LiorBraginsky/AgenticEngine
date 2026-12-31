@@ -73,7 +73,7 @@ export function settingsRoutes(deps: SettingsHttpDeps): HttpSurfaceBinding<"sett
       },
       "settings.usage": (_req, { url }) => usageRoute(deps, url.searchParams.get("from"), url.searchParams.get("by")),
       "settings.turns": () => turnsRoute(deps),
-      ...rulesRoutes({ ...(deps.rules ? { rules: deps.rules } : {}), ...(deps.changes ? { changes: deps.changes } : {}), readJson: (r) => readJson(r) }),
+      ...rulesRoutes({ ...(deps.rules ? { rules: deps.rules } : {}), ...(deps.changes ? { changes: deps.changes } : {}), readJson }),
       ...engineModelsRoutes({ ...(deps.engineModels ? { engineModels: deps.engineModels } : {}), settings: deps.settings, readJson: (r) => readJson(r) }),
     },
     fallback: (_req, { url }) => {

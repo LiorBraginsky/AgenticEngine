@@ -33,7 +33,7 @@ let actions: unknown[];
 let problem: TaskFailure | undefined;
 let answer: ((request: ModelRequest) => string) | undefined;
 let models: (string | null)[];
-let rules: string[];
+let rules: string;
 let plan: ModelClient["taskPlan"];
 let consent: string | undefined;
 let overLimit: boolean;
@@ -65,7 +65,7 @@ beforeEach(() => {
   saidAt = 0;
   actions = [];
   models = [];
-  rules = [];
+  rules = "";
   plan = undefined;
   consent = undefined;
   overLimit = false;
@@ -303,10 +303,10 @@ test("the task's model gets the rules that stand when it works, between its prom
     await ended(store.tasks(["working", "done"], 100).find((t) => t.id.startsWith(task!))!.id);
     return String(requestOfTurn(requests, brief).system);
   };
-  rules = ["Always include prices."];
+  rules = "Always include prices.\nNo jokes.";
   const ruled = await systemOf("Compare two apps.");
-  expect(ruled).toMatch(/^You are doing one background task[^]+\n- Always include prices\.\n\nToday is [^\n]+$/);
-  rules = [];
+  expect(ruled).toMatch(/^You are doing one background task[^]+\n```\nAlways include prices\.\nNo jokes\.\n```\n\nToday is [^\n]+$/);
+  rules = "";
   expect(await systemOf("Compare two more.")).not.toContain("standing rules");
 });
 
@@ -541,7 +541,7 @@ test("a database of a newer Engine leaves the feature off and untouched", () => 
     db: newer,
     home: dir,
     dataDir: dir,
-    rules: () => [],
+    rules: () => "",
     mode: () => mode,
     model: () => undefined,
     knowsModel: () => false,

@@ -29,7 +29,7 @@ interface Daemon {
   down: boolean;
   posts: { url: string; body: unknown }[];
   gets: string[];
-  rules: string[];
+  rules: string;
   postStatus?: number;
   hold(): void;
   release(): void;
@@ -49,7 +49,7 @@ function daemon(messages = history(70, NOW), facts: DistilledFactView[] = [fact(
     down: false,
     posts: [],
     gets: [],
-    rules: ["Always include prices.", "Answer in two sentences."],
+    rules: "- Always include prices.\n- Answer in two sentences.\n",
     fetchFn: (url, init) => {
       if (d.down) return Promise.reject(new Error("connection refused"));
       const u = new URL(url);
@@ -57,9 +57,8 @@ function daemon(messages = history(70, NOW), facts: DistilledFactView[] = [fact(
         const body = JSON.parse(String(init.body)) as { fact_id?: string; replacement?: string; line_id?: string };
         d.posts.push({ url: u.pathname, body });
         if (u.pathname === "/settings/rules/edit") {
-          const { rule, text } = body as { rule?: string; text?: string | null };
-          d.rules = d.rules.flatMap((r) => (r !== rule ? [r] : typeof text === "string" ? [text] : []));
-          return Promise.resolve(Response.json({ rules: d.rules, unused: 0, notices: [] }));
+          d.rules = (body as { text?: string }).text ?? "";
+          return Promise.resolve(Response.json({ text: d.rules, unused: 0, notices: [] }));
         }
         if (d.postStatus !== undefined) return Promise.resolve(new Response(null, { status: d.postStatus }));
         if (u.pathname === "/memory/now/remove") d.now = { ...d.now, lines: d.now.lines.filter((l) => l.id !== body.line_id) };
@@ -72,7 +71,7 @@ function daemon(messages = history(70, NOW), facts: DistilledFactView[] = [fact(
         const reply = u.pathname === "/memory/facts"
           ? { facts: d.facts }
           : u.pathname === "/memory/now" ? d.now
-          : u.pathname === "/settings/rules" ? { rules: d.rules, unused: 0, notices: [] }
+          : u.pathname === "/settings/rules" ? { text: d.rules, unused: 0, notices: [] }
           : d.conv.page(u.searchParams.get("before") ?? undefined, Number(u.searchParams.get("limit") ?? "30"));
         return new Response(JSON.stringify(reply), { status: 200 });
       };
@@ -794,7 +793,13 @@ test("Facts: when the engine goes while Find has the keys, the field goes and th
   expect(document.activeElement).toBe(els.back);
 });
 
-test("Rules is a section too: the list is read on opening and on coming back, and a rule is changed and removed there", async () => {
+const rulesField = (els: MemoryControllerEls): HTMLTextAreaElement => els.rules.querySelector("textarea")!;
+const typeRules = (els: MemoryControllerEls, text: string): void => {
+  rulesField(els).value = text;
+  rulesField(els).dispatchEvent(new window.Event("input", { bubbles: true }) as unknown as Event);
+};
+
+test("Rules is a section too: the text is read on opening and on coming back, and is changed there", async () => {
   const d = daemon();
   const { c, els, keys } = make(d);
   keys.append(els.rules);
@@ -802,26 +807,21 @@ test("Rules is a section too: the list is read on opening and on coming back, an
   expect(d.gets).toEqual([]);
   section(els, "rules").click();
   await settle();
-  const rules = (): (string | null)[] => [...els.rules.querySelectorAll(".rules-text")].map((e) => e.textContent);
-  const press = (name: string): void => [...els.rules.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent) === name)!.click();
+  const press = (name: string): void => [...els.rules.querySelectorAll("button")].find((b) => b.textContent === name)!.click();
   expect([els.title.textContent, els.rules.hidden]).toEqual(["Rules", false]);
-  expect(rules()).toEqual(["Always include prices.", "Answer in two sentences."]);
-  press("Edit: Always include prices.");
-  els.rules.querySelector("input")!.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }) as unknown as Event);
-  expect([c.view(), els.rules.querySelector("input")]).toEqual(["rules", null]);
-  press("Edit: Always include prices.");
-  els.rules.querySelector("input")!.value = "Always include prices in euros.";
+  expect(rulesField(els).value).toBe("- Always include prices.\n- Answer in two sentences.\n");
+  typeRules(els, "Always include prices in euros.\n");
+  rulesField(els).dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }) as unknown as Event);
+  expect(c.view()).toBe("rules");
   c.onShown();
   await settle();
   press("Save");
   await settle();
-  press("Remove: Answer in two sentences.");
-  await settle();
-  expect(d.rules).toEqual(["Always include prices in euros."]);
-  d.rules.push("No jokes.");
+  expect(d.rules).toBe("Always include prices in euros.\n");
+  d.rules += "- No jokes.\n";
   c.onShown();
   await settle();
-  expect(rules()).toEqual(["Always include prices in euros.", "No jokes."]);
+  expect(rulesField(els).value).toBe("Always include prices in euros.\n- No jokes.\n");
   c.home();
   await settle();
   expect(els.rules.hidden).toBe(true);
@@ -837,26 +837,27 @@ test("Rules follow the connection: gone with the engine, back with it", async ()
   c.onLivenessState("unreachable");
   await settle();
   expect(els.rules.textContent).toContain("I couldn't read your rules.");
+  expect(rulesField(els).closest("[hidden]")).not.toBeNull();
   d.down = false;
   c.onLivenessState("connected");
   await settle();
-  expect(els.rules.querySelectorAll("li")).toHaveLength(2);
+  expect([rulesField(els).closest("[hidden]"), rulesField(els).value]).toEqual([null, d.rules]);
   expect(els.rules.textContent).not.toContain("couldn't");
 });
 
-test("Rules: leaving in the middle of an edit ends it, and opening reads the rules again", async () => {
+test("Rules: leaving with unsaved text keeps it, and opening says that the rules changed meanwhile", async () => {
   const d = daemon();
   const { c, els } = make(d);
   c.open("rules");
   await settle();
-  els.rules.querySelector<HTMLButtonElement>('[aria-label="Edit: Always include prices."]')!.click();
-  els.rules.querySelector("input")!.value = "Always inc";
+  typeRules(els, "Always inc");
   els.back.click();
-  d.rules.push("No jokes.");
+  d.rules += "- No jokes.\n";
   c.open("rules");
   await settle();
-  expect(els.rules.querySelectorAll("input")).toHaveLength(0);
-  expect([...els.rules.querySelectorAll(".rules-text")].map((e) => e.textContent)).toEqual(["Always include prices.", "Answer in two sentences.", "No jokes."]);
+  expect(rulesField(els).value).toBe("Always inc");
+  expect(els.rules.textContent).toContain("Rules changed meanwhile. Your text is not saved yet.");
+  expect(els.rules.querySelector<HTMLElement>(".empty")!.hidden).toBe(true);
 });
 
 test("Facts: Find keeps a fact that is being edited in sight", async () => {

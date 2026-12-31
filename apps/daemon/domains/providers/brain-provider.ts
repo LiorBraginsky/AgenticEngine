@@ -18,7 +18,7 @@ export interface BrainProviderOptions {
   memoryActionPort?: MemoryActionPort;
   connectorToolPort?: ConnectorToolPort;
   engineToolPort?: EngineToolPort;
-  rules?: () => readonly string[];
+  rules?: () => string;
   automaticFacts?: () => AutomaticFacts;
   outsideText?: OutsideText;
   env?: Record<string, string | undefined>;

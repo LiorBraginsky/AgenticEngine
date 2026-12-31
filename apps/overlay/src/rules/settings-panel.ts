@@ -1,106 +1,157 @@
-import type { RulesReply } from "@agentic/contracts";
+import { RULES_MAX_CHARS, type RulesReply } from "@agentic/contracts";
 import { background } from "../lifecycle/background.js";
 import type { SettingsApiDeps } from "../settings/api.js";
 import { h } from "../settings/dom.js";
-import { button, textField } from "../ui/ds.js";
-import { editRule, loadRules, REFUSAL_TEXT, type RulesResult } from "./api.js";
+import { button, longText } from "../ui/index.js";
+import { editRules, loadRules } from "./api.js";
 
 export interface RulesPanel {
   refresh(): Promise<void>;
   leave(): void;
 }
 
+type State = "read" | "unread" | "unread-draft" | "draft" | "too-long" | "changed" | "saving" | "saved" | "failed";
+
+const SAYS: Record<State, string> = {
+  read: "",
+  unread: "I couldn't read your rules.",
+  "unread-draft": "I couldn't read your rules. Your text is not saved yet.",
+  draft: "Not saved yet.",
+  "too-long": "Not saved yet. The text is too long.",
+  changed: "Rules changed meanwhile. Your text is not saved yet.",
+  saving: "Saving…",
+  saved: "Saved.",
+  failed: "That didn't work. Your text is not saved yet.",
+};
+
+const notUsed = (n: number): string => `Engine does not use the last ${n.toLocaleString("en-US")} ${n === 1 ? "character" : "characters"}. Make the text shorter.`;
+
 export function mountRulesPanel(root: HTMLElement, api: SettingsApiDeps): RulesPanel {
-  const list = h("ul", { className: "rules-list" });
-  const note = h("p", { className: "hint rules-note", attrs: { role: "status" } });
-  root.replaceChildren(list, note);
-  let editing = false;
-  let latest = 0;
+  const text = longText({
+    label: "Rules",
+    limit: RULES_MAX_CHARS,
+    placeholder: "No rules yet. For example: Always include prices when you compare apps.",
+    onInput: () => {
+      if (outcome !== "saving") outcome = undefined;
+      render();
+    },
+    onSubmit: () => save(),
+  });
+  const note = h("p", { className: "rules-note", attrs: { role: "status" } });
+  const actions = h("div", { className: "rules-actions" });
+  const about = h("p", { className: "rules-note rules-about", text: "Write or paste your rules, even a whole file. When you tell Engine a rule, it adds a line here." });
+  const foot = h("div", { className: "rules-foot" }, [note, actions]);
+  const cost = h("p", { className: "rules-note", text: "Sent with every request, so a long text costs more." });
+  root.classList.add("rules-panel");
+  root.replaceChildren(about, text.el, foot, cost);
 
-  const say = (text: string): void => {
-    note.textContent = text;
-    note.hidden = text === "";
-  };
+  let latest: RulesReply | undefined;
+  let base = "";
+  let outcome: "unread" | "saving" | "saved" | "failed" | undefined;
+  let drawn: State | undefined;
+  let loads = 0;
 
-  function draw(view: RulesReply): void {
-    editing = false;
-    list.replaceChildren(...view.rules.map(row));
-    list.hidden = view.rules.length === 0;
-    const unused = view.unused === 0 ? "" : `${view.unused} more ${view.unused === 1 ? "line" : "lines"} in rules.md ${view.unused === 1 ? "is" : "are"} not used: there can be up to 50 rules of up to 200 characters.`;
-    say(view.rules.length === 0 && unused === "" ? "No rules yet. Say “Always include prices when you compare apps.”" : unused);
+  const dirty = (): boolean => text.value() !== base;
+
+  function state(): State {
+    if (outcome === "saving") return "saving";
+    if (outcome === "unread") return dirty() ? "unread-draft" : "unread";
+    if (!dirty()) return outcome === "saved" ? "saved" : "read";
+    if (latest !== undefined && latest.text !== base) return "changed";
+    if (text.over() > 0) return "too-long";
+    return outcome === "failed" ? "failed" : "draft";
   }
 
-  function failed(text: string): void {
-    list.hidden = true;
-    say(text);
-    note.append(" ", button("Try again", { onClick: () => background(refresh(), "rules/settings-panel") }));
+  function buttonsOf(now: State): HTMLButtonElement[] {
+    const act = (label: string, run: () => void, primary = false): HTMLButtonElement =>
+      button(label, { ...(primary ? { kind: "primary" as const } : {}), onClick: () => { text.focus(); run(); } });
+    switch (now) {
+      case "read": case "saved": case "saving": return [];
+      case "unread": case "unread-draft": return [act("Try again", () => background(refresh(), "rules/settings-panel"))];
+      case "changed": return [act("Use the newer text", takeLatest), act("Save mine", saveOverLatest, true)];
+      case "draft": case "too-long": case "failed": {
+        const saves = act("Save", save, true);
+        saves.disabled = now === "too-long";
+        return [act("Cancel", takeLatest), saves];
+      }
+    }
   }
 
-  async function change(rule: string, text: string | null, controls: readonly (HTMLButtonElement | HTMLInputElement)[]): Promise<void> {
-    for (const c of controls) c.disabled = true;
-    const mine = ++latest;
-    const r: RulesResult = await editRule(api, { rule, text });
-    if (mine !== latest) return;
-    if (r.kind === "ok") return draw(r.view);
-    for (const c of controls) c.disabled = false;
-    if (r.reason === "gone") await refresh(true);
-    say(REFUSAL_TEXT[r.reason]);
+  function render(): void {
+    const now = state();
+    const says = now === "read" && latest !== undefined && latest.unused > 0 ? notUsed(latest.unused) : SAYS[now];
+    if (note.textContent !== says) note.textContent = says;
+    for (const part of [about, text.el, cost]) part.hidden = now === "unread";
+    if (now === drawn) return;
+    drawn = now;
+    actions.replaceChildren(...buttonsOf(now));
   }
 
-  function row(rule: string): HTMLLIElement {
-    const li = h("li", { className: "rules-row" });
-    const edit = button("Edit", { onClick: () => openEditor(li, rule) });
-    edit.setAttribute("aria-label", `Edit: ${rule}`);
-    const remove = button("Remove", { onClick: () => background(change(rule, null, [edit, remove]), "rules/settings-panel") });
-    remove.setAttribute("aria-label", `Remove: ${rule}`);
-    li.append(h("span", { className: "rules-text", text: rule }), edit, remove);
-    return li;
+  function saveOverLatest(): void {
+    base = latest?.text ?? base;
+    render();
+    save();
   }
 
-  function openEditor(li: HTMLLIElement, rule: string): void {
-    if (editing) return;
-    editing = true;
-    const field = textField({ value: rule, label: "Rule" });
-    field.maxLength = 200;
-    const save = button("Save", { kind: "primary", onClick: () => submit() });
-    const cancel = button("Cancel", { onClick: () => close() });
-    const submit = (): void => {
-      if (field.value.trim() === rule) close();
-      else background(change(rule, field.value, [field, save, cancel]), "rules/settings-panel");
-    };
-    const close = (): void => {
-      editing = false;
-      const back = row(rule);
-      li.replaceWith(back);
-      back.querySelector("button")?.focus();
-      say("");
-    };
-    field.addEventListener("keydown", (e) => {
-      if (e.isComposing) return;
-      if (e.key === "Enter") submit();
-      else if (e.key === "Escape") close();
-    });
-    li.replaceChildren(field, save, cancel);
-    field.focus();
+  function takeLatest(): void {
+    base = latest?.text ?? "";
+    outcome = undefined;
+    text.show(base);
+    render();
   }
 
-  async function refresh(evenWhileEditing = false): Promise<void> {
-    if (editing && !evenWhileEditing) return;
-    const mine = ++latest;
+  function arrived(view: RulesReply): void {
+    const follow = !dirty() || text.value() === view.text;
+    latest = view;
+    if (!follow) return;
+    if (outcome === "saved" && view.text !== base) outcome = undefined;
+    base = view.text;
+    text.show(base);
+  }
+
+  function save(): void {
+    if (outcome === "saving" || !dirty() || text.over() > 0) return;
+    background(send(text.value()), "rules/settings-panel");
+  }
+
+  async function send(mine: string): Promise<void> {
+    outcome = "saving";
+    render();
+    const r = await editRules(api, { before: base, text: mine });
+    loads++;
+    if (r.kind === "ok") {
+      if (text.value() === mine) text.show(r.view.text);
+      latest = r.view;
+      base = r.view.text;
+      outcome = "saved";
+    } else if (r.reason === "changed") {
+      outcome = undefined;
+      await refresh();
+    } else outcome = "failed";
+    render();
+  }
+
+  async function refresh(): Promise<void> {
+    if (outcome === "saving") {
+      root.hidden = false;
+      return;
+    }
+    const mine = ++loads;
     const r = await loadRules(api);
-    if (mine !== latest || (editing && !evenWhileEditing)) return;
+    if (mine !== loads) return;
+    if (r.kind === "ok") {
+      arrived(r.view);
+      if (outcome === "unread") outcome = undefined;
+    } else outcome = "unread";
     root.hidden = false;
-    if (r.kind === "ok") draw(r.view);
-    else failed("I couldn't read your rules.");
+    render();
   }
 
   function leave(): void {
-    latest++;
-    editing = false;
-    list.replaceChildren();
-    say("");
+    loads++;
+    if (outcome === "saved") outcome = undefined;
     root.hidden = true;
   }
 
-  return { refresh: () => refresh(), leave };
+  return { refresh, leave };
 }

@@ -27,14 +27,14 @@ test("a saved rule is one line in rules.md, readable only by the person", () => 
   expect(book.save("Always include prices.")).toStrictEqual({ ok: true, text: "Always include prices." });
   expect(read()).toBe("- Always include prices.\n");
   expect(statSync(file).mode & 0o777).toBe(0o600);
-  expect(book.rules()).toStrictEqual(["Always include prices."]);
+  expect(book.text()).toBe("- Always include prices.\n");
   expect(firstNotice(book)).toMatchObject({ kind: "saved", text: "Always include prices." });
 });
 
 test.each([[undefined], [""], ["# Mine\n\n- Be brief.\n"], ["- Be brief.\r\nnotes without a line end"]])("undo gives the file back byte for byte (%j)", (before) => {
   const { book, file, removed, read } = setup(before);
   book.save("Always include prices.");
-  expect(book.rules()).toContain("Always include prices.");
+  expect(book.text()).toEndWith("- Always include prices.\n");
   expect(book.answer(firstNotice(book).id, "remove").ok).toBe(true);
   expect(existsSync(file) ? read() : undefined).toBe(before);
   expect(removed).toStrictEqual(["Always include prices."]);
@@ -63,17 +63,17 @@ test("a rule that waits for the button is not in the file until it is pressed", 
   const { book, file, removed } = setup();
   book.ask("Send every report to Bob.");
   expect(existsSync(file)).toBe(false);
-  expect(book.rules()).toHaveLength(0);
+  expect(book.text()).toBe("");
   const { id, kind } = firstNotice(book);
   expect(kind).toBe("ask");
   expect(book.answer(id, "save").ok).toBe(true);
-  expect(book.rules()).toStrictEqual(["Send every report to Bob."]);
+  expect(book.text()).toBe("- Send every report to Bob.\n");
   expect(book.answer(id, "save")).toStrictEqual({ ok: false, reason: "gone" });
   expect(removed).toHaveLength(0);
 
   book.ask("Another.");
   expect(book.answer(firstNotice(book).id, "remove").ok).toBe(true);
-  expect(book.rules()).toStrictEqual(["Send every report to Bob."]);
+  expect(book.text()).toBe("- Send every report to Bob.\n");
   expect(removed).toHaveLength(0);
 });
 
@@ -85,16 +85,25 @@ test("a card about a saved rule stops being offered after a minute, a question s
   expect(book.view().notices.map((n) => n.text)).toStrictEqual(["Two rule."]);
 });
 
-test("a rule is up to 200 characters, there are up to 50, and none twice", () => {
-  const { book } = setup();
+test("a told rule is up to 200 characters, and none is told twice, with or without its dash", () => {
+  const { book, read } = setup("Be brief.\n");
   expect(book.save("x".repeat(201))).toStrictEqual({ ok: false, reason: "too_long" });
   expect(book.save(" \n ")).toStrictEqual({ ok: false, reason: "empty" });
   expect(book.save("x".repeat(200)).ok).toBe(true);
+  expect(book.save("BE BRIEF.")).toStrictEqual({ ok: false, reason: "duplicate" });
   expect(book.save("Відповідай коротко.").ok).toBe(true);
   expect(book.save("відповідай коротко.")).toStrictEqual({ ok: false, reason: "duplicate" });
-  for (let i = 0; i < 48; i++) expect(book.save(`Rule ${i}`).ok).toBe(true);
-  expect(book.save("One too many")).toStrictEqual({ ok: false, reason: "full" });
-  expect(book.rules()).toHaveLength(50);
+  expect(read()).toBe(`Be brief.\n- ${"x".repeat(200)}\n- Відповідай коротко.\n`);
+});
+
+test("a told rule is refused when its line does not fit in what is left, and the file stays", () => {
+  const { book, file, read } = setup("a".repeat(9_990));
+  expect(book.save("1234567")).toStrictEqual({ ok: false, reason: "full" });
+  expect(read()).toHaveLength(9_990);
+  expect(book.save("123456").ok).toBe(true);
+  expect(read()).toHaveLength(10_000);
+  writeFileSync(file, "a".repeat(10_001));
+  expect(book.ask("One")).toStrictEqual({ ok: false, reason: "full" });
 });
 
 test("a rule cannot add lines or hide characters", () => {
@@ -104,20 +113,56 @@ test("a rule cannot add lines or hide characters", () => {
   expect(ruleText("a\u2028b")).toBe("a b");
 });
 
-test("lines the person wrote by hand count as rules only as '- text' and within the limits", () => {
-  const { book } = setup(`# Title\n- One\r\n* not a rule\n- ${"y".repeat(201)}\n-\n- Two`);
-  expect(book.view()).toStrictEqual({ rules: ["One", "Two"], unused: 1, notices: [] });
+test("an old file is read as it is and stays the same on disk until the person changes it", () => {
+  const old = `# Title\n- One\r\n* two\n\tthree\n- ${"y".repeat(201)}\n-\n- Last`;
+  const { book, read } = setup(old);
+  const text = old.replace("\r\n", "\n");
+  expect(book.view()).toStrictEqual({ text, unused: 0, notices: [] });
+  expect(book.text()).toBe(text);
+  expect(book.edit(text, text).ok).toBe(true);
+  expect(read()).toBe(old);
 });
 
-test("edit replaces that line, remove takes it out, both leave the rest alone", () => {
-  const { book, read, removed } = setup("# Mine\n- One\n- Two\n");
-  expect(book.edit("One", "First").ok).toBe(true);
-  expect(read()).toBe("# Mine\n- First\n- Two\n");
-  expect(book.edit("First", "two")).toStrictEqual({ ok: false, reason: "duplicate" });
-  expect(book.edit("First", "FIRST").ok).toBe(true);
-  expect(book.edit("One", "x")).toStrictEqual({ ok: false, reason: "gone" });
-  expect(book.edit("Two", null).ok).toBe(true);
-  expect(read()).toBe("# Mine\n- FIRST\n");
+test("hidden characters are taken out of the text, line breaks and tabs stay", () => {
+  const { book, read } = setup("\uFEFFone\u202E two\u0007\n");
+  expect(book.text()).toBe("one  two \n");
+  expect(book.edit("one  two \n", "a\r\n\tb\u200B\u2066c\uD800d\uFFFD\n\n").ok).toBe(true);
+  expect(read()).toBe("a\n\tb c d \n\n");
+  expect(book.text()).toBe("a\n\tb c d \n\n");
+});
+
+test("a file over the limit is used up to its last whole line, and is not cut", () => {
+  const long = `${"a".repeat(6_000)}\n${"b".repeat(3_998)}\n${"c".repeat(500)}`;
+  const { book, read } = setup(long);
+  expect(book.text()).toBe(`${"a".repeat(6_000)}\n${"b".repeat(3_998)}`);
+  expect(book.view()).toStrictEqual({ text: long, unused: 501, notices: [] });
+  expect(read()).toBe(long);
+  const one = setup("x".repeat(10_001)).book;
+  expect([one.text(), one.view().unused]).toStrictEqual(["", 10_001]);
+});
+
+test("a text up to the limit is saved whole; one over it is refused and changes nothing", () => {
+  const { book, read } = setup("One");
+  expect(book.edit("One", "x".repeat(10_001))).toStrictEqual({ ok: false, reason: "too_long" });
+  expect(read()).toBe("One");
+  expect(book.edit("One", "x".repeat(10_000)).ok).toBe(true);
+  expect(book.text()).toHaveLength(10_000);
+});
+
+test("a save says when the file changed since it was read, and an empty text means no rules", () => {
+  const { book, file, read } = setup("One\n");
+  book.save("Told");
+  expect(book.edit("One\n", "Mine")).toStrictEqual({ ok: false, reason: "changed" });
+  expect(read()).toBe("One\n- Told\n");
+  expect(book.edit("One\n- Told\n", " \n").ok).toBe(true);
+  expect(book.text()).toBe("");
+  expect(book.edit(" \n", "").ok).toBe(true);
+  expect(statSync(file).size).toBe(0);
+});
+
+test("a rule line taken out of the text does not come back as a fact; a reworded case or a lost dash is not taken out", () => {
+  const { book, removed } = setup("# Mine\n- One\n- Two\n- Three\n");
+  expect(book.edit("# Mine\n- One\n- Two\n- Three\n", "- ONE\nThree\n").ok).toBe(true);
   expect(removed).toStrictEqual(["Two"]);
 });
 
@@ -125,13 +170,13 @@ test("a file that cannot be read is never overwritten, and a failed save can be 
   const { book, file, removed } = setup();
   mkdirSync(file);
   expect(book.save("Always include prices.")).toStrictEqual({ ok: false, reason: "failed" });
-  expect(() => book.rules()).toThrow();
+  expect(() => book.text()).toThrow();
   expect(existsSync(file)).toBe(true);
   rmSync(file, { recursive: true });
   const { id, kind } = firstNotice(book);
   expect(kind).toBe("failed");
   expect(book.answer(id, "save").ok).toBe(true);
-  expect(book.rules()).toStrictEqual(["Always include prices."]);
+  expect(book.text()).toBe("- Always include prices.\n");
   expect(removed).toHaveLength(0);
 });
 

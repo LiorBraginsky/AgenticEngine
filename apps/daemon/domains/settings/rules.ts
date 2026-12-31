@@ -1,13 +1,17 @@
 import { join } from "node:path";
-import { RULE_MAX_CHARS, RULES_MAX, type RuleNote, type RuleRefusal, type RulesReply } from "@agentic/contracts";
+import { RULE_MAX_CHARS, RULES_MAX_CHARS, type RuleNote, type RuleRefusal, type RulesReply } from "@agentic/contracts";
 import { pathExists, readText, removeFile, writeFileAtomic } from "@agentic/kernel";
 
 export const RULES_FILENAME = "rules.md";
 const NOTICES_MAX = 4;
 const SAVED_NOTICE_MS = 60_000;
-const UNPRINTABLE = /[\p{Cc}\p{Zl}\p{Zp}\u200B\u200E\u200F\u202A-\u202E\u2060-\u2069\uFEFF]+/gu;
+const UNPRINTABLE = String.raw`[\p{Cc}\p{Cs}\p{Zl}\p{Zp}\u200B\u200E\u200F\u202A-\u202E\u2060-\u2069\uFEFF\uFFFD]`;
+const IN_A_RULE = new RegExp(`${UNPRINTABLE}+`, "gu");
+const IN_THE_TEXT = new RegExp(`(?:(?![\\n\\t])${UNPRINTABLE})+`, "gu");
 
 export type RuleResult = { ok: true; text: string } | { ok: false; reason: RuleRefusal };
+
+export type RuleEdit = { ok: true } | { ok: false; reason: RuleRefusal };
 
 interface Change {
   before: string | null;
@@ -26,12 +30,20 @@ export interface RuleBookOptions {
 }
 
 export function ruleText(raw: string): string {
-  return raw.replace(UNPRINTABLE, " ").replace(/\s+/g, " ").trim();
+  return raw.replace(IN_A_RULE, " ").replace(/\s+/g, " ").trim();
 }
 
-const ruleOf = (line: string): string => (line.startsWith("- ") ? ruleText(line.slice(2)) : "");
+const textOf = (raw: string): string => raw.replace(/^\uFEFF/, "").replaceAll("\r\n", "\n").replace(IN_THE_TEXT, " ");
+const bare = (line: string): string => ruleText(line.replace(/^\s*- /, ""));
 const usable = (rule: string): boolean => rule !== "" && rule.length <= RULE_MAX_CHARS;
 const sameRule = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
+const listed = (text: string): string[] => text.split("\n").filter((l) => l.startsWith("- ")).map(bare).filter(usable);
+
+const withLine = (text: string, rule: string): string => `${text}${text === "" || text.endsWith("\n") ? "" : "\n"}- ${rule}\n`;
+
+function wholeLinesThatFit(text: string): string {
+  return text.length <= RULES_MAX_CHARS ? text : text.slice(0, Math.max(0, text.lastIndexOf("\n", RULES_MAX_CHARS)));
+}
 
 export class RuleBook {
   private readonly path: string;
@@ -43,15 +55,16 @@ export class RuleBook {
     this.now = opts.now ?? Date.now;
   }
 
-  rules(): string[] {
-    return this.split(this.read()).rules;
+  text(): string {
+    const used = wholeLinesThatFit(this.current());
+    return used.trim() === "" ? "" : used;
   }
 
   view(): RulesReply {
-    const { rules, unused } = this.split(this.read());
+    const text = this.current();
     const oldest = this.now() - SAVED_NOTICE_MS;
     const notices = this.notices.filter((n) => n.kind !== "saved" || n.at >= oldest);
-    return { rules, unused, notices: notices.map(({ id, kind, text }) => ({ id, kind, text })) };
+    return { text, unused: text.length - wholeLinesThatFit(text).length, notices: notices.map(({ id, kind, text }) => ({ id, kind, text })) };
   }
 
   save(raw: string): RuleResult {
@@ -77,12 +90,21 @@ export class RuleBook {
     return done;
   }
 
-  edit(rule: string, raw: string | null): RuleResult {
-    if (raw === null) return this.remove(rule);
-    const text = ruleText(raw);
-    const refused = this.refusal(raw, rule);
-    if (refused !== undefined) return { ok: false, reason: refused };
-    return this.replaceLine(rule, text);
+  edit(before: string, raw: string): RuleEdit {
+    const text = textOf(raw);
+    if (text.length > RULES_MAX_CHARS) return { ok: false, reason: "too_long" };
+    let current: string;
+    try {
+      current = this.current();
+    } catch {
+      return { ok: false, reason: "failed" };
+    }
+    if (current === text) return { ok: true };
+    if (current !== before) return { ok: false, reason: "changed" };
+    if (!this.write(text)) return { ok: false, reason: "failed" };
+    const kept = new Set(text.split("\n").map((l) => bare(l).toLowerCase()));
+    for (const rule of listed(current)) if (!kept.has(rule.toLowerCase())) this.opts.onRemoved?.(rule);
+    return { ok: true };
   }
 
   private accept(notice: Notice): RuleResult {
@@ -107,9 +129,18 @@ export class RuleBook {
   }
 
   private remove(rule: string): RuleResult {
-    const removed = this.replaceLine(rule, null);
-    if (removed.ok) this.opts.onRemoved?.(removed.text);
-    return removed;
+    let lines: string[];
+    try {
+      lines = (this.read() ?? "").split("\n");
+    } catch {
+      return { ok: false, reason: "failed" };
+    }
+    const at = lines.findLastIndex((l) => bare(l) === rule);
+    if (at < 0) return { ok: false, reason: "gone" };
+    lines.splice(at, 1);
+    if (!this.write(lines.join("\n"))) return { ok: false, reason: "failed" };
+    this.opts.onRemoved?.(rule);
+    return { ok: true, text: rule };
   }
 
   private add(raw: string): { ok: true; text: string; change: Change } | { ok: false; reason: RuleRefusal } {
@@ -117,47 +148,31 @@ export class RuleBook {
     if (refused !== undefined) return { ok: false, reason: refused };
     const text = ruleText(raw);
     const before = this.read();
-    const gap = before === null || before === "" || before.endsWith("\n") ? "" : "\n";
-    const after = `${before ?? ""}${gap}- ${text}\n`;
+    const after = withLine(before ?? "", text);
     return this.write(after) ? { ok: true, text, change: { before, after } } : { ok: false, reason: "failed" };
   }
 
-  private refusal(raw: string, instead?: string): RuleRefusal | undefined {
+  private refusal(raw: string): RuleRefusal | undefined {
     const text = ruleText(raw);
     if (text === "") return "empty";
     if (text.length > RULE_MAX_CHARS) return "too_long";
-    let rules: string[];
+    let current: string;
     try {
-      rules = this.rules();
+      current = this.current();
     } catch {
       return "failed";
     }
-    if (rules.some((r) => r !== instead && sameRule(r, text))) return "duplicate";
-    return instead === undefined && rules.length >= RULES_MAX ? "full" : undefined;
-  }
-
-  private replaceLine(rule: string, text: string | null): RuleResult {
-    let lines: string[];
-    try {
-      lines = (this.read() ?? "").split("\n");
-    } catch {
-      return { ok: false, reason: "failed" };
-    }
-    const at = lines.findIndex((l) => ruleOf(l) === rule);
-    if (at < 0) return { ok: false, reason: "gone" };
-    lines.splice(at, 1, ...(text === null ? [] : [`- ${text}`]));
-    return this.write(lines.join("\n")) ? { ok: true, text: text ?? rule } : { ok: false, reason: "failed" };
-  }
-
-  private split(content: string | null): { rules: string[]; unused: number } {
-    const written = (content ?? "").split("\n").map(ruleOf).filter((r) => r !== "");
-    const rules = written.filter(usable).slice(0, RULES_MAX);
-    return { rules, unused: written.length - rules.length };
+    if (current.split("\n").some((l) => sameRule(bare(l), text))) return "duplicate";
+    return withLine(current, text).length > RULES_MAX_CHARS ? "full" : undefined;
   }
 
   private tell(n: Pick<Notice, "kind" | "text" | "change">): void {
     if (!usable(n.text)) return;
     this.notices = [...this.notices, { ...n, id: crypto.randomUUID(), at: this.now() }].slice(-NOTICES_MAX);
+  }
+
+  private current(): string {
+    return textOf(this.read() ?? "");
   }
 
   private read(): string | null {

@@ -74,7 +74,7 @@ test("every control on every Settings page has a name tied to it", async () => {
   await e.context.route((u) => u.pathname === "/connectors", (r) => (r.request().method() === "GET" ? r.fulfill({ headers: cors, json: { connectors: [
     { id: "notes", name: "Notes", enabled: true, source: "manual", status: "ready", transport: { type: "http", url: "https://notes.example/mcp" }, tools: [{ name: "find", title: "Find", policy: "ask", read_only: false, has_app: false }], default_tools: [] },
   ] } }) : r.fallback()));
-  await e.context.route((u) => u.pathname === "/settings/rules", (r) => (r.request().method() === "GET" ? r.fulfill({ headers: cors, json: { rules: ["Be short"], unused: 0, notices: [] } }) : r.fallback()));
+  await e.context.route((u) => u.pathname === "/settings/rules", (r) => (r.request().method() === "GET" ? r.fulfill({ headers: cors, json: { text: "Be short", unused: 0, notices: [] } }) : r.fallback()));
   await e.context.route((u) => u.pathname === "/settings", async (route) => {
     if (route.request().method() !== "GET") return route.fallback();
     const response = await route.fetch({ url: `http://127.0.0.1:${e.port}/settings` });
@@ -111,7 +111,7 @@ async function loaded(s: Page): Promise<void> {
   for (const at of ["[data-model]", ".cx-tools", "#task-mode-root .tasks-choice", ".us-legend li", "[data-who-log]", "[data-item]", "[data-silenced]"]) await s.locator(at).first().waitFor({ state: "attached" });
 }
 
-const MEMORY = { now: "[data-line-id]", history: ".feed-row", facts: ".fact-row", rules: ".rules-row" } as const;
+const MEMORY = { now: "[data-line-id]", history: ".feed-row", facts: ".fact-row", rules: "textarea" } as const;
 async function memoryLoaded(s: Page): Promise<void> {
   for (const id of ["now", "history", "facts", "rules"] as const) {
     await show(s, id);

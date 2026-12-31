@@ -6,6 +6,7 @@
 .st-page .mem-root > .mem-body { overflow: visible; padding-bottom: 0; }
 .st-page .mem-now > .mem-banner { margin: calc(6px - var(--ds-space-7)) 0 var(--ds-space-7); font: inherit; }
 .st-page .mem-now > .mem-now-groups { gap: var(--ds-space-7); }
+.st-page .rules-about { margin-top: calc(6px - var(--ds-space-7)); }
 
 main[data-tab="history"]:not([data-finding]) { overflow: hidden; padding-bottom: 0; }
 .st-page[data-tab="history"] { flex: 1; min-height: 0; }

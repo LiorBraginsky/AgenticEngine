@@ -153,7 +153,7 @@ export async function startFull(settings: Record<string, unknown> = {}): Promise
       "/memory/facts": FACTS,
       "/memory/conversation": HISTORY,
       "/proactive/status": PROACTIVE,
-      "/settings/rules": { rules: ["Always include prices.", "Answer in two sentences unless I ask for more."], unused: 0, notices: [] },
+      "/settings/rules": { text: "- Always include prices.\n- Answer in two sentences unless I ask for more.\n", unused: 0, notices: [] },
       "/settings/turns": turns(names),
       "/settings/usage": usage(names),
       "/settings/voice-models": { ...voice, canDownload: true, inUse: [names.voices.en], states: { ...voice.states, [names.voices.en]: { state: "installed", bytes: 330_000_000 }, [names.voices.uk]: { state: "installed", bytes: 80_000_000 }, [names.unused]: { state: "installed", bytes: 90_000_000 } } },

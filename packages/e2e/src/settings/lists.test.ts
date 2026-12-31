@@ -71,10 +71,11 @@ test("no Settings page opens a list of the system, and the old ones are all here
   const found: Partial<Record<PageId, string[]>> = {};
   for (const id of PAGE_IDS) {
     await show(s, id);
+    if (id === "get-models") await s.locator('[name="model-sort"]').waitFor();
     expect({ id, native: await s.locator("#settings-main select:visible").count() }).toEqual({ id, native: 0 });
     const names = await s.locator("#settings-main .dd-trigger:visible").evaluateAll((all) => all.map((n) => n.getAttribute("name") ?? ""));
     if (names.length > 0) found[id] = names;
   }
-  expect(found).toEqual({ voice: [`menu voice-language easy ${recommendedVoice("en")}`, "replyLanguage", "microphone-silence"], memory: ["memory-model"], spending: ["limit-total"], limits: ["limit-task", "limit-conversation", "limit-memory"], advanced: ["provider-brain", "endpoint-brain", "provider-memory", "provider-fast"] });
+  expect(found).toEqual({ voice: [`menu voice-language easy ${recommendedVoice("en")}`, "replyLanguage", "microphone-silence"], memory: ["memory-model"], "get-models": ["model-sort"], spending: ["limit-total"], limits: ["limit-task", "limit-conversation", "limit-memory"], advanced: ["provider-brain", "endpoint-brain", "provider-memory", "provider-fast"] });
   expect(await s.locator("#settings-main select").count()).toBe(0);
 }, T);

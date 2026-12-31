@@ -1,8 +1,8 @@
 import { icon, sidebar } from "../ui/ds.js";
-import { pageInfo, TABS, tabOf, type PageId, type TabId } from "./page-list.js";
+import { isInner, pageInfo, TABS, tabOf, type InnerId, type PageId, type TabId } from "./page-list.js";
 
 const STORAGE_KEY = "settings.tab";
-const LEGACY: Readonly<Record<string, TabId>> = { model: "models", appearance: "look", privacy: "memory", advanced: "general", about: "general" };
+const LEGACY: Readonly<Record<string, TabId>> = { model: "models", appearance: "look", privacy: "memory", advanced: "general", about: "general", tasks: "permissions", usage: "spending", limits: "spending" };
 
 export function isTabId(v: unknown): v is TabId {
   return TABS.some((t) => t.id === v);
@@ -77,19 +77,19 @@ export function mountTabs(host: HTMLElement, main: HTMLElement, deps: TabsDeps =
   return { current: () => page, select, footer };
 }
 
-export function mountTitle(title: HTMLElement, back: HTMLButtonElement, open: (id: PageId, from: PageId) => void): (id: PageId, from: PageId) => void {
+export function mountTitle(title: HTMLElement, back: HTMLButtonElement, open: (id: TabId, from: InnerId) => void): (id: PageId, from: PageId) => void {
   let up: TabId | undefined;
-  let at: PageId = "general";
+  let at: InnerId | undefined;
   const upLabel = document.createElement("span");
   back.append(icon("back", 14), upLabel);
   back.addEventListener("click", () => {
-    if (up !== undefined) open(up, at);
+    if (up !== undefined && at !== undefined) open(up, at);
   });
   return (id, from) => {
     const { label, inside, alsoFrom } = pageInfo(id);
     title.textContent = label;
     if (id !== from) up = from === alsoFrom ? alsoFrom : inside;
-    at = id;
+    at = isInner(id) ? id : undefined;
     back.hidden = inside === undefined;
     upLabel.textContent = up === undefined ? "" : pageInfo(up).label;
     if (inside !== undefined) back.focus();

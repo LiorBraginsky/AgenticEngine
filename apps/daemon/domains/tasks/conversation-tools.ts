@@ -120,7 +120,7 @@ const STATE_WORDS: Record<TaskStatus, string> = {
   stopped: "stopped",
 };
 
-const OVER_LIMIT = "waiting: this month's spending limit is reached; it goes on when the user changes that in Settings, Limits, or next month";
+const OVER_LIMIT = "waiting: this month's spending limit is reached; it goes on when the user changes that in Settings, Spending, Limits, or next month";
 
 const FAILURE_WORDS: Record<TaskFailure, string> = {
   key: "the AI connection did not accept its key or sign-in",

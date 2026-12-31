@@ -623,7 +623,7 @@ describe("VoiceHub — default-off flag", () => {
       };
       hub.message(ws, JSON.stringify({ type: "voice_start", reply_lang: "en" }));
       expect(built).toBe(0);
-      expect(sent.some((m) => m.type === "voice_error" && m.code === "voice_disabled")).toBe(true);
+      expect(sent.some((m) => m.type === "voice_error" && m.code === "voice_disabled" && m.message.includes("Settings → Voice and language"))).toBe(true);
       expect(sent.at(-1)).toEqual({ type: "voice_state", state: "error", detail: "voice_disabled" });
       hub.close(ws);
     } finally {

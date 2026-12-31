@@ -454,10 +454,12 @@ test("the prompt names up to 10 open tasks, oldest first, and is empty before th
 
 test("a task held by the month's limit is never called working, neither when it starts nor in the prompt nor when read", async () => {
   overLimit = true;
-  const waits = "waiting: this month's spending limit is reached";
+  const waits = "waiting: this month's spending limit is reached; it goes on when the user changes that in Settings, Spending, Limits";
   const { task, state } = await use("task_start", { title: "Held", brief: "Compare two note apps." });
   expect(state).toStartWith(waits);
-  expect((await use("task_read", { task })).state).toStartWith(waits);
+  const held = await use("task_read", { task });
+  expect(held.state).toStartWith(waits);
+  expect(held.waits_for?.["for"]).toContain("in Settings, Spending, Limits");
   expect(tasks.tools.promptSection!("th", true)).toContain(`"Held": ${waits}`);
   overLimit = false;
   expect(await use("task_read", { task })).toMatchObject({ state: "working", ai: expect.stringContaining("from Fake") });

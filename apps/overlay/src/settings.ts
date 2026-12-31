@@ -41,7 +41,7 @@ async function main(): Promise<void> {
     tabs.select(id);
     const asked = id === "models" ? mainEl.querySelector<HTMLElement>('[data-one-key][data-open="true"]') : null;
     if (asked !== null) reveal("services", asked);
-    else reveal(id === "models" ? "services" : from === "voice-models" ? from : "advanced");
+    else reveal(id === "models" ? "services" : from);
   });
   const tabs = mountTabs(byId("settings-sidebar"), mainEl, {
     storage: localStorage,
@@ -70,6 +70,7 @@ async function main(): Promise<void> {
   const controller: SettingsController = createSettingsController({
     api,
     root,
+    open: tabs.select,
     onConn: showConn,
     ...Object.assign({}, ...all.map((p) => p.controls)) as PageHooks["controls"],
     onDraft: (draft) => all.forEach((p) => p.onDraft?.(draft)),

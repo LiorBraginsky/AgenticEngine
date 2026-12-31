@@ -66,7 +66,7 @@ test("the reply language is picked by keyboard and by mouse, reaches the engine,
 test("no Settings page opens a list of the system, and the old ones are all here", async () => {
   const e = (engine = await startFull());
   const s = await openSettings(e);
-  await s.locator('[name="my-memory-model"]').waitFor({ state: "attached" });
+  await s.locator('[name="memory-model"]').waitFor({ state: "attached" });
   await s.locator(".cx-tools").first().waitFor({ state: "attached" });
   const found: Partial<Record<PageId, string[]>> = {};
   for (const id of PAGE_IDS) {
@@ -75,6 +75,6 @@ test("no Settings page opens a list of the system, and the old ones are all here
     const names = await s.locator("#settings-main .dd-trigger:visible").evaluateAll((all) => all.map((n) => n.getAttribute("name") ?? ""));
     if (names.length > 0) found[id] = names;
   }
-  expect(found).toEqual({ voice: [`menu voice-language easy ${recommendedVoice("en")}`, "replyLanguage"], limits: ["limit-total", "limit-task", "limit-conversation", "limit-memory", "microphone-silence"], models: ["my-memory-model"], advanced: ["provider-brain", "endpoint-brain", "provider-memory", "provider-fast"] });
+  expect(found).toEqual({ voice: [`menu voice-language easy ${recommendedVoice("en")}`, "replyLanguage", "microphone-silence"], memory: ["memory-model"], limits: ["limit-total", "limit-task", "limit-conversation", "limit-memory"], advanced: ["provider-brain", "endpoint-brain", "provider-memory", "provider-fast"] });
   expect(await s.locator("#settings-main select").count()).toBe(0);
 }, T);

@@ -100,13 +100,13 @@ const STRAY = `(() => {
 const ON_PAGE = `[...new Set([...document.querySelectorAll("#settings-main [data-setting]")].filter((n) => n.checkVisibility() && n.getBoundingClientRect().height > 0).map((n) => n.dataset.setting))]`;
 
 async function loaded(s: Page): Promise<void> {
-  for (const at of ["[data-model]", ".cx-tools", "#rules-root li", "#tasks-root .tasks-choice", ".us-scroll", "[data-who-log]", "#installed-models-root .em-others > *", "[data-silenced]"]) await s.locator(at).first().waitFor({ state: "attached" });
+  for (const at of ["[data-model]", ".cx-tools", "#rules-root li", "#task-mode-root .tasks-choice", ".us-scroll", "[data-who-log]", "#installed-models-root .em-others > *", "[data-silenced]"]) await s.locator(at).first().waitFor({ state: "attached" });
 }
 
 test("every control in Settings belongs to a setting the search knows, and every such setting is on its page", async () => {
   const e = (engine = await startFull());
   const s = await openSettings(e);
-  await show(s, "usage");
+  await show(s, "spending");
   await loaded(s);
   const known: string[] = SETTINGS.map((x) => x.id);
   const stray = async (): Promise<string[]> => {
@@ -142,7 +142,7 @@ const FOUND = `(() => {
 test("search finds every setting by its name and leads to it", async () => {
   const e = (engine = await startFull());
   const s = await openSettings(e);
-  await show(s, "usage");
+  await show(s, "spending");
   await loaded(s);
   const search = s.getByPlaceholder("Find a setting");
   await s.evaluate(`new MutationObserver(() => { const now = ${FOUND}; if (now.id !== undefined) globalThis.lastFound = now; }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ["data-found"] })`);
@@ -195,7 +195,7 @@ test("search by keyboard: Command F, arrows and Enter pick, Escape goes back, an
 
   await s.keyboard.press("Control+f");
   await s.keyboard.type("microphone conv");
-  expect(await options.allInnerTexts()).toEqual(["Voice conversation\nVoice"]);
+  expect(await options.allInnerTexts()).toEqual(["Voice conversation\nVoice and language"]);
   await s.keyboard.press("Enter");
   const box = s.locator('input[name="voice-enabled"]');
   await waitFor("the switch focused", async () => (await box.evaluate((n) => n === n.ownerDocument.activeElement)) || undefined);
@@ -207,10 +207,10 @@ test("search by keyboard: Command F, arrows and Enter pick, Escape goes back, an
   expect(await s.locator(".st-found").innerText()).toContain("No setting called “teapot”.");
   expect(await status.textContent()).toBe("No setting called “teapot”.");
   await s.locator('.ds-side-item[data-id="voice"]').click();
-  expect([await search.inputValue(), await s.locator(".st-found").isVisible(), await s.locator("#settings-title").innerText()]).toEqual(["", false, "Voice"]);
+  expect([await search.inputValue(), await s.locator(".st-found").isVisible(), await s.locator("#settings-title").innerText()]).toEqual(["", false, "Voice and language"]);
   await search.fill("teapot");
-  await s.keyboard.press("Control+7");
-  expect([await search.inputValue(), await s.getByRole("heading", { level: 1 }).innerText()]).toEqual(["", "Tasks"]);
+  await s.keyboard.press("Control+5");
+  expect([await search.inputValue(), await s.getByRole("heading", { level: 1 }).innerText()]).toEqual(["", "Permissions"]);
 }, T);
 
 test("a setting that is not on the page now still leads to its page", async () => {
@@ -219,7 +219,7 @@ test("a setting that is not on the page now still leads to its page", async () =
   const s = await openSettings(e);
   await s.getByPlaceholder("Find a setting").fill("how tasks work");
   await s.keyboard.press("Enter");
-  expect(await s.getByRole("heading", { level: 1 }).innerText()).toBe("Tasks");
+  expect(await s.getByRole("heading", { level: 1 }).innerText()).toBe("Permissions");
   expect(await s.locator("#settings-title").evaluate((n) => n === n.ownerDocument.activeElement)).toBe(true);
 }, T);
 
@@ -263,7 +263,7 @@ test("Advanced opens inside General and leads back; an old saved tab and a link 
   await show(s, "look");
   await s.evaluate(`window.__TAURI_INTERNALS__.invoke("plugin:event|emit_to", { target: { kind: "AnyLabel", label: "settings" }, event: "settings://focus", payload: { section: "my-models" } })`);
   await waitFor("the Models page again", async () => (await at())[0] === "Models" || undefined);
-  for (const [old, now] of [["appearance", "Look"], ["model", "Models"], ["privacy", "Memory"], ["advanced", "General"], ["about", "General"], ["tasks", "Tasks"]] as const) {
+  for (const [old, now] of [["appearance", "Look"], ["model", "Models"], ["privacy", "Memory"], ["advanced", "General"], ["about", "General"], ["tasks", "Permissions"], ["usage", "Spending"], ["limits", "Spending"]] as const) {
     await s.evaluate(`localStorage.setItem("settings.tab", ${JSON.stringify(old)})`);
     await s.reload();
     await s.getByText("Engine connected").waitFor();

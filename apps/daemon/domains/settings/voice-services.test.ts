@@ -57,7 +57,7 @@ test("OpenAI's voice service and its key in Settings name one provider, and the 
   const openai = listed(connections(SPEECH_ADAPTERS), "openai");
   expect(provider).toBeString();
   expect(openai?.keyProvider).toBe(provider);
-  expect(openai?.terms).toEqual({ text: expect.stringContaining("does not keep"), at: "https://developers.openai.com/api/docs/guides/your-data" });
+  expect(openai?.terms).toEqual({ text: expect.stringMatching(/not keep your recordings\. It keeps messages and answers for up to 30 days.* or longer/), at: "https://developers.openai.com/api/docs/guides/your-data" });
 });
 
 test("a service with a starter voice lists exactly the languages that voice speaks", () => {
@@ -101,6 +101,28 @@ test("Grok's voice says the same about kept data as its chat, and starts with a 
   expect(grok?.starter?.languages).not.toContain("uk");
 });
 
+test("Google's saved key alone makes it neither hear nor speak; only a connected and chosen service does", () => {
+  const settings = defaultSettings();
+  settings.voice.mode = "cloud";
+  const db = new Database(":memory:");
+  closers.push(() => db.close());
+  const google = new VoiceConnections({
+    speech: new SpeechServices({ adapters: SPEECH_ADAPTERS, ledger: new ModelLedger(db), resolveKey: () => "k-1" }),
+    settings: () => settings,
+    keyStatus: () => "present",
+  });
+  const uses = () => [google.hearing()?.label, google.speaking()?.label];
+  expect(listed(google, "google")).toMatchObject({ key: "present", keyProvider: "google", connected: false });
+  expect(uses()).toStrictEqual([undefined, undefined]);
+  const chosen = { hear: { service: "google" }, speak: { service: "google", voice: "Kore", name: "Kore" } };
+  settings.voice.cloud = { services: [], ...chosen };
+  expect(uses()).toStrictEqual([undefined, undefined]);
+  settings.voice.cloud = { services: ["google"], ...chosen };
+  expect(uses()).toStrictEqual(["Google", "Google"]);
+  settings.voice.mode = "easy";
+  expect(uses()).toStrictEqual([undefined, undefined]);
+});
+
 test("only the default language is no hint; a language added in Settings reaches the next phrase", async () => {
   const dir = mkdtempSync(join(tmpdir(), "voice-hints-"));
   closers.push(() => rmSync(dir, { recursive: true, force: true }));
@@ -128,4 +150,8 @@ test("only the default language is no hint; a language added in Settings reaches
   expect(store.save(settings)).toMatchObject({ ok: true });
   await phrase();
   expect(hints).toEqual([[], ["uk", "en"]]);
+});
+
+test("Google's words about the free tier cover what it is sent and what it answers", () => {
+  expect(listed(connections(SPEECH_ADAPTERS), "google")?.terms).toEqual({ text: expect.stringContaining("uses what you send and what it answers"), at: "https://ai.google.dev/gemini-api/terms" });
 });

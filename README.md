@@ -19,7 +19,7 @@ Press a shortcut and talk, or type. Engine answers in a small window over whatev
 <td width="33%"><img src="docs/images/memory.webp" width="400" alt="The list of facts Engine remembers, each with Edit and Forget"><br><b>Remembers, in the open.</b><br>There is one ongoing conversation, and the facts Engine keeps are a list you can read, edit and delete. Finding the right memory happens on your Mac. What is found goes to the model you chose.</td>
 </tr></table>
 
-- **Voice, set up your way.** Easy picks free models that run on your Mac. Manual lets you choose one for each language, such as Pokka, which speaks 21 languages, or [Engine Parakeet](https://huggingface.co/libradev/engine-parakeet), a speech recognition model we fine-tuned for nine. Cloud, the newest and least tested option, uses OpenAI, Grok, ElevenLabs, Soniox or Deepgram with your own key.
+- **Voice, set up your way.** Easy picks free models that run on your Mac. Manual lets you choose one for each language, such as Pokka, which speaks 21 languages, or [Engine Parakeet](https://huggingface.co/libradev/engine-parakeet), a speech recognition model we fine-tuned for nine. Cloud, the newest and least tested option, uses OpenAI, Grok, Google, ElevenLabs, Soniox or Deepgram with your own key.
 - **Any model.** Anthropic, OpenAI, Google, OpenRouter or any compatible server, with your own key. Or run local: Engine has its own local model server and also finds Ollama and LM Studio.
 - **Connectors.** Any [MCP](https://modelcontextprotocol.io) server plugs in, with a built-in list that includes GitHub, Notion, Linear, Jira and Stripe. Services can show their own cards through MCP Apps.
 - **Rituals.** Check-ins at the times you choose. Engine speaks first only if you let it.

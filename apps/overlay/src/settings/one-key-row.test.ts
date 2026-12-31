@@ -12,18 +12,21 @@ afterEach(() => { for (const close of closers.splice(0)) close(); });
 const settle = async (): Promise<void> => { for (let i = 0; i < 120; i++) await Promise.resolve(); };
 const json = (status: number, body: unknown): Promise<Response> => Promise.resolve(new Response(JSON.stringify(body), { status }));
 
-async function openRow({ view = viewWith(), services = [service()], states = {} }: { view?: SettingsView; services?: VoiceServiceView[]; states?: Record<string, ModelState> } = {}) {
+const turned = (value: unknown): unknown =>
+  typeof value === "object" && value !== null && !Array.isArray(value) ? Object.fromEntries(Object.entries(value).reverse().map(([k, v]) => [k, turned(v)])) : value;
+
+async function openRow({ view = viewWith(), services = [service()], states = {}, canDownload = true }: { view?: SettingsView; services?: VoiceServiceView[]; states?: Record<string, ModelState>; canDownload?: boolean } = {}) {
   const engine = revisioned(view);
   const posts: { path: string; body: unknown }[] = [];
-  const answers: { put?: () => Promise<Response> } = {};
+  const answers: { put?: (body: unknown) => Promise<Response> } = {};
   const api = {
     baseUrl: "http://127.0.0.1:7777", token: "TOK", timeoutMs: 1000,
     fetchFn: (url: string, init?: RequestInit): Promise<Response> => {
       const path = new URL(url).pathname;
       if (init?.method === "POST") posts.push({ path, body: JSON.parse(String(init.body)) as unknown });
       if (path === "/settings/voice-services") return json(200, { services });
-      if (path.startsWith("/settings/voice-models")) return json(init?.method === "POST" ? 202 : 200, modelsView(states));
-      if (init?.method === "PUT" && answers.put !== undefined) return answers.put();
+      if (path.startsWith("/settings/voice-models")) return json(init?.method === "POST" ? 202 : 200, { ...modelsView(states), canDownload });
+      if (init?.method === "PUT" && answers.put !== undefined) return answers.put(JSON.parse(String(init.body)));
       return engine.fetchFn(url, init);
     },
   };
@@ -39,7 +42,7 @@ async function openRow({ view = viewWith(), services = [service()], states = {} 
   const box = (provider = NORTH): HTMLElement => host.querySelector<HTMLElement>(`[data-one-key="${provider}"]`)!;
   const find = (name: string): HTMLElement | undefined => [...box().querySelectorAll<HTMLElement>("[name]")].find((n) => n.getAttribute("name") === name);
   return {
-    engine, posts, answers, box, find, c,
+    engine, posts, answers, box, find, c, oneKey,
     text: () => box().textContent,
     line: () => box().querySelector('[data-note="one-key"]')?.textContent,
     part: (id: string) => box().querySelector<HTMLElement>(`[data-part="${id}"]`),
@@ -138,7 +141,7 @@ test("a stand-in picked in the list is saved with the yes and downloaded only af
   zonos.click();
   await settle();
   expect(document.activeElement).toBe(p.find("one-key speaks")!);
-  expect(p.part("speaks")?.querySelector(".hint")?.textContent).toBe("Northwind can't speak, so this does. Manual uses this too.");
+  expect(p.part("speaks")?.querySelector(".hint")?.textContent).toBe("Northwind can't speak, so this does. In Voice, Manual will use it too.");
   await p.press("one-key speaks");
   [...document.querySelectorAll<HTMLElement>('.dd-panel[data-open] [role="option"]')].find((n) => n.textContent.includes("Pokka"))!.click();
   await settle();
@@ -147,4 +150,88 @@ test("a stand-in picked in the list is saved with the yes and downloaded only af
   expect(p.posts).toEqual([{ path: "/settings/voice-models/download", body: { model: "pokka" } }]);
   expect(p.box().querySelector("[data-missing]")?.textContent).toContain("Pokka is not on this Mac yet, so the macOS voice speaks.");
   expect(p.box().querySelector("[data-missing] button")?.textContent).toBe("Download");
+});
+
+test("nothing is asked to download where Engine can't download", async () => {
+  const p = await openRow({ canDownload: false, states: { pokka: { state: "missing", bytes: 0 } } });
+  await p.press("one-key-open");
+  await p.press("one-key-apply");
+  expect(p.box().querySelector("[data-missing]")).not.toBeNull();
+  expect(p.posts).toEqual([]);
+});
+
+test("a change on this Mac waits while a dropdown is open, and shows once it closes", async () => {
+  const states: Record<string, ModelState> = {};
+  const p = await openRow({ states });
+  await p.press("one-key-open");
+  await p.press("one-key uk");
+  const picker = p.find("one-key uk")!;
+  states["pokka"] = { state: "missing", bytes: 0 };
+  p.oneKey.recheck();
+  await settle();
+  expect(picker.isConnected).toBe(true);
+  expect(document.querySelector(".dd-panel[data-open]")).not.toBeNull();
+  expect(p.part("uk")?.textContent).not.toContain("to download");
+  picker.click();
+  await settle();
+  expect(p.part("uk")?.textContent).toContain("497 MB to download");
+});
+
+test("the line about what goes out stays the same node while the parts change, so a screen reader hears it", async () => {
+  const p = await openRow();
+  await p.press("one-key-open");
+  const said = p.box().querySelector('[role="status"][data-note="sent"]')!;
+  const removed: Node[] = [];
+  const watch = new window.MutationObserver((all) => { for (const m of all) removed.push(...m.removedNodes); });
+  watch.observe(p.box(), { childList: true });
+  closers.push(() => { watch.disconnect(); });
+  await p.press("one-key thinks");
+  expect(said.textContent).toStartWith("Your voice and the text of answers will go to Northwind");
+  expect(said.isConnected).toBe(true);
+  expect(removed.length).toBeGreaterThan(0);
+  expect(removed.includes(said)).toBe(false);
+});
+
+test("Put back stays, alone, after the key is gone", async () => {
+  const view = viewWith();
+  const p = await openRow({ view });
+  const before = structuredClone(p.engine.get());
+  await p.press("one-key-open");
+  await p.press("one-key-apply");
+  view.status.keys = view.status.keys.map((k) => (k.provider === NORTH ? { ...k, state: "missing" } : k));
+  await p.c.load();
+  await settle();
+  expect(p.box().hidden).toBe(false);
+  expect(p.text()).toBe("Put back what I had");
+  await p.press("one-key-back");
+  expect(p.engine.get()).toEqual(before);
+  expect(p.box().hidden).toBe(true);
+});
+
+test("a save whose answer was lost counts as saved and can be put back; so does the way back", async () => {
+  const p = await openRow();
+  const before = structuredClone(p.engine.get());
+  const saveAndLose = (body: unknown): Promise<Response> => {
+    p.engine.set(turned(body) as SettingsView["settings"]);
+    return Promise.reject(new TypeError("connection reset"));
+  };
+  p.answers.put = saveAndLose;
+  await p.press("one-key-open");
+  await p.press("one-key-apply");
+  expect(p.box().querySelector('[data-note="one-key-failed"]')?.textContent).toBeUndefined();
+  expect(p.line()).toBe("Thinks, listens and speaks for you.");
+  await p.press("one-key-back");
+  expect(p.box().querySelector('[data-note="one-key-failed"]')?.textContent).toBeUndefined();
+  expect(p.engine.get()).toEqual(before);
+  expect(p.line()).toBe("This key can also hear and speak for you.");
+});
+
+test("a save that never arrived is still called not saved", async () => {
+  const p = await openRow();
+  await p.press("one-key-open");
+  p.answers.put = () => Promise.reject(new TypeError("connection reset"));
+  await p.press("one-key-apply");
+  expect(p.box().querySelector('[data-note="one-key-failed"]')?.textContent).toStartWith("Not saved.");
+  expect(p.find("one-key-back")).toBeUndefined();
+  expect(p.engine.get().voice.mode).toBe("easy");
 });

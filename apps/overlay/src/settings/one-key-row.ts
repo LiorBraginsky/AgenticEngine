@@ -1,7 +1,7 @@
 import { openLink } from "../connectors/connectors-api.js";
 import { background } from "../lifecycle/background.js";
 import { button, controlOf, dropdown, hasOpenList } from "../ui/index.js";
-import type { SettingsApiDeps } from "./api.js";
+import { loadSettings, type SettingsApiDeps } from "./api.js";
 import { field, h, yesNo } from "./dom.js";
 import { change, type ListChange } from "./my-models.js";
 import { applyOffer, canAlso, consentFor, doesNow, FIRST_CHOICE, isAsApplied, missingNow, offerFor, partRows, partsOn, putBack, touchedBy, type Choice, type Known, type Offer, type PartRow, type Touched } from "./one-key.js";
@@ -23,6 +23,12 @@ export interface OneKey {
   refresh(): void;
   recheck(): void;
   destroy(): void;
+}
+
+interface Drawn {
+  above: HTMLElement[];
+  sent: string;
+  below: HTMLElement[];
 }
 
 export function createOneKey({ api, onSaved, onModels }: OneKeyDeps): OneKey {
@@ -77,14 +83,25 @@ export function createOneKey({ api, onSaved, onModels }: OneKeyDeps): OneKey {
     busy = true;
     failed = undefined;
     redraw();
+    let wanted: Touched[] = [];
+    const tracked: typeof edit = (next, latest) => {
+      const refused = edit(next, latest);
+      wanted = refused === undefined ? touchedBy(latest.settings, next) : [];
+      return refused;
+    };
+    const savedAnyway = async (): Promise<SettingsView | undefined> => {
+      const now = wanted.length === 0 ? undefined : await loadSettings(api);
+      return now?.kind === "ok" && isAsApplied(now.view.settings, wanted) ? now.view : undefined;
+    };
     const finish = async (r: ListChange): Promise<void> => {
-      if (r.kind === "ok") {
-        view = r.view;
-        done(r.view);
-      } else failed = { provider, text: `Not saved. ${r.text}` };
+      const saved = r.kind === "ok" ? r.view : await savedAnyway();
+      if (saved !== undefined) {
+        view = saved;
+        done(saved);
+      } else if (r.kind === "failed") failed = { provider, text: `Not saved. ${r.text}` };
       await onSaved();
     };
-    background(change(api, edit).then(finish).finally(() => {
+    background(change(api, tracked).then(finish).finally(() => {
       busy = false;
       const isLost = document.activeElement === document.body || document.activeElement === null || boxes.get(provider)?.contains(document.activeElement) === true;
       redraw();
@@ -145,7 +162,7 @@ export function createOneKey({ api, onSaved, onModels }: OneKeyDeps): OneKey {
     return el;
   }
 
-  function list(provider: string, k: Known, offer: Offer, choice: Choice): HTMLElement[] {
+  function list(provider: string, k: Known, offer: Offer, choice: Choice): Drawn {
     const { label } = offer.service;
     const { lines, terms } = consentFor(k, offer, choice);
     const count = partsOn(k.view, offer, choice).length;
@@ -153,30 +170,31 @@ export function createOneKey({ api, onSaved, onModels }: OneKeyDeps): OneKey {
       h("span", { text: `${t.text} ` }),
       button(`${t.label} data terms`, { kind: "link", inText: true, onClick: () => background(openLink(api, t.at), "settings/one-key"), attrs: { name: `one-key-terms ${t.label}` } }),
     ]));
-    return [
-      h("div", { attrs: { role: "group", "aria-label": `Use ${label} for more` } }, partRows(k, offer, choice).map((row) => rowOf(provider, row, choice))),
-      h("div", { className: "ok-consent" }, [h("p", { className: "hint", attrs: { "data-note": "sent", role: "status" }, text: lines.join(" ") }), ...links]),
+    const rows = h("div", { attrs: { role: "group", "aria-label": `Use ${label} for more` } }, partRows(k, offer, choice).map((row) => rowOf(provider, row, choice)));
+    return { above: [rows], sent: lines.join(" "), below: [
+      ...links,
       h("div", { className: "ok-actions" }, [
         button(count === 0 ? `Use ${label}` : count === 1 ? `Use ${label} for this` : `Use ${label} for these ${count}`, { kind: "primary", disabled: busy || count === 0, onClick: () => apply(provider, k.view, choice), attrs: { name: "one-key-apply" } }),
         button("Not now", { disabled: busy, onClick: () => { open = undefined; failed = undefined; redraw(); focusOn(provider, "one-key-open"); }, attrs: { name: "one-key-close" } }),
       ]),
-    ];
+    ] };
   }
 
-  function summary(provider: string, k: Known, offer: Offer): HTMLElement[] {
-    const { label } = offer.service;
+  function summary(provider: string, k: Known, offer: Offer | undefined): HTMLElement[] {
     const touched = applied.get(provider) ?? [];
-    const back = isAsApplied(k.view.settings, touched);
+    const back = isAsApplied(k.view.settings, touched) ? button("Put back what I had", { disabled: busy, onClick: () => undo(provider, touched), attrs: { name: "one-key-back" } }) : null;
+    if (offer === undefined) return back === null ? [] : [h("div", { className: "ok-actions" }, [back])];
+    const { label } = offer.service;
     const more = canAlso(offer);
     const isVoiceOurs = offer.uses.has("listens") || offer.uses.has("speaks");
-    const does = back || isVoiceOurs ? doesNow(k.view, offer) : "";
-    if (does === "" && more === undefined && !back) return [];
+    const does = back !== null || isVoiceOurs ? doesNow(k.view, offer) : "";
+    if (does === "" && more === undefined && back === null) return [];
     return [
       h("div", { className: "ok-line" }, [
         h("p", { className: "hint", attrs: { role: "status", "data-note": "one-key" }, text: [does, more].filter(Boolean).join(" ") }),
         h("div", { className: "ok-actions" }, [
           more === undefined ? null : button(`Use ${label} for more`, { disabled: busy, onClick: () => { choose(provider, FIRST_CHOICE); boxes.get(provider)?.querySelector<HTMLElement>("input, button")?.focus(); }, attrs: { name: "one-key-open", "aria-expanded": "false" } }),
-          back ? button("Put back what I had", { disabled: busy, onClick: () => undo(provider, touched), attrs: { name: "one-key-back" } }) : null,
+          back,
         ]),
       ]),
       ...missingNow(k, offer).map((m) => h("div", { className: "ok-line", attrs: { "data-missing": m.key } }, [h("p", { className: "hint", text: m.text }), loadControl(loads, { ...m, look: "row" })])),
@@ -188,11 +206,16 @@ export function createOneKey({ api, onSaved, onModels }: OneKeyDeps): OneKey {
     const k = known(view);
     const offer = offerFor(k, provider);
     const isOpen = open?.provider === provider && offer !== undefined && canAlso(offer) !== undefined;
-    const parts = offer === undefined ? [] : isOpen ? list(provider, k, offer, open?.choice ?? FIRST_CHOICE) : summary(provider, k, offer);
+    const { above, sent, below }: Drawn = isOpen ? list(provider, k, offer, open?.choice ?? FIRST_CHOICE) : { above: [], sent: "", below: summary(provider, k, offer) };
     const problem = failed?.provider === provider ? [h("p", { className: "error", attrs: { role: "alert", "data-note": "one-key-failed" }, text: failed.text })] : [];
-    box.hidden = parts.length + problem.length === 0;
+    box.hidden = below.length + problem.length === 0;
     box.dataset["open"] = String(isOpen);
-    box.replaceChildren(...parts, ...problem);
+    const said = box.querySelector('[data-note="sent"]') ?? h("p", { className: "hint ok-sent", attrs: { "data-note": "sent", role: "status" } });
+    for (const n of [...box.childNodes]) if (n !== said) n.remove();
+    if (said.parentNode !== box) box.append(said);
+    said.before(...above);
+    if (said.textContent !== sent) said.textContent = sent;
+    said.after(...below, ...problem);
   }
 
   return {

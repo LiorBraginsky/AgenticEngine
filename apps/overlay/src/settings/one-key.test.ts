@@ -71,7 +71,7 @@ test("with no model that talked before, the list says that memory follows, and n
   const view = viewWith({}, { agent: "mock" });
   const k = known(view);
   expect(lines(k)["remembers"]).toBe("North Big. It follows the model that thinks");
-  expect(consentFor(k, offerOf(k), FIRST_CHOICE).lines[0]).toContain("the talks Engine remembers");
+  expect(consentFor(k, offerOf(k), FIRST_CHOICE).lines[0]).toContain("the talks and facts Engine remembers");
   expect(applied(k).models.memory).toBe(BIG);
 });
 
@@ -129,10 +129,10 @@ test("Manual's table is written only where it differs, and the row says so", () 
   expect(applied(same).voice.tts).toEqual(same.view.settings.voice.tts);
   expect(lines(same)["uk"]).not.toContain("Manual");
   const other = known(viewWith({ stt: "parakeet-tdt-0.6b-v3", tts: { default: "macos-say", languages: { en: "kokoro-en", uk: "holos-uk" } } }));
-  expect(lines(other)["uk"]).toContain("Manual uses this too");
+  expect(lines(other)["uk"]).toContain("In Voice, Manual will use it too");
   expect(applied(other).voice.tts.languages).toEqual({ en: "kokoro-en", uk: "pokka" });
   const onlySpeaks = choose({ on: { listens: false } });
-  expect(lines(other, onlySpeaks)["listens"]).toBe("Northwind instead of Whisper large-v3-turbo on this Mac. Stays with Whisper large-v3-turbo on this Mac. Manual uses this too.");
+  expect(lines(other, onlySpeaks)["listens"]).toBe("Northwind instead of Whisper large-v3-turbo on this Mac. Whisper large-v3-turbo on this Mac keeps doing this. In Voice, Manual will use it too.");
   expect(applied(other, onlySpeaks).voice).toMatchObject({ stt: "whisper-large-v3-turbo" });
 });
 
@@ -145,8 +145,10 @@ test("a part switched off keeps the models a person picked in Manual", () => {
 test("before the yes the list names what goes out, for the parts that are on only", () => {
   const k = known(viewWith({ enabled: false }));
   const said = (on: Choice["on"]): string => consentFor(k, offerOf(k), choose({ on })).lines.join(" ");
-  expect(said({})).toBe("Your messages, your voice and the text of answers will go to Northwind and are paid with your key. Tasks and rituals use the model that thinks, so what they read goes there too. Voice is off now. Listening and speaking start when Voice is on. Nothing changes until you press the button.");
+  expect(said({})).toBe("Your messages, your voice and the text of answers will go to Northwind and are paid with your key. With your messages go your rules, what Engine remembers about you and your past days, and what it reads to answer, even with Remembers off. Tasks and rituals use the model that thinks, so what they read goes there too. Voice is off now. Listening and speaking start when Voice is on. Nothing changes until you press the button.");
   expect(said({ thinks: false, speaks: false })).toStartWith("Your voice will go to Northwind and is paid with your key. Voice is off now.");
+  expect(said({ thinks: false, speaks: false })).not.toContain("remembers about you");
+  expect(said({ remembers: true })).toContain("and what it reads to answer. Tasks and rituals");
   const none = consentFor(k, offerOf(k), choose({ on: { thinks: false, listens: false, speaks: false } }));
   expect([none.lines.length, none.terms]).toEqual([1, []]);
   expect(consentFor(k, offerOf(k), FIRST_CHOICE).terms).toEqual([{ label: "Northwind", text: "Northwind keeps recordings for 9 days.", at: "https://north.invalid/data" }]);

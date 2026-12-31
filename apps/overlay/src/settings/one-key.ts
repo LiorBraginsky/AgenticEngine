@@ -154,7 +154,9 @@ export interface Touched {
 
 const isVoice = (field: Touched["field"]): field is (typeof VOICE)[number] => VOICE.some((v) => v === field);
 const read = (s: EngineSettings, field: Touched["field"]): unknown => (isVoice(field) ? s.voice[field] : s[field]);
-const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+const inOrder = (_key: string, value: unknown): unknown =>
+  typeof value === "object" && value !== null && !Array.isArray(value) ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1))) : value;
+const same = (a: unknown, b: unknown): boolean => JSON.stringify(a, inOrder) === JSON.stringify(b, inOrder);
 
 export const touchedBy = (before: EngineSettings, after: EngineSettings): Touched[] =>
   [...TOP, ...VOICE].map((field) => ({ field, had: read(before, field), got: read(after, field) })).filter(({ had, got }) => !same(had, got));
@@ -206,7 +208,8 @@ export interface PartRow {
 const TITLES: Readonly<Record<Part, string>> = { thinks: "Thinks", listens: "Listens", speaks: "Speaks", remembers: "Remembers" };
 const LACKS: Readonly<Record<VoicePart, string>> = { listens: "can't listen", speaks: "can't speak" };
 
-const MANUAL_TOO = "Manual uses this too";
+const keepsDoing = (now = ""): string => `${now} keeps doing this`;
+const MANUAL_TOO = "In Voice, Manual will use it too";
 
 function toGet({ models }: Known, ids: readonly string[], helpers: readonly string[] = []): string | undefined {
   const load = loadOf(models, { ids, helpers });
@@ -263,14 +266,14 @@ export function partRows(k: Known, offer: Offer, choice: Choice): PartRow[] {
     if (part === "listens" && on) return { ...row, isOn: on, line: say(offered, toGet(k, [], helpersOf(k)) && `Engine needs ${toGet(k, [], helpersOf(k)) ?? ""} to hear when you talk`) };
     if ((part === "listens" || part === "speaks") && !on && change !== undefined) {
       const [table, size] = standInNotes(part);
-      return { ...row, isOn: on, line: say(offered, table === undefined && size === undefined ? undefined : `Stays with ${now ?? ""}`, table, size) };
+      return { ...row, isOn: on, line: say(offered, table === undefined && size === undefined ? undefined : keepsDoing(now), table, size) };
     }
     return { ...row, isOn: on, line: offered };
   }
 
   function lacking(part: VoicePart): PartRow {
     const line = `${service.label} ${LACKS[part]}`;
-    if (change === undefined) return { id: part, title: TITLES[part], line: say(line, `Stays with ${nowName(k, part) ?? ""}`) };
+    if (change === undefined) return { id: part, title: TITLES[part], line: say(line, keepsDoing(nowName(k, part))) };
     return { id: part, title: TITLES[part], line: say(`${line}, so this does`, ...standInNotes(part)), pick: { value: change[part], options: standIns(k, offer, part) } };
   }
 
@@ -297,7 +300,7 @@ export interface Consent {
   terms: (ServiceTerms & { label: string })[];
 }
 
-const SENT: Readonly<Record<Part, string>> = { thinks: "your messages", listens: "your voice", speaks: "the text of answers", remembers: "the talks Engine remembers" };
+const SENT: Readonly<Record<Part, string>> = { thinks: "your messages", listens: "your voice", speaks: "the text of answers", remembers: "the talks and facts Engine remembers" };
 const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 
 export function consentFor(k: Known, offer: Offer, choice: Choice): Consent {
@@ -311,7 +314,10 @@ export function consentFor(k: Known, offer: Offer, choice: Choice): Consent {
   return {
     lines: [
       `${capital(listed(on.map((p) => SENT[p])))} will go to ${label} and ${isMany ? "are" : "is"} paid with your key.`,
-      ...(on.includes("thinks") ? ["Tasks and rituals use the model that thinks, so what they read goes there too."] : []),
+      ...(on.includes("thinks") ? [
+        `With your messages go your rules, what Engine remembers about you and your past days, and what it reads to answer${offer.can.has("remembers") && !on.includes("remembers") ? ", even with Remembers off" : ""}.`,
+        "Tasks and rituals use the model that thinks, so what they read goes there too.",
+      ] : []),
       ...(ears === undefined ? [] : [voiceGoesTo(ears.label)]),
       ...(speaker === undefined ? [] : [textGoesTo(speaker.label)]),
       ...(change !== undefined && !k.view.settings.voice.enabled ? ["Voice is off now. Listening and speaking start when Voice is on."] : []),

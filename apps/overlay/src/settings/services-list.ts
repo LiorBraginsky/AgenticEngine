@@ -101,7 +101,7 @@ export function servicesSection(view: SettingsView, ui: UiState, cb: Callbacks):
       control,
       ...(s.key !== undefined ? below(s.key, s.name) : []),
       notice?.line ?? null,
-      s.key?.state === "present" ? (cb.oneKey?.draw(view, s.key.provider) ?? null) : null,
+      s.key === undefined ? null : (cb.oneKey?.draw(view, s.key.provider) ?? null),
     ]);
   }
 

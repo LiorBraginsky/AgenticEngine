@@ -94,7 +94,7 @@ test("Say it after speak first was set to Never: says so (not 'turn voice on')",
   renderProactiveCard(t.host, item(), t.h);
   btn(t.host, "say")?.click();
   await until(() => t.host.querySelector<HTMLElement>(".proactive-note")?.hidden === false, "the note");
-  expect(t.host.querySelector(".proactive-note")?.textContent).toBe("Speak first is off in Settings → Tasks.");
+  expect(t.host.querySelector(".proactive-note")?.textContent).toBe("Speak first is off in Settings → Voice and language.");
 });
 
 test("the trigger's action: Start runs it and closes; a failure keeps the card", async () => {
@@ -147,7 +147,7 @@ test("a limit that holds work asks: go on this month, or open Limits", async () 
   renderProactiveCard(failed.host, news, failed.h);
   btn(failed.host, "action")?.click();
   await until(() => failed.host.querySelector<HTMLElement>(".proactive-note")?.hidden === false, "the note");
-  expect([failed.closed(), failed.host.querySelector(".proactive-note")?.textContent]).toStrictEqual([0, "Couldn't save that. Try Settings → Limits."]);
+  expect([failed.closed(), failed.host.querySelector(".proactive-note")?.textContent]).toStrictEqual([0, "Couldn't save that. Try Settings → Spending → Limits."]);
 });
 
 test("the speech buttons say they only stop speaking, and are there only where they change something", () => {

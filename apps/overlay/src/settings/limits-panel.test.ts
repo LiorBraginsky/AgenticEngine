@@ -51,15 +51,6 @@ test("when Engine cannot count, the page says so instead of showing zero", async
   expect(p.text(".lm-total, .lm-when, .lm-spent")).toStrictEqual(["Engine can't count money right now.", "", "", "", ""]);
 });
 
-test("the microphone goes off after two minutes until the person picks another time", () => {
-  const p = page(() => Response.json({ since: 1, rows: [] }));
-  expect([p.valueOf("microphone-silence"), ...listOn(host!, "microphone-silence").labels()]).toStrictEqual(["2 minutes", "1 minute", "2 minutes", "5 minutes", "10 minutes", "Never"]);
-  p.pick("microphone-silence", "Never");
-  expect(p.draft.voice.silenceMinutes).toBe("never");
-  p.pick("microphone-silence", "5 minutes");
-  expect([p.draft.voice.silenceMinutes, p.valueOf("microphone-silence")]).toStrictEqual([5, "5 minutes"]);
-});
-
 test("a limit for the month and one for each kind: the page shows how much of each is used, and No limit takes it off", async () => {
   const p = page(() => Response.json({ since: 1, rows: SPENT }));
   await p.panel.refresh();

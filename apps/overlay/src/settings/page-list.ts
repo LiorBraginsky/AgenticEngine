@@ -1,21 +1,22 @@
 export const TABS = [
   { id: "general", label: "General", icon: "gear" },
   { id: "look", label: "Look", icon: "palette" },
-  { id: "voice", label: "Voice", icon: "mic" },
-  { id: "models", label: "Models", icon: "brain" },
-  { id: "connectors", label: "Connectors", icon: "plug" },
+  { id: "voice", label: "Voice and language", icon: "mic" },
   { id: "memory", label: "Memory", icon: "book" },
-  { id: "tasks", label: "Tasks", icon: "checklist" },
-  { id: "usage", label: "Usage", icon: "chart" },
-  { id: "limits", label: "Limits", icon: "gauge" },
+  { id: "permissions", label: "Permissions", icon: "checklist" },
+  { id: "connectors", label: "Connectors", icon: "plug" },
+  { id: "models", label: "Models", icon: "brain" },
+  { id: "spending", label: "Spending", icon: "chart" },
 ] as const;
 export type TabId = (typeof TABS)[number]["id"];
 
 const INNER = [
   { id: "advanced", label: "Advanced", inside: "general" },
   { id: "voice-models", label: "All voice models", inside: "voice", alsoFrom: "models" },
+  { id: "limits", label: "Limits", inside: "spending" },
 ] as const satisfies readonly { id: string; label: string; inside: TabId; alsoFrom?: TabId }[];
-export type PageId = TabId | (typeof INNER)[number]["id"];
+export type InnerId = (typeof INNER)[number]["id"];
+export type PageId = TabId | InnerId;
 
 export interface PageInfo {
   id: PageId;
@@ -28,6 +29,7 @@ const INFO = Object.fromEntries([...TABS.map(({ id, label }) => ({ id, label }))
 
 export const PAGE_IDS: readonly PageId[] = [...TABS, ...INNER].map((p) => p.id);
 export const pageInfo = (id: PageId): PageInfo => INFO[id];
+export const isInner = (id: PageId): id is InnerId => INNER.some((p) => p.id === id);
 export const tabOf = (id: PageId): TabId => TABS.find((t) => t.id === id)?.id ?? INFO[id].inside ?? "general";
 
 export function whereIs(id: PageId): string {

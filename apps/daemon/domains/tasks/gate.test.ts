@@ -67,32 +67,39 @@ const allow = (path: string, internet = false): unknown =>
   db.query("INSERT INTO grants (id, path, ino, internet, created_at) VALUES (?, ?, ?, ?, 0)").run(path, path, place(path).folders[0]!.ino, internet ? 1 : 0);
 
 describe("why a change cannot be made", () => {
-  const change = (path: string, more: object): string => {
-    const tool = fileTools({ store, home }).find((t) => t.def.name === "write_file")!;
+  const change = async (path: string, more: object): Promise<string> => {
+    const tool = fileTools({ store, home, mode: () => mode }).find((t) => t.def.name === "write_file")!;
     const n = queue("write_file", JSON.stringify({ path, ...more }));
-    expect(gate.start(task, n, tool.prepare, NOW).do).toBe("refused");
+    const looked = await tool.prepare(store.step(task, n)!);
+    expect(gate.start(task, n, () => looked, NOW).do).toBe("refused");
     return readStepText(store.step(task, n)!.output)!.text;
   };
   const calls = [{ find: "secret", content: "" }, { find: "a", content: "" }, { find: "nothing like it", content: "" }, { delete: true }];
-  const reasons = (folder: string): string[] => ["file.txt", "missing.txt"].flatMap((name) => calls.filter((c) => !("delete" in c) || name === "missing.txt").map((c) => change(at(folder, name), c)));
+  const changes = async (path: string, wrong: object[]): Promise<string[]> => {
+    const said = [];
+    for (const c of wrong) said.push(await change(path, c));
+    return said;
+  };
+  const edits = calls.filter((c) => !("delete" in c));
+  const reasons = async (folder: string): Promise<string[]> => [...(await changes(at(folder, "file.txt"), edits)), ...(await changes(at(folder, "missing.txt"), calls))];
 
-  test.each(["auto", "manual"] as const)("in %s says nothing of a file in a place the person did not allow, and says it for an allowed one", (now) => {
+  test.each(["auto", "manual"] as const)("in %s says nothing of a file in a place the person did not allow, and says it for an allowed one", async (now) => {
     mode = now;
     for (const folder of [".ssh", "private", "demo"]) {
       mkdirSync(at(folder), { recursive: true });
       writeFileSync(at(folder, "file.txt"), "a secret and a secret");
     }
     writeFileSync(at(".engine-data", "file.txt"), "a secret and a secret");
-    expect(new Set(reasons(".ssh"))).toStrictEqual(new Set([REFUSALS.closed]));
-    expect(new Set(reasons(".engine-data"))).toStrictEqual(new Set([REFUSALS.engine]));
-    expect(new Set(reasons("private"))).toStrictEqual(new Set([NOT_ALLOWED_YET]));
+    expect(new Set(await reasons(".ssh"))).toStrictEqual(new Set([REFUSALS.closed]));
+    expect(new Set(await reasons(".engine-data"))).toStrictEqual(new Set([REFUSALS.engine]));
+    expect(new Set(await reasons("private"))).toStrictEqual(new Set([NOT_ALLOWED_YET]));
     allow(at("demo"));
-    expect(change(at("demo", "file.txt"), calls[0]!)).toContain("more than once");
-    expect(change(at("demo", "file.txt"), calls[2]!)).toContain("not in the file");
-    expect(change(at("demo", "missing.txt"), { delete: true })).toBe("There is no such file.");
+    expect(await change(at("demo", "file.txt"), calls[0]!)).toContain("more than once");
+    expect(await change(at("demo", "file.txt"), calls[2]!)).toContain("not in the file");
+    expect(await change(at("demo", "missing.txt"), { delete: true })).toBe("There is no such file.");
   });
 
-  test.each(["auto", "manual"] as const)("in %s a file allowed by itself is not called a folder that is closed or not allowed", (now) => {
+  test.each(["auto", "manual"] as const)("in %s a file allowed by itself is not called a folder that is closed or not allowed", async (now) => {
     mode = now;
     for (const path of [at("demo", "file.txt"), at("file.txt")]) {
       writeFileSync(path, "a secret and a secret");
@@ -101,15 +108,36 @@ describe("why a change cannot be made", () => {
       expect(press("once")).toStrictEqual({ ok: true });
       expect(start(n, () => write(path))).toBe("run");
       finish(n);
-      expect(new Set(calls.filter((c) => !("delete" in c)).map((c) => change(path, c)))).toStrictEqual(new Set([ONLY_WHOLE]));
+      expect(new Set(await changes(path, edits))).toStrictEqual(new Set([ONLY_WHOLE]));
     }
-    expect(change(at("other.txt"), calls[0]!)).not.toBe(ONLY_WHOLE);
+    expect(await change(at("other.txt"), calls[0]!)).not.toBe(ONLY_WHOLE);
   });
 
-  test("a wrong call is named before the file is looked at", () => {
+  test("a wrong call is named before the file is looked at", async () => {
     const tooLong = { content: "x".repeat(20_000), append: true };
-    expect(new Set(["file.txt", "missing.txt"].map((name) => change(at(".ssh", name), tooLong))).size).toBe(1);
+    expect(new Set([await change(at(".ssh", "file.txt"), tooLong), await change(at(".ssh", "missing.txt"), tooLong)]).size).toBe(1);
   });
+});
+
+test("a file in a guarded folder, allowed once by itself, is saved as the card showed it, and asked about again when it changed", async () => {
+  mkdirSync(at("Documents"));
+  const path = at("Documents", "a.md");
+  writeFileSync(path, "old");
+  const tool = fileTools({ store, home, mode: () => mode }).find((t) => t.def.name === "write_file")!;
+  const n = queue("write_file", JSON.stringify({ path, content: "new" }));
+  const begin = async () => {
+    const looked = await tool.prepare(store.step(task, n)!);
+    return gate.start(task, n, () => looked, NOW);
+  };
+  expect((await begin()).do).toBe("waiting");
+  expect(card()).toMatchObject({ ask: { kind: "file", path, exists: true, content: { text: "new" } } });
+  press("once");
+  writeFileSync(path, "own");
+  expect((await begin()).do).toBe("waiting");
+  press("once");
+  const begun = await begin();
+  if (begun.do !== "run") throw new Error(begun.do);
+  expect((await tool.run(store.step(task, n)!, { ...begun, maxChars: 100, signal: new AbortController().signal })).text).toBe(`Saved ${path}`);
 });
 
 describe("starting a step", () => {

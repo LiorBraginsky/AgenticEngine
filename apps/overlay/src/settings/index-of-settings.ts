@@ -1,3 +1,4 @@
+import { titleOf } from "../memory/sections.js";
 import { LANGUAGE_PACKS } from "../onboarding/language.js";
 import type { PageId } from "./page-list.js";
 
@@ -41,10 +42,18 @@ export const SETTINGS = [
 
   { id: "voice-downloads", name: "Download or delete a voice model", page: "voice-models", words: "remove disk space storage voice models credits licence" },
 
+  { id: "now", name: titleOf("now"), page: "memory", words: "current conversation summary keeps in mind" },
+  { id: "history", name: titleOf("history"), page: "memory", words: "conversation chat messages said log past" },
+  { id: "facts", name: titleOf("facts"), page: "memory", words: "what engine knows about me personal private privacy" },
+  { id: "rules", name: titleOf("rules"), page: "memory", words: "always never instructions habits preferences text file prompt" },
   { id: "memory-facts", name: "Remember facts about me", page: "memory", words: "private privacy personal learn" },
   { id: "memory-summaries", name: "Summarise my days", page: "memory", words: "private privacy summary summarize daily diary" },
   { id: "memory-model", name: "Model for memory", page: "memory", words: "uses background remember models ai llm" },
-  { id: "rules", name: "Rules", page: "memory", words: "always never instructions habits preferences" },
+
+  { id: "now-lines", name: "Delete what Engine keeps in mind", page: "now", words: "forget remove line open questions decided" },
+  { id: "said", name: "Read what you and Engine said", page: "history", words: "conversation chat messages log past undo" },
+  { id: "known-facts", name: "Find, change or forget a fact", page: "facts", words: "delete remove edit search about me privacy" },
+  { id: "rule-list", name: "Write or change your rules", page: "rules", words: "delete remove edit paste always never instructions habits preferences text file prompt" },
 
   { id: "task-mode", name: "How much Engine does alone", page: "permissions", words: "how tasks work mode manual auto bypass ask approve alone sandbox" },
   { id: "task-folders", name: "Folders tasks may use", page: "permissions", words: "always allow grant files remove revoke internet commands" },
@@ -56,18 +65,21 @@ export const SETTINGS = [
   { id: "connector-tools", name: "What each connector may do", page: "connectors", words: "permissions allow ask first auto off approve tools" },
   { id: "add-connector", name: "Add a connector", page: "connectors", words: "mcp server url local catalog import browse new" },
 
-  { id: "answers-now", name: "The model that answers you now", page: "models", words: "current brain ai llm problem" },
+  { id: "answers-now", name: "What thinks, listens and speaks", page: "models", words: "the model that answers you now current brain ai llm problem" },
   { id: "my-models", name: "My models", page: "models", words: "switch choose change ai llm brain add a model answers" },
   { id: "model-tools", name: "Engine's tools for this model", page: "models", words: "allow can use" },
-  { id: "services", name: "Services and keys", page: "models", words: "api keys connected connect a service another provider account sign in subscription plan how engine thinks token password secret keychain change" },
+  { id: "services", name: "Services", page: "models", words: "and api keys connected connect a service another provider account sign in subscription plan how engine thinks token password secret keychain change" },
+  { id: "connect", name: "Connect a service", page: "models", words: "add another new provider account api key" },
   { id: "mac-models", name: "On this Mac", page: "models", words: "local models offline private free download remove delete disk space models take storage size gb" },
 
-  { id: "usage-period", name: "Period", page: "spending", words: "today week month all time days usage" },
-  { id: "usage-activity", name: "What it went on", page: "spending", words: "cost price money spend spent bill tokens calls conversation tasks memory usage" },
-  { id: "usage-models", name: "Cost by model", page: "spending", words: "price money spend spent bill tokens calls cache usage" },
-  { id: "limits", name: "Limits", page: "spending", words: "money budget cost spend month" },
+  { id: "service-list", name: "Services you can connect", page: "connect", words: "provider account api key your own server other compatible" },
 
-  { id: "limit-total", name: "Limit for the month", page: "limits", words: "money budget cost spend everything together" },
+  { id: "limit-total", name: "Limit for the month", page: "spending", words: "money budget cost spend everything together limits" },
+  { id: "usage-activity", name: "Where it went", page: "spending", words: "what it went on cost price money spend spent bill tokens calls conversation tasks memory usage chart list" },
+  { id: "usage-models", name: "Spending by work, model or service", page: "spending", words: "cost price money spend spent bill tokens calls cache usage" },
+  { id: "usage-period", name: "Period", page: "spending", words: "today 7 days week month year all time usage" },
+  { id: "limits", name: "Limits for each kind of work", page: "spending", words: "money budget cost spend month" },
+
   { id: "limit-task", name: "Limit for tasks", page: "limits", words: "money budget cost spend background month" },
   { id: "limit-conversation", name: "Limit for conversation", page: "limits", words: "money budget cost spend talk month" },
   { id: "limit-memory", name: "Limit for memory", page: "limits", words: "money budget cost spend facts summaries month" },

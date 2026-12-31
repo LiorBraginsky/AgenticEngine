@@ -89,7 +89,7 @@ export function cardParts(item: OutboxItem, h: CardHandlers, never = "Never spea
   };
   if (item.action?.kind === "open_limits" && item.action.ask) {
     doButton("Open Limits", { kind: "open_limits" }, "open", "Couldn't open it.", "normal");
-    doButton("Go on this month", { kind: "go_on_this_month", ...item.action.ask }, "action", "Couldn't save that. Try Settings → Spending → Limits.");
+    doButton("Go on this month", { kind: "go_on_this_month", ...item.action.ask }, "action", "Couldn't save that. Try Settings → Spending.");
   } else if (item.action) {
     doButton(ACTION_LABEL[item.action.kind], item.action, "action", item.action.kind === "start_ritual" ? "Couldn't start it." : "Couldn't open it.");
   }

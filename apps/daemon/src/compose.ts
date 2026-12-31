@@ -28,7 +28,7 @@ export function requestFailed(err: unknown): Response {
 }
 
 export { DAEMON_PORT } from "@agentic/contracts";
-import { addedLanguages, DAEMON_PORT, HELD_GROUPS, type HeldGroup, parseDaemonPort, speakerOf, VOICE_PRINTS } from "@agentic/contracts";
+import { addedLanguages, DAEMON_PORT, HELD_GROUPS, type HeldGroup, parseDaemonPort, speakerOf, type UsageQuery, VOICE_PRINTS } from "@agentic/contracts";
 
 import { openDataDir } from "@agentic/kernel";
 import { createSocketHandlers, type SocketData } from "./conversation-socket.js";
@@ -143,7 +143,7 @@ export function startDaemon(
     db: store.rawDb(),
     home: homeDir(),
     dataDir,
-    rules: () => ruleBook.rules(),
+    rules: () => ruleBook.text(),
     mode: () => settingsStore.get().tasks.mode,
     saveMode: (mode) => settingsStore.save({ ...settingsStore.get(), tasks: { ...settingsStore.get().tasks, mode } }).ok,
     model: (modelRef, taskId) => {
@@ -200,7 +200,7 @@ export function startDaemon(
     ruleTool,
   ];
   const engineToolPort = onePort(enginePlanes);
-  const brainDeps = { memoryActionPort, connectorToolPort: connectorManager, engineToolPort, rules: () => ruleBook.rules(), automaticFacts: () => settingsStore.get().memory.facts, outsideText, ledger };
+  const brainDeps = { memoryActionPort, connectorToolPort: connectorManager, engineToolPort, rules: () => ruleBook.text(), automaticFacts: () => settingsStore.get().memory.facts, outsideText, ledger };
   const buildProvider = (): AgentProvider =>
     provider ??
     (opts.brainModel
@@ -280,8 +280,8 @@ export function startDaemon(
     engineModels,
     whoAnswers: () => ({ agent: activeProvider.id, brain: providerModel.get(activeProvider) ?? null }),
     recentTurns: () => trace.recent(),
-    usage: (from: number) => {
-      const usage = ledger.usage(from);
+    usage: (from: number, by?: UsageQuery["by"]) => {
+      const usage = by === "day" ? ledger.usageByDay(from) : ledger.usage(from);
       return usage && { ...usage, paid: HELD_GROUPS.filter(groupPaid) };
     },
     speechModels: () => voiceHub.speechModels(),
@@ -305,7 +305,7 @@ export function startDaemon(
     },
     setKey: opts.setKey ?? (process.platform === "darwin" ? (n: ApiKeyName, v: string) => secretStore.set(n, v) : undefined),
     voiceModels,
-    localSample: (model: string, voice: string | undefined) => Promise.resolve(voiceSample(model, voice)),
+    localSample: (model: string, voice: string | undefined) => voiceSample(model, voice),
   };
 
   const replyTap = new ReplyTap();

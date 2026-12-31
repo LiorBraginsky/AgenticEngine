@@ -1,7 +1,7 @@
 import { afterAll, afterEach, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { type EngineSettings, monthName, type ProactiveAction } from "@agentic/contracts";
+import { type EngineSettings, monthName, type ProactiveAction, type UsageDaysReply } from "@agentic/contracts";
 import type { Page } from "playwright-core";
 import { CLEANUP_LIMIT_MS, closeBrowser, type Engine, waitFor } from "../harness.js";
 import { startFull } from "./full-settings.js";
@@ -43,7 +43,14 @@ async function choose(page: Page, list: string, option: string): Promise<void> {
   await page.getByRole("option", { name: option, exact: true }).click();
 }
 
-test("the card about a reached limit opens the Limits page, where the limit is changed and saved", async () => {
+const onLimit = (s: Page, id: string): Promise<true> => waitFor(`the link to land on ${id}`, async () => {
+  const at = s.locator(`[data-setting="${id}"]`);
+  const box = await at.boundingBox();
+  const size = s.viewportSize()!;
+  return (box !== null && box.y >= 0 && box.y + box.height <= size.height && (await at.evaluate((n) => n.contains(n.ownerDocument.activeElement)))) || undefined;
+});
+
+test("the card about a reached limit leads to the month's limit on Spending, the other limits are one press away, and both are saved", async () => {
   const e = (engine = await startFull({ proactivity: { speakFirst: "once" } }));
   const s = await e.open("settings", "settings.html");
   await s.getByText("Engine connected").waitFor();
@@ -53,11 +60,13 @@ test("the card about a reached limit opens the Limits page, where the limit is c
   await waitFor("Settings asked for", () => e.callsOf("open_window").some((c) => c.args["label"] === "settings" && c.args["section"] === "limits") || undefined);
 
   await s.evaluate(`window.__TAURI_INTERNALS__.invoke("plugin:event|emit_to", { target: { kind: "AnyLabel", label: "settings" }, event: "settings://focus", payload: { section: "limits" } })`);
-  await s.locator('#settings-main[data-tab="limits"]').waitFor();
-  await s.locator("#limits-root").getByText("About $2.68", { exact: true }).waitFor();
+  await onLimit(s, "limit-total");
+  await s.locator("#month-root").getByText(/^About \$2\.68 in /).waitFor();
   await choose(s, "Limit for the month", "$20");
-  await choose(s, "Limit for tasks", "$10");
   await s.getByText("About $2.68 of $20").waitFor();
+  await s.locator('[data-setting="limits"]').getByRole("button").click();
+  await s.getByRole("heading", { level: 1, name: "Limits for each kind of work" }).waitFor();
+  await choose(s, "Limit for tasks", "$10");
   await waitFor("the choices on disk", () => {
     const { limits } = saved(e);
     return (limits?.usd.total === 20 && limits.usd.task === 10) || undefined;
@@ -69,18 +78,58 @@ test("the card about a reached limit opens the Limits page, where the limit is c
   await e.shot(s, "limits-small");
   await s.locator("#settings-back").click();
   await s.getByRole("heading", { level: 1, name: "Spending" }).waitFor();
+  await s.getByText("Tasks $10", { exact: true }).waitFor();
   await waitFor("the row it came from focused", async () => (await s.locator('[data-setting="limits"] button').evaluate((n) => n === n.ownerDocument.activeElement)) || undefined);
 }, T);
 
-test("the window opened from the card for the first time starts on the Limits page", async () => {
-  const e = (engine = await startFull());
+test("the window opened from the card for the first time starts on the limit that is reached", async () => {
+  const e = (engine = await startFull({ limits: { usd: { total: 20, task: 1 } } }));
   const s = await e.open("settings", "settings.html#limits");
-  await s.locator('#settings-main[data-tab="limits"]').waitFor();
-  await s.locator("#limits-root").getByText("About $2.68", { exact: true }).waitFor();
+  await onLimit(s, "limit-task");
+  await s.getByText("Tasks wait.").waitFor();
   expect(await s.locator('.ds-side-item[aria-current="page"]').innerText()).toBe("Spending");
+  await s.locator("#settings-back").click();
+  await s.getByText("Tasks wait · Tasks $1, reached").waitFor();
+  expect(await s.locator("#settings-main").getAttribute("data-tab")).toBe("spending");
 }, T);
 
-test("Go on this month on the card is saved, and the Limits page stops saying that tasks wait", async () => {
+test("the link goes by what is spent now, not by what Spending read when it was last open", async () => {
+  const e = (engine = await startFull({ limits: { usd: { task: 1 } } }));
+  let usd = 0.5;
+  let answered = Promise.resolve();
+  await e.context.route((u) => u.pathname === "/settings/usage", async (route) => {
+    const json: UsageDaysReply = {
+      since: 1,
+      rows: [{ day: `${monthName(new Date())}-01`, provider: "p", model: "m", endpoint: null, activity: "task", billing: "metered", calls: 1, tokens: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, unknownCalls: 0 }, cost: { usd, unknownCalls: 0 } }],
+    };
+    await answered;
+    await route.fulfill({ json });
+  });
+  const s = await e.open("settings", "settings.html");
+  const link = 'window.__TAURI_INTERNALS__.invoke("plugin:event|emit_to", { target: { kind: "AnyLabel", label: "settings" }, event: "settings://focus", payload: { section: "limits" } })';
+  await s.locator('#settings-sidebar .ds-side-item[data-id="spending"]').click();
+  await s.getByText("About $0.50 in ").waitFor();
+  await s.locator('#settings-sidebar .ds-side-item[data-id="general"]').click();
+
+  usd = 1.5;
+  const { promise, resolve } = Promise.withResolvers<void>();
+  answered = promise;
+  const settingsRead = s.waitForResponse((r) => new URL(r.url()).pathname === "/settings");
+  await s.evaluate(`${link}; window.dispatchEvent(new Event("focus"));`);
+  await (await settingsRead).finished();
+  await s.locator('#settings-main[data-tab="spending"]').waitFor();
+  await s.evaluate("new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))");
+  resolve();
+  await onLimit(s, "limit-task");
+  await s.getByText("About $1.50 of $1").waitFor();
+
+  usd = 0.5;
+  await s.evaluate(link);
+  await onLimit(s, "limit-total");
+  await s.getByText("About $0.50 in ").waitFor();
+}, T);
+
+test("Go on this month on the card is saved, and the page of the limits stops saying that tasks wait", async () => {
   const e = (engine = await startFull({ proactivity: { speakFirst: "once" }, limits: { usd: { task: 1 } } }));
   const month = monthName(new Date());
   const s = await e.open("settings", "settings.html");

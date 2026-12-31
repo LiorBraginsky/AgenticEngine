@@ -8,11 +8,11 @@ import { listed, neededModels, pickListening, speakHere, speaksWith, tableLangua
 import { canHear, canSpeak, cloudOf, connect, hearWith, isConnected, isUnlisted, ownRowLanguages, speakWith, unlistedNote, voiceGoesTo } from "./voice/cloud-choice.js";
 import { loadNote, loadOf } from "./voice/load.js";
 
-const PARTS = ["thinks", "listens", "speaks", "remembers"] as const;
+export const PARTS = ["thinks", "listens", "speaks", "remembers"] as const;
 export type Part = (typeof PARTS)[number];
 type VoicePart = "listens" | "speaks";
 
-const MEMORY_VAR = "AGENTIC_MODEL_MEMORY";
+export const MEMORY_VAR = "AGENTIC_MODEL_MEMORY";
 const EASY = "easy";
 const NOW = "now";
 const MODEL = "model ";
@@ -53,9 +53,9 @@ function serviceNow(voice: VoiceSettings, services: readonly VoiceServiceView[],
   return services.find((s) => s.id === id && (part === "listens" ? s.hears : s.speaks));
 }
 
-const isForced = (view: SettingsView, name: string): boolean => view.status.overriddenByEnv.includes(name);
-const thinkingNow = (view: SettingsView): string | null => (isForced(view, BRAIN_VAR) ? view.status.running.brain.ref : talkingRef(view));
-const rememberingNow = (view: SettingsView): string | null =>
+export const isForced = (view: SettingsView, name: string): boolean => view.status.overriddenByEnv.includes(name);
+export const thinkingNow = (view: SettingsView): string | null => (isForced(view, BRAIN_VAR) ? view.status.running.brain.ref : talkingRef(view));
+export const rememberingNow = (view: SettingsView): string | null =>
   isForced(view, MEMORY_VAR) ? view.status.running.memory.ref : (view.settings.models.memory ?? thinkingNow(view));
 
 export function offerFor({ view, services }: Known, provider: string): Offer | undefined {
@@ -346,19 +346,12 @@ export function consentFor(k: Known, offer: Offer, choice: Choice): Consent {
   };
 }
 
-const VERBS: Readonly<Record<Part, string>> = { thinks: "think", listens: "hear", speaks: "speak", remembers: "remember" };
 
 export function doesNow(view: SettingsView, { uses }: Offer): string {
   const { enabled } = view.settings.voice;
   const verbs = (isVoicePart: boolean): string => listed(PARTS.filter((p) => uses.has(p) && isVoicePart === (!enabled && (p === "listens" || p === "speaks"))));
   const [does, waits] = [verbs(false), verbs(true)];
   return [does && `${capital(does)} for you.`, waits && `${capital(waits)} when Voice is on.`].filter((t) => t !== "").join(" ");
-}
-
-export function canAlso({ can }: Offer): string | undefined {
-  const voice = PARTS.filter((p) => can.has(p) && (p === "listens" || p === "speaks"));
-  const parts = voice.length > 0 ? voice : PARTS.filter((p) => p === "thinks" && can.has(p));
-  return parts.length === 0 ? undefined : `This key can also ${listed(parts.map((p) => VERBS[p]))} for you.`;
 }
 
 export interface Missing {

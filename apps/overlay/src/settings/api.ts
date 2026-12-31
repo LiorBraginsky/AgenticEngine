@@ -1,4 +1,4 @@
-import { type MonthMark, type TurnEntry, type TurnsView, type UsageReply, withMark } from "@agentic/contracts";
+import { type MonthMark, type TurnEntry, type TurnsView, UsageDaysReply, type UsageQuery, type UsageReply, withMark } from "@agentic/contracts";
 import { createDaemonClient, parseReply, type DaemonClient, type Sent } from "@agentic/daemon-client";
 import type { CatalogEntry, EngineModelsView, EngineSettings, SettingsView, VoiceModelsView } from "./types.js";
 
@@ -306,8 +306,18 @@ export async function loadTurns(deps: SettingsApiDeps): Promise<TurnsResult> {
 
 export type UsageResult = { kind: "ok"; usage: UsageReply } | { kind: "off" } | { kind: "unreachable" };
 
-export async function loadUsage(deps: SettingsApiDeps, from?: number): Promise<UsageResult> {
-  const query = from === undefined ? {} : { from: String(from) };
+export type UsageDaysResult = { kind: "ok"; usage: UsageDaysReply } | Exclude<UsageResult, { kind: "ok" }>;
+
+export async function loadUsageDays(deps: SettingsApiDeps, from: number): Promise<UsageDaysResult> {
+  const read = await usageReply(deps, { from: String(from), by: "day" });
+  if (read.kind !== "ok") return read;
+  const days = UsageDaysReply.safeParse(read.usage);
+  return days.success ? { kind: "ok", usage: days.data } : { kind: "unreachable" };
+}
+
+export const loadUsage = (deps: SettingsApiDeps, from?: number): Promise<UsageResult> => usageReply(deps, from === undefined ? {} : { from: String(from) });
+
+async function usageReply(deps: SettingsApiDeps, query: UsageQuery): Promise<UsageResult> {
   const res = reached(await clientOf(deps).send("settings.usage", { query }, { timeoutMs: 15_000, ...timeoutOf(deps) }));
   if (res?.status === 503) return { kind: "off" };
   if (!res?.ok) return { kind: "unreachable" };

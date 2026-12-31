@@ -6,7 +6,7 @@ export type ModelAnswer = Extract<ModelResult, { ok: true }>;
 const saysNothing = (text: string): boolean => ["", "0"].includes(withoutMemoryMarks(text).trim());
 
 const NOT_HEARD = "A note from the app, not from the user: your last reply held no words, so the user has not seen or heard it.";
-const LANGUAGE = "Write in the language you would have used for the user's message, not in the language of this note.";
+export const LANGUAGE = "Write in the language you would have used for the user's message, not in the language of this note.";
 const NOTHING_DONE = `(${NOT_HEARD} Do now what their latest message asks: call the tool it needs, or answer in words. If zero was the whole answer, give it again. ${LANGUAGE})`;
 const TOOLS_RAN = `(${NOT_HEARD} The tools you called have run, so do not repeat a call. Tell the user in words how it went. ${LANGUAGE})`;
 

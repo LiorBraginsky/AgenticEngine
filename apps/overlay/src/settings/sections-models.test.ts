@@ -11,7 +11,6 @@ function harness(draft: EngineSettings) {
     undo: () => {},
     discard: () => {},
     copy: () => {},
-    storeKey: () => {},
   };
   return cb;
 }

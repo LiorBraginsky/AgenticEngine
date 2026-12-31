@@ -65,7 +65,7 @@ export const SETTINGS = [
   { id: "limit-total", name: "Limit for the month", page: "spending", words: "money budget cost spend everything together limits" },
   { id: "usage-activity", name: "Where it went", page: "spending", words: "what it went on cost price money spend spent bill tokens calls conversation tasks memory usage chart list" },
   { id: "usage-models", name: "Spending by work, model or service", page: "spending", words: "cost price money spend spent bill tokens calls cache usage" },
-  { id: "usage-period", name: "Period", page: "spending", words: "today 7 days week month year time usage" },
+  { id: "usage-period", name: "Period", page: "spending", words: "today 7 days week month year all time usage" },
   { id: "limits", name: "Limits for each kind of work", page: "spending", words: "money budget cost spend month" },
 
   { id: "limit-task", name: "Limit for tasks", page: "limits", words: "money budget cost spend background month" },

@@ -9,7 +9,7 @@ import type { MountedVoice } from "./mount.js";
 import { createPillView } from "./pill-view.js";
 import { createCompanionView } from "./companion-view.js";
 import { VOICE_DISABLED } from "./auto-enable.js";
-import { createLinger } from "./voice-off.js";
+import { createLinger, type LingerDeps } from "./voice-off.js";
 import { popupCompanionMenu } from "./companion-menu.js";
 import { glideWindow, type Point } from "./window-glide.js";
 import {
@@ -59,9 +59,8 @@ import { background } from "../lifecycle/background.js";
 
 const PALETTE = { width: 750, height: 474 };
 
-export interface QuickVoiceOptions {
+export interface QuickVoiceOptions extends Pick<LingerDeps, "turnVoiceOn" | "downloadMb"> {
   voice(): MountedVoice | undefined;
-  turnVoiceOn(): Promise<boolean>;
   pref: PresencePref;
   onCollapsed(): void;
   onExpanded(): void;
@@ -145,7 +144,7 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
   let mode: QuickVoiceMode = "off";
   let cmode: CompanionMode = "off";
   let summonGen = 0;
-  const lingering = createLinger({ over: endFromPill, turnVoiceOn: () => opts.turnVoiceOn(), startVoice: () => hotkey() });
+  const lingering = createLinger({ over: endFromPill, turnVoiceOn: () => opts.turnVoiceOn(), downloadMb: () => opts.downloadMb(), startVoice: () => hotkey() });
   const serial = createSerial();
   const queue = (job: () => Promise<void>): void => {
     void serial(job).catch(() => {});

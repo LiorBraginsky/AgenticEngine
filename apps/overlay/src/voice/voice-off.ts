@@ -1,5 +1,7 @@
 import { withVoiceOn } from "../onboarding/usage.js";
+import { formatSize } from "../onboarding/language.js";
 import { updateSettings, type SettingsApiDeps } from "../settings/api.js";
+import { background } from "../lifecycle/background.js";
 import { button } from "../ui/index.js";
 import { VOICE_DISABLED } from "./auto-enable.js";
 import { pillLabel } from "./quick-voice.js";
@@ -23,6 +25,7 @@ export interface OfferSurface {
 export interface LingerDeps {
   over(): void;
   turnVoiceOn(): Promise<boolean>;
+  downloadMb(): Promise<number>;
   startVoice(): void;
 }
 
@@ -50,8 +53,11 @@ export function createLinger(deps: LingerDeps): Linger {
     offer(surface) {
       if (up !== undefined) return;
       const mine = { surface };
+      const off = pillLabel("error", VOICE_DISABLED);
+      let first = true;
       const failed = (): void => {
         if (up !== mine) return;
+        first = false;
         act.textContent = "Try again";
         act.disabled = false;
         surface.setOffer({ text: "Could not turn voice on.", button: act });
@@ -67,8 +73,11 @@ export function createLinger(deps: LingerDeps): Linger {
       };
       const act = button("Turn voice on", { kind: "primary", onClick: press });
       up = mine;
-      surface.setOffer({ text: pillLabel("error", VOICE_DISABLED), button: act });
+      surface.setOffer({ text: off, button: act });
       start(OFFER_LINGER_MS);
+      background(deps.downloadMb().then((mb) => {
+        if (up === mine && first && mb > 0) surface.setOffer({ text: `${off} ${formatSize(mb)} download.`, button: act });
+      }), "voice/voice-off");
     },
     dropOffer,
     end() {

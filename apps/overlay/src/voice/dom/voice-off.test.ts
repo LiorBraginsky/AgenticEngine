@@ -142,7 +142,7 @@ async function until(what: string, ok: () => boolean): Promise<void> {
   throw new Error(`${what}: not reached`);
 }
 
-function mount(on: EngineVoice, look: "orb" | "voice-only" = "orb", position: PillPosition = "top-right", downloadWords?: () => Promise<string | undefined>) {
+function mount(on: EngineVoice, look: "orb" | "voice-only" = "orb", position: PillPosition = "top-right", downloadWords?: () => Promise<string | undefined>, downloadMb: () => Promise<number> = () => Promise.resolve(0)) {
   const button = document.createElement("button");
   button.title = "Voice (Alt+V)";
   button.setAttribute("aria-label", "Voice");
@@ -168,6 +168,7 @@ function mount(on: EngineVoice, look: "orb" | "voice-only" = "orb", position: Pi
     menu: (entries, pick) => { menu.entries = entries; menu.pick = pick; },
     voice: () => voice,
     turnVoiceOn: () => turnVoiceOn(engine(st)),
+    downloadMb,
     pref: { mode: look, character: "ember" },
     onCollapsed: () => {},
     onExpanded: () => {},
@@ -373,6 +374,31 @@ for (const look of LOOKS) {
       expect(settingsCalls).toEqual([READ, "GET /settings", READ]);
       m.voice.stop();
     });
+  });
+}
+
+for (const look of LOOKS) {
+  test(`the models are not on this Mac, look ${look}: the offer names the size before the press, and a late answer changes no failure`, async () => {
+    const sizes: ((mb: number) => void)[] = [];
+    const m = mount(false, look, "top-right", undefined, () => new Promise((resolve) => sizes.push(resolve)));
+    await muteRead();
+    deliver(EV_VOICE_HOTKEY);
+    const offer = await offered(look);
+    expect(said(offer)).toEqual(OFFERED);
+    sizes[0]!(2634);
+    await until("the size", () => offerOf(look)?.text !== "Voice is off.");
+    expect(said(offerOf(look))).toEqual(["Voice is off. 2.6 GB download.", "Turn voice on", false]);
+    expect(offerOf(look)!.button).toBe(offer.button);
+    expect([settingsCalls, sockets]).toEqual([[READ], []]);
+    lingerEnds();
+    await muteRead();
+    deliver(EV_VOICE_HOTKEY);
+    m.st.refuses = true;
+    (await offered(look)).button.click();
+    await until("the failure said", () => offerOf(look)?.button.textContent === "Try again");
+    sizes[1]!(2634);
+    await muteRead();
+    expect(offerOf(look)?.text).toBe("Could not turn voice on.");
   });
 }
 

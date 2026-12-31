@@ -1,13 +1,15 @@
 use std::collections::HashMap;
 
-use mac_windows::geometry::Rect;
+use mac_windows::geometry::{without_count, Rect};
 use mac_windows::window::{takes_text, Kind, Node};
 
 const SAME_PLACE: f64 = 12.0;
 const NEW_PAGE_SHARE: usize = 5;
 const FEW: usize = 2;
+const COUNTS: usize = 1;
 const DIGITS_OF_A_COUNT: usize = 4;
 const HOLDS_A_CHOICE: [&str; 4] = ["AXCheckBox", "AXRadioButton", "AXPopUpButton", "AXSlider"];
+const NAMED_BY_THE_TITLE: [&str; 2] = ["AXWindow", "AXWebArea"];
 const LEADS: [&str; 6] = ["AXLink", "AXRow", "AXCell", "AXTabGroup", "AXMenu", "AXMenuBar"];
 const HOLDS_ITEMS: [&str; 3] = ["AXRow", "AXCell", "AXList"];
 const OPENS_OVER: [&str; 8] = ["AXMenu", "AXList", "AXSheet", "AXPopover", "AXDialog", "AXSystemDialog", "AXApplicationDialog", "AXApplicationAlertDialog"];
@@ -63,7 +65,8 @@ fn parts(nodes: &[Node], in_items: bool) -> Parts<'_> {
     counted(nodes.iter().filter(|node| !is_inside(nodes, node, takes_text) && is_item(node) == in_items).filter_map(|node| {
         let by_hand = takes_text(&node.role) || holds_a_choice(node);
         let value = if by_hand || IS_LOADING.contains(&node.role.as_str()) { "" } else { node.value.as_str() };
-        (by_hand || !(node.label.is_empty() && value.is_empty())).then_some((node.role.as_str(), node.label.as_str(), value))
+        let label = if NAMED_BY_THE_TITLE.contains(&node.role.as_str()) { without_count(&node.label) } else { node.label.as_str() };
+        (by_hand || !(label.is_empty() && value.is_empty())).then_some((node.role.as_str(), label, value))
     }))
 }
 
@@ -96,21 +99,61 @@ fn is_a_count((_, label, value): &Part<'_>) -> bool {
     (1..=DIGITS_OF_A_COUNT).contains(&digits) && text.chars().all(|c| c.is_ascii_digit() || " :.,()".contains(c))
 }
 
-fn is_same_page(seen: &[Node], now: &[Node]) -> bool {
+fn swapped_beside_the_text<'a>(before: &'a [Node], now: &'a [Node]) -> [Option<Part<'a>>; 2] {
+    let (old, new) = (parts(before, false), parts(now, false));
+    let part = |n: &'a Node| (n.role.as_str(), n.label.as_str(), n.value.as_str());
+    let is_gone = |n: &&'a Node| old.contains_key(&part(n)) && !new.contains_key(&part(n));
+    let took_its_place = |n: &Node| now.iter().any(|m| m.role == n.role && m.rect.close_to(&n.rect, SAME_PLACE) && new.contains_key(&part(m)) && !old.contains_key(&part(m)));
+    let lies_in = |n: &Node, field: &Node| {
+        let (x, y) = (n.rect.x + n.rect.w / 2.0, n.rect.y + n.rect.h / 2.0);
+        (field.rect.x..=field.rect.x + field.rect.w).contains(&x) && (field.rect.y..=field.rect.y + field.rect.h).contains(&y)
+    };
+    let is_a_hint = |n: &Node| before.iter().any(|field| takes_text(&field.role) && content(before, field).is_empty() && lies_in(n, field) && now.iter().any(|m| is_same_part(field, m) && !content(now, m).is_empty()));
+    [
+        before.iter().filter(is_gone).find(|n| n.role == "AXButton" && took_its_place(n)).map(part),
+        before.iter().filter(is_gone).find(|n| n.role == "AXStaticText" && is_a_hint(n)).map(part),
+    ]
+}
+
+fn is_same_page(seen: &[Node], now: &[Node], typed: bool) -> bool {
+    let excused = if typed { swapped_beside_the_text(seen, now) } else { [None, None] };
     let compared = |in_items: bool| {
         let (before, after) = (parts(seen, in_items), parts(now, in_items));
         let gone = missing(&after, &before);
-        let lost = many(&gone.iter().filter(|(part, _)| !is_a_count(part)).copied().collect::<Vec<_>>());
-        (before.values().sum::<usize>(), many(&gone), lost, many(&missing(&before, &after)))
+        let (counts, others): (Vec<_>, Vec<_>) = gone.iter().copied().partition(|(part, _)| is_a_count(part));
+        let lost = others.into_iter().filter(|(part, times)| in_items || *times > 1 || !excused.contains(&Some(*part))).collect::<Vec<_>>();
+        (before.values().sum::<usize>(), many(&gone), many(&lost), many(&counts), many(&missing(&before, &after)))
     };
     let (page, items) = (compared(false), compared(true));
     let small = |changed: usize| changed * NEW_PAGE_SHARE < page.0 + items.0;
-    what_tells_it_apart(seen) == what_tells_it_apart(now) && page.2 == 0 && items.2 <= FEW && small(page.1 + items.1) && small(page.3 + items.3)
+    what_tells_it_apart(seen) == what_tells_it_apart(now) && page.2 == 0 && page.3 <= COUNTS && items.2 <= FEW && small(page.1 + items.1) && small(page.4 + items.4)
 }
 
-fn differs_by_hand(before: &[Node], now: &[Node], which: impl Fn(&Node) -> bool) -> usize {
-    let values = |nodes| counted(<[Node]>::iter(nodes).filter(|n| which(n)).map(|n| (n.role.as_str(), n.label.as_str(), n.value.as_str())));
-    many(&missing(&values(before), &values(now))).max(many(&missing(&values(now), &values(before))))
+fn few_are_new(before: &[Node], now: &[Node]) -> bool {
+    [false, true].into_iter().all(|in_items| many(&missing(&parts(before, in_items), &parts(now, in_items))) <= FEW)
+}
+
+fn content(nodes: &[Node], field: &Node) -> String {
+    let inside = |other: &&Node| std::iter::successors(other.parent, |p| nodes[*p].parent).any(|p| p == field.n);
+    let texts = nodes.iter().filter(inside).flat_map(|n| [n.label.as_str(), n.value.as_str()]);
+    std::iter::once(field.value.as_str()).chain(texts).filter(|text| !text.is_empty()).collect::<Vec<_>>().join("\n")
+}
+
+fn differs_by_hand(before: &[Node], now: &[Node], which: impl Fn(&Node) -> bool) -> bool {
+    let values = |nodes: &[Node]| {
+        let mut found: Vec<_> = nodes.iter().filter(|n| which(n)).map(|n| (n.role.clone(), n.label.clone(), content(nodes, n))).collect();
+        found.sort();
+        found
+    };
+    values(before) != values(now)
+}
+
+fn is_left_as_it_was(node: &Node) -> bool {
+    takes_text(&node.role) || (holds_a_choice(node) && node.role != "AXSlider")
+}
+
+fn is_same_part(a: &Node, b: &Node) -> bool {
+    a.role == b.role && a.label == b.label && is_where_it_was(&a.role, &a.rect, &b.rect)
 }
 
 fn turned_off(nodes: &[Node]) -> Parts<'_> {
@@ -124,26 +167,39 @@ pub fn differs(before: &[Node], now: &[Node]) -> bool {
 }
 
 pub fn may_begin(seen: &[Node], left: &[Node], now: &[Node]) -> bool {
-    is_same_page(seen, now) && is_same_page(left, now) && differs_by_hand(left, now, |n| takes_text(&n.role) || holds_a_choice(n)) == 0
+    is_same_page(seen, now, true) && is_same_page(left, now, false) && few_are_new(left, now) && !differs_by_hand(left, now, is_left_as_it_was)
 }
 
-pub fn goes_on(step: &Step, seen: &[Node], before: &[Node], now: &[Node]) -> bool {
-    let texts = differs_by_hand(before, now, |n| takes_text(&n.role));
-    let choices = differs_by_hand(before, now, holds_a_choice);
+pub fn goes_on(step: &Step, target: &Node, seen: &[Node], before: &[Node], now: &[Node]) -> bool {
+    let is_changed_by_the_step = |n: &Node| match step {
+        Step::Typed => is_same_part(target, n),
+        Step::Set => is_same_part(target, n) || (target.role == "AXRadioButton" && n.role == target.role),
+        Step::Pressed | Step::Leads => false,
+    };
+    let only_the_step = !differs_by_hand(before, now, |n| is_left_as_it_was(n) && !is_changed_by_the_step(n));
     let as_expected = match step {
-        Step::Typed => texts <= 1 && choices == 0,
-        Step::Set => texts == 0,
-        Step::Pressed => texts == 0 && choices == 0 && differs(before, now),
+        Step::Typed | Step::Set => true,
+        Step::Pressed => differs(before, now),
         Step::Leads => false,
     };
-    let few_new_items = many(&missing(&parts(before, true), &parts(now, true))) <= FEW;
     let none_turned_off = missing(&turned_off(before), &turned_off(now)).is_empty();
-    as_expected && few_new_items && none_turned_off && is_same_page(seen, now) && is_same_page(before, now)
+    as_expected && only_the_step && none_turned_off && few_are_new(before, now) && is_same_page(seen, now, true) && is_same_page(before, now, *step == Step::Typed)
 }
 
-pub fn same_part<'a>(seen: &Node, now: &'a [Node]) -> Option<&'a Node> {
-    let mut found = now.iter().filter(|n| n.role == seen.role && n.label == seen.label && is_where_it_was(&seen.role, &seen.rect, &n.rect));
-    found.next().filter(|_| found.next().is_none())
+fn item_around(nodes: &[Node], node: &Node) -> Option<Vec<String>> {
+    let above: Vec<&Node> = std::iter::successors(Some(node), |n| n.parent.map(|p| &nodes[p])).collect();
+    let role = |wanted: &str| above.iter().find(|n| n.role == wanted).copied();
+    let in_a_list = || above.windows(2).find(|pair| pair[1].role == "AXList").map(|pair| pair[0]);
+    let item = role("AXRow").or_else(in_a_list).or_else(|| role("AXCell"))?;
+    let is_in_it = |other: &Node| std::iter::successors(Some(other.n), |p| nodes[*p].parent).any(|p| p == item.n);
+    let shown = nodes.iter().filter(|n| is_in_it(n) && !takes_text(&n.role) && !holds_a_choice(n) && !is_inside(nodes, n, takes_text));
+    Some(shown.flat_map(|n| [n.label.clone(), n.value.clone()]).filter(|text| !text.is_empty()).collect())
+}
+
+pub fn same_part<'a>(seen: &[Node], part: &Node, now: &'a [Node]) -> Option<&'a Node> {
+    let mut found = now.iter().filter(|n| is_same_part(part, n));
+    let one = found.next().filter(|_| found.next().is_none())?;
+    (item_around(seen, part) == item_around(now, one)).then_some(one)
 }
 
 fn is_where_it_was(role: &str, before: &Rect, now: &Rect) -> bool {
@@ -155,6 +211,11 @@ fn is_where_it_was(role: &str, before: &Rect, now: &Rect) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn goes_on(step: &Step, seen: &[Node], before: &[Node], now: &[Node]) -> bool {
+        let target = before.iter().find(|n| if *step == Step::Set { holds_a_choice(n) } else { takes_text(&n.role) }).unwrap_or(&before[0]);
+        super::goes_on(step, target, seen, before, now)
+    }
 
     fn node(nodes: &mut Vec<Node>, parent: usize, role: &str, label: &str, value: &str) -> usize {
         let n = nodes.len();
@@ -184,19 +245,19 @@ mod tests {
     #[test]
     fn a_page_stays_the_same_while_a_text_is_typed_and_a_message_comes_in() {
         let seen = chat("Ann", 0..20, "");
-        assert!(is_same_page(&seen, &seen));
-        assert!(is_same_page(&seen, &chat("Ann", 0..20, "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine")));
-        assert!(is_same_page(&seen, &chat("Ann", 0..22, "")));
-        assert!(is_same_page(&seen, &chat("Ann", 2..22, "")));
-        assert!(!is_same_page(&seen, &chat("Ann", 3..23, "")));
+        assert!(is_same_page(&seen, &seen, false));
+        assert!(is_same_page(&seen, &chat("Ann", 0..20, "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine"), false));
+        assert!(is_same_page(&seen, &chat("Ann", 0..22, ""), false));
+        assert!(is_same_page(&seen, &chat("Ann", 2..22, ""), false));
+        assert!(!is_same_page(&seen, &chat("Ann", 3..23, ""), false));
     }
 
     #[test]
     fn another_chat_is_another_page() {
-        assert!(!is_same_page(&chat("Ann", 0..20, ""), &chat("Bob", 0..20, "")));
-        assert!(!is_same_page(&chat("Ann", 0..20, ""), &chat("Bob", 0..0, "")));
-        assert!(!is_same_page(&chat("Ann", 0..0, ""), &chat("Ann", 0..20, "")));
-        assert!(!is_same_page(&[], &[]));
+        assert!(!is_same_page(&chat("Ann", 0..20, ""), &chat("Bob", 0..20, ""), false));
+        assert!(!is_same_page(&chat("Ann", 0..20, ""), &chat("Bob", 0..0, ""), false));
+        assert!(!is_same_page(&chat("Ann", 0..0, ""), &chat("Ann", 0..20, ""), false));
+        assert!(!is_same_page(&[], &[], false));
     }
 
     #[test]
@@ -210,7 +271,7 @@ mod tests {
             nodes
         };
         for (now, expected) in [(list(0, 11), true), (list(0, 12), false), (list(1, 10), true), (list(2, 10), false)] {
-            assert_eq!(is_same_page(&list(0, 10), &now), expected, "{} parts", now.len());
+            assert_eq!(is_same_page(&list(0, 10), &now, false), expected, "{} parts", now.len());
         }
     }
 
@@ -220,9 +281,9 @@ mod tests {
             let seen = chat("Ann", 0..40, "");
             let mut now = seen.clone();
             let over = node(&mut now, 0, role, "", "");
-            assert!(!is_same_page(&seen, &now), "{role}");
+            assert!(!is_same_page(&seen, &now, false), "{role}");
             node(&mut now, over, "AXMenuItem", "Photo", "");
-            assert!(is_same_page(&now, &now), "{role}");
+            assert!(is_same_page(&now, &now, false), "{role}");
         }
     }
 
@@ -236,7 +297,7 @@ mod tests {
             node(&mut nodes, 0, "AXCheckBox", "Gift wrap", choice);
             nodes
         };
-        assert!(is_same_page(&form("", "0"), &form("x", "1")));
+        assert!(is_same_page(&form("", "0"), &form("x", "1"), false));
         assert!(differs(&form("", "0"), &form("", "1")));
     }
 
@@ -327,7 +388,8 @@ mod tests {
         assert!(!goes_on(&Step::Pressed, &ann, &ann, &record("Ann", "Paid", "")));
         assert!(!goes_on(&Step::Typed, &ann, &ann, &record("Ann", "Paid", "")));
         assert!(!goes_on(&Step::Typed, &ann, &ann, &record("Bob", "Free", "x")));
-        assert!(goes_on(&Step::Typed, &ann, &ann, &record("Bob", "Free", "")));
+        assert!(goes_on(&Step::Typed, &ann, &ann, &record("Ann", "Free", "x")));
+        assert!(!goes_on(&Step::Typed, &ann, &ann, &record("Bob", "Free", "")));
         assert!(goes_on(&Step::Set, &ann, &ann, &record("Ann", "Paid", "")));
     }
 
@@ -355,9 +417,9 @@ mod tests {
             }
             nodes
         };
-        assert!(!is_same_page(&with("AXSheet", "Save", 0), &with("AXSheet", "Delete all?", 0)));
-        assert!(!is_same_page(&with("AXSheet", "Save", 0), &with("AXDialog", "Save", 0)));
-        assert!(!is_same_page(&with("AXList", "", 0), &with("AXList", "", 3)));
+        assert!(!is_same_page(&with("AXSheet", "Save", 0), &with("AXSheet", "Delete all?", 0), false));
+        assert!(!is_same_page(&with("AXSheet", "Save", 0), &with("AXDialog", "Save", 0), false));
+        assert!(!is_same_page(&with("AXList", "", 0), &with("AXList", "", 3), false));
         let (few, more) = (with("AXList", "", 1), with("AXList", "", 4));
         assert!(!goes_on(&Step::Typed, &few, &few, &more));
         assert!(goes_on(&Step::Typed, &few, &few, &with("AXList", "", 2)));
@@ -367,15 +429,15 @@ mod tests {
     fn a_part_is_found_again_by_its_kind_name_and_place() {
         let seen = chat("Ann", 0..3, "");
         let send = seen.last().expect("a button");
-        assert_eq!(same_part(send, &seen).map(|n| n.n), Some(send.n));
+        assert_eq!(same_part(&seen, send, &seen).map(|n| n.n), Some(send.n));
         for change in [|n: &mut Node| n.role = "AXLink".into(), |n: &mut Node| n.label = "Call".into(), |n: &mut Node| n.rect.y = 40.0] {
             let mut now = seen.clone();
             change(now.last_mut().expect("a button"));
-            assert!(same_part(send, &now).is_none());
+            assert!(same_part(&seen, send, &now).is_none());
         }
         let mut twice = seen.clone();
         node(&mut twice, 0, "AXButton", "Send", "");
-        assert!(same_part(send, &twice).is_none());
+        assert!(same_part(&seen, send, &twice).is_none());
     }
 
     #[test]
@@ -411,5 +473,76 @@ mod tests {
         ] {
             assert_eq!(is_where_it_was(role, &at(660.0, 40.0), &now), expected, "{role} {now:?}");
         }
+    }
+
+    #[test]
+    fn a_text_of_several_lines_is_compared_too() {
+        let (ann, bob) = (chat("Ann", 0..20, "one\ntwo"), chat("Ann", 0..20, "one\nthree"));
+        assert!(may_begin(&ann, &ann, &ann) && !may_begin(&ann, &ann, &bob));
+        assert!(!goes_on(&Step::Pressed, &ann, &ann, &bob));
+        assert!(goes_on(&Step::Typed, &ann, &ann, &bob));
+    }
+
+    #[test]
+    fn the_same_button_in_another_row_is_another_part() {
+        let mail = |from: usize| {
+            let mut nodes = chat("Mail", 0..20, "");
+            for n in from..from + 4 {
+                let row = node(&mut nodes, 0, "AXRow", "", "");
+                node(&mut nodes, row, "AXStaticText", "", &format!("Mail {n}"));
+                let button = node(&mut nodes, row, "AXButton", "Archive", "");
+                nodes[button].rect.y = 100.0 * (n - from) as f64;
+            }
+            nodes
+        };
+        let (seen, now) = (mail(1), mail(0));
+        let button = seen.last().expect("a button");
+        assert!(may_begin(&seen, &seen, &now));
+        assert!(same_part(&seen, button, &seen).is_some() && same_part(&seen, button, &now).is_none());
+    }
+
+    #[test]
+    fn a_question_that_names_no_dialog_is_seen_by_its_parts() {
+        let before = chat("Ann", 0..60, "");
+        let mut now = before.clone();
+        for (role, label) in [("AXStaticText", "Delete all messages?"), ("AXButton", "Cancel"), ("AXButton", "Delete")] {
+            node(&mut now, 0, role, label, "");
+        }
+        assert!(!may_begin(&before, &before, &now));
+        for step in STAYING {
+            assert!(!goes_on(&step, &before, &before, &now), "{step:?}");
+        }
+    }
+
+    #[test]
+    fn a_player_and_a_count_in_the_title_do_not_stop_a_plan() {
+        let window = |title: &str, at: &str| {
+            let mut nodes = chat("Ann", 0..20, "");
+            nodes[0].label = title.into();
+            node(&mut nodes, 0, "AXSlider", "Position", at);
+            nodes
+        };
+        let seen = window("(3) Chats", "10");
+        assert!(may_begin(&seen, &seen, &window("(4) Chats", "11")));
+        assert!(!may_begin(&seen, &seen, &window("Mail", "10")));
+    }
+
+    #[test]
+    fn typing_may_turn_the_button_beside_the_field_into_send_and_hide_the_hint() {
+        let window = |button: &str, hint: bool, text: &str| {
+            let mut nodes = chat("Ann", 0..20, text);
+            nodes.last_mut().expect("a button").label = button.into();
+            if hint {
+                node(&mut nodes, 0, "AXStaticText", "", "Write a message");
+            }
+            nodes
+        };
+        let (empty, typed) = (window("Voice message", true, ""), window("Send", false, "Hello"));
+        assert!(goes_on(&Step::Typed, &empty, &empty, &typed));
+        assert!(may_begin(&empty, &typed, &typed));
+        assert!(!goes_on(&Step::Pressed, &empty, &empty, &window("Send", false, "")));
+        let mut moved = typed.clone();
+        moved.last_mut().expect("a button").rect.y = 300.0;
+        assert!(!goes_on(&Step::Typed, &empty, &empty, &moved));
     }
 }

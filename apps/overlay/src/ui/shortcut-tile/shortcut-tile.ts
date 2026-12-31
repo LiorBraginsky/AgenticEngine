@@ -28,7 +28,7 @@ export function shortcutTile({ picture, name, blurb, attrs = {} }: ShortcutTileO
     el: el("div", "ds-shortcut", [box, problem]),
     key,
     show(keys, label) {
-      key.replaceChildren(keycaps(keys));
+      if (key.textContent !== keys.join("")) key.replaceChildren(keycaps(keys));
       key.setAttribute("aria-label", label);
     },
     say(text) {

@@ -36,6 +36,7 @@ test("the thread tells what was done and what is being done, and remembers folde
 });
 
 test("the result is shown once the task is done, and a failed one says what helps", () => {
+  expect(render({ status: "done" }, [said(1, "x")], { result: "Saved to `notes.md`.\n```\na `b` c\n```" }).el.querySelector(".tk-result")?.textContent).toBe("Saved to notes.md.\n```\na `b` c\n```");
   expect(render({ status: "done" }, [said(1, "x")], { result: "Bear wins." }).el.querySelector(".tk-result")?.textContent).toBe("Bear wins.");
   expect(render({ status: "failed", reason: "credit" }, [said(1, "x")]).el.textContent).toContain("Your account needs credit. Add credit with your provider, then continue.");
   expect(render({ pausedBy: "away", awayFrom: "Notion" }, [said(1, "x")]).el.textContent).toContain("Can’t reach Notion. Engine tries again by itself.");

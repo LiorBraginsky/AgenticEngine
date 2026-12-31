@@ -87,6 +87,7 @@ test("the result line is the first line with words, without marks and not too lo
   const id = create("A");
   const line = async (result: string | null) => (end(id, "done", result, 2), (await list()).tasks[0]!.resultLine);
   expect([await line(null), await line("\n---\n"), await line("\n---\n## The **best** one\nmore")]).toStrictEqual([null, null, "The best one"]);
+  expect(await line("Saved to `notes.md` and `a b.txt`.")).toBe("Saved to notes.md and a b.txt.");
   expect((await line("x".repeat(500)))!.length).toBe(200);
   expect((await line(`${"x".repeat(198)}😀😀`))!.isWellFormed()).toBe(true);
 });

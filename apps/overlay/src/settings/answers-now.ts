@@ -30,7 +30,7 @@ export interface LocalProblem {
 const FIX_TEXT: Readonly<Record<Fix, string>> = { connect: "Connect a service", "add-key": "Add a key", "change-key": "Change key", "add-credit": "See what to do", check: "Check again", "mac-models": "Models on this Mac" };
 const AGENT_VAR = "LLM_PROVIDER";
 
-function testAgent(view: SettingsView): AnswersNow | undefined {
+export function testAgent(view: SettingsView): AnswersNow | undefined {
   const title = "Offline test agent";
   if (view.settings.agent === "mock") return { ok: false, title, problem: "No model answers you. Pick one of yours" };
   const forced = view.status.runningAgent === "mock" && view.status.overriddenByEnv.includes(AGENT_VAR);

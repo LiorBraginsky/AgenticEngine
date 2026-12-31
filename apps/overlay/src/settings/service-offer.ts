@@ -1,9 +1,9 @@
 import { voiceMode, type SpeechModel, type VoiceMode, type VoiceServiceView } from "@agentic/contracts";
 import { CUSTOM_ENDPOINT } from "./custom-server.js";
-import { serviceAt, type Service } from "./model-service.js";
-import { BRAIN_VAR, isChosen, keyOf, modelName, myModels, problemOf, providerOf, talkingRef } from "./my-models.js";
+import { pageOf, serviceAt, type Service } from "./model-service.js";
+import { BRAIN_VAR, defaultRef, isChosen, keyOf, modelName, myModels, problemOf, providerOf, talkingRef } from "./my-models.js";
 import { applyOffer, consentFor, FIRST_CHOICE, isForced, MEMORY_VAR, offerFor, PARTS, rememberingNow, thinkingNow, type Choice, type Consent, type Known, type Offer, type Part } from "./one-key.js";
-import type { TroubleOf } from "./answers-now.js";
+import { testAgent, type TroubleOf } from "./answers-now.js";
 import { parseRef } from "./refs.js";
 import type { KeyTrouble } from "./remote-models.js";
 import { addServer, SERVER_TAKEN, serverOf } from "./setup-servers.js";
@@ -129,6 +129,16 @@ export function beforeKey(k: Known, id: string, troubleOf: TroubleOf): Before {
   const { sent, details, terms } = consentFor(ready, offer, { ...FIRST_CHOICE, on: { thinks: true, listens: false, speaks: false, remembers: view.settings.models.memory === null } });
   const name = now !== null && isWithKey(view, id, now) ? nameIn(view, now) : offer.model.name;
   return { lines: [`${name} will answer you. ${sent}`, ...details], terms };
+}
+
+export function keyToFix(view: SettingsView, troubleOf: TroubleOf): string | undefined {
+  if (testAgent(view) !== undefined) return undefined;
+  const now = thinkingNow(view);
+  const ref = now ?? defaultRef(view);
+  const key = ref === null ? undefined : keyOf(view, ref);
+  if (ref === null || key === undefined || (now === null && key.state === "missing")) return undefined;
+  const canCheck = providerOf(view, ref)?.account !== undefined;
+  return key.state !== "present" || !canCheck || troubleOf(key.provider) === "key_refused" ? pageOf(view, { ref }) : undefined;
 }
 
 function isOurs(view: SettingsView, id: string, ref: string | null): boolean {

@@ -2,7 +2,7 @@ import type { SpeechState } from "@agentic/contracts";
 import { listen } from "@tauri-apps/api/event";
 import { background } from "../../lifecycle/background.js";
 import { jobBand } from "../../ui/index.js";
-import { mountAnswersNow, type Fix, type Job } from "../answers-now.js";
+import { mountAnswersNow, type Fix, type Job, type TroubleOf } from "../answers-now.js";
 import { watchRetention } from "../data-retention.js";
 import { h, refill, setting } from "../dom.js";
 import { SETTINGS, type SettingId } from "../index-of-settings.js";
@@ -11,7 +11,7 @@ import { macManages, NOTHING_HERE } from "../mac-row.js";
 import { keyItem, LOCAL, serviceItem, usesLocal } from "../model-service.js";
 import { mountMyModels } from "../my-models-panel.js";
 import { createOneKey } from "../one-key-row.js";
-import { speechService } from "../service-offer.js";
+import { keyToFix, speechService } from "../service-offer.js";
 import { createServicePage } from "../service-page.js";
 import { connectList, createServicesList } from "../services-list.js";
 import { createRevealer } from "../reveal.js";
@@ -50,6 +50,7 @@ export const models: SettingsPage = {
     };
     const load = (): void => background(ctx.controller().load(), "settings");
     const retention = watchRetention(api);
+    const troubleOf: TroubleOf = (provider) => retention.stateOf(provider).trouble?.kind;
 
     const installed = mountInstalledModels(macRoot, { api, onUse: (use) => { macUse = use; services.refresh(); } });
     const oneKey = createOneKey({
@@ -65,8 +66,23 @@ export const models: SettingsPage = {
       onSaved: () => { refresh(); load(); },
     });
     const list = { known: oneKey.known, open, reveal: goTo };
-    const services = createServicesList({ ...list, mac: () => macUse, troubleOf: (provider) => retention.stateOf(provider).trouble?.kind });
+    const services = createServicesList({ ...list, mac: () => macUse, troubleOf });
     const openService = (id: string): void => { if (view !== undefined) open("service", serviceItem(view, id)); };
+    let isKeyAsked = false;
+    const openKeyToFix = (): boolean => {
+      const id = view === undefined ? undefined : keyToFix(view, troubleOf);
+      if (id === undefined) return false;
+      if (page.current() === id) return true;
+      open("models");
+      openService(id);
+      return true;
+    };
+    const fixKey = (): void => {
+      if (openKeyToFix()) return;
+      open("connect");
+      retention.opened();
+      isKeyAsked = true;
+    };
     const fixes: Record<Fix, (at: string) => void> = {
       connect: () => open("connect"),
       "add-key": openService,
@@ -84,7 +100,7 @@ export const models: SettingsPage = {
       onFix: (fix, at = "") => fixes[fix](at),
       serviceOf: (model) => (view === undefined ? { name: model.via ?? "On this Mac", ...(model.via === undefined ? { local: true as const } : {}) } : speechService(view, oneKey.known(view).services, model)),
     });
-    const mine = mountMyModels(mineRoot, { api, onSaved: load, onAnswer: band.show, troubleOf: (provider) => retention.stateOf(provider).trouble?.kind });
+    const mine = mountMyModels(mineRoot, { api, onSaved: load, onAnswer: band.show, troubleOf });
 
     const refreshMine = (): void => background(mine.refresh(), "settings");
     const connectBox = h("div", { className: "st-page" });
@@ -96,6 +112,7 @@ export const models: SettingsPage = {
       page.refresh();
       band.hear(speech);
       mine.redraw();
+      if (isKeyAsked) openKeyToFix();
     }
     retention.onAnswer(tell);
 
@@ -119,7 +136,7 @@ export const models: SettingsPage = {
     };
     refresh();
     const focus = (section: unknown): void => {
-      if (section === "quick-setup") open("connect");
+      if (section === "quick-setup") fixKey();
       if (section === "my-models") goTo("my-models");
     };
     focus(location.hash.slice(1));
@@ -142,7 +159,7 @@ export const models: SettingsPage = {
       inner: {
         service: { onOpen: (item) => { opened(); page.open("service", item); }, onLeave: () => { unwatch(); installed.close(); page.leave("service"); } },
         "service-key": { onOpen: (item) => page.open("service-key", item), onLeave: () => page.leave("service-key") },
-        connect: { onOpen: () => oneKey.refresh() },
+        connect: { onOpen: () => oneKey.refresh(), onLeave: () => { isKeyAsked = false; } },
       },
       onOpen: opened,
       onLeave: unwatch,
@@ -150,6 +167,7 @@ export const models: SettingsPage = {
         refreshMine();
         oneKey.refresh();
       },
+      onLoaded: () => { if (isKeyAsked) openKeyToFix(); },
       onFocus: refresh,
     };
   },

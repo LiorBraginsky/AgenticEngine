@@ -143,6 +143,59 @@ test("a model whose key is gone: the band says it, and Add a key opens the page 
   await waitFor("the field focused", async () => (await field.evaluate((n) => n === n.ownerDocument.activeElement)) || undefined);
 }, T);
 
+const askToFixKey = (s: Page): Promise<unknown> => s.evaluate(`window.__TAURI_INTERNALS__.invoke("plugin:event|emit_to", { target: { kind: "AnyLabel", label: "settings" }, event: "settings://focus", payload: { section: "quick-setup" } })`);
+
+async function answeringWithKey(e: Engine, state: "present" | "denied"): Promise<string> {
+  const { catalog } = (await engineApi<SettingsView>(e, "GET", "/settings")).body;
+  const paid = catalog.providers.find((p) => p.keyProvider !== undefined && p.account !== undefined && p.endpoint === undefined)!;
+  await answeringWith(e, (view) => ({
+    ...view,
+    settings: { ...view.settings, agent: "llm", models: { ...view.settings.models, brain: `${paid.vendor}:${paid.suggestedModels[0]!}` } },
+    status: { ...view.status, runningAgent: "llm", overriddenByEnv: [], keys: view.status.keys.map((k) => ({ ...k, state: k.provider === paid.keyProvider ? state : "missing" })) },
+  }));
+  return paid.keyProvider!;
+}
+
+test("the link from a refused key opens the page of the service that answers, as soon as the service says so", async () => {
+  const e = (engine = await Engine.start());
+  const provider = await answeringWithKey(e, "present");
+  const asked = Promise.withResolvers<void>();
+  const answer = Promise.withResolvers<void>();
+  await e.context.route((u) => u.pathname === "/settings/remote-models", async (route) => {
+    asked.resolve();
+    await answer.promise;
+    await route.fulfill({ json: { reachable: false, reason: "key_refused" } });
+  });
+  const s = await e.open("settings", "settings.html#quick-setup");
+  await asked.promise;
+  expect(await s.locator("#settings-title").innerText()).toBe("Connect a service");
+  answer.resolve();
+  await s.locator(`[data-key]:visible`).getByText("Key refused").waitFor();
+  expect(await s.locator(`[data-sent="${provider}"]`).isVisible()).toBe(true);
+  await s.locator("#settings-back").click();
+  await s.locator('[data-job="thinks"]').waitFor();
+  await askToFixKey(s);
+  await s.locator(`[data-key]:visible`).getByText("Key refused").waitFor();
+}, T);
+
+test("the link from a key the Keychain denies opens its service; a key that works leaves Connect a service open", async () => {
+  const e = (engine = await Engine.start());
+  const provider = await answeringWithKey(e, "denied");
+  const s = await e.open("settings", "settings.html#quick-setup");
+  await s.locator(`[data-key]:visible`).getByText("Keychain denied access").waitFor();
+  expect(await s.locator(`[data-sent="${provider}"]`).isVisible()).toBe(true);
+  await answeringWithKey(e, "present");
+  const answered = Promise.withResolvers<void>();
+  await e.context.route((u) => u.pathname === "/settings/remote-models", async (route) => {
+    await route.fulfill({ json: { reachable: true, models: [] } });
+    answered.resolve();
+  });
+  await s.reload();
+  await answered.promise;
+  await s.getByText("Engine connected").waitFor();
+  expect(await s.locator("#settings-title").innerText()).toBe("Connect a service");
+}, T);
+
 test("list rows: no line above the first one, and the section Memory focuses is tinted", async () => {
   const e = (engine = await startFull());
   const s = await modelsPage(e);

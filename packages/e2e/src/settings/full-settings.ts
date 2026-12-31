@@ -1,4 +1,5 @@
-import type { ConnectorView, EngineModelsView, EngineSettings, ProactiveStatus, ProviderEntry, SettingsView, TurnsView, UsageReply, UsageRow, VoiceLanguage, VoiceModelsView } from "@agentic/contracts";
+import type { ConnectorView, EngineModelsView, EngineSettings, ProactiveStatus, ProviderEntry, SettingsView, TurnsView, UsageDayRow, UsageDaysReply, UsageRow, VoiceLanguage, VoiceModelsView } from "@agentic/contracts";
+import { monthName } from "@agentic/contracts";
 import type { Route } from "playwright-core";
 import { Engine } from "../harness.js";
 import { engineApi } from "../verify/instances.js";
@@ -46,7 +47,19 @@ const turns = ({ house, ears, voices }: Names): TurnsView => ({
   ],
 });
 
-const usage = ({ paid, local }: Names): UsageReply => {
+function everyDay(row: UsageRow, now = new Date()): UsageDayRow[] {
+  const days = now.getDate();
+  const share = (n: number | null, i: number): number => Math.floor(((n ?? 0) * (i + 1)) / days) - Math.floor(((n ?? 0) * i) / days);
+  return Array.from({ length: days }, (_, i) => ({
+    ...row,
+    day: `${monthName(now)}-${String(i + 1).padStart(2, "0")}`,
+    calls: share(row.calls, i),
+    tokens: { input: share(row.tokens.input, i), output: share(row.tokens.output, i), cacheRead: share(row.tokens.cacheRead, i), cacheWrite: share(row.tokens.cacheWrite, i), unknownCalls: 0 },
+    cost: { usd: (row.cost.usd ?? 0) / days, unknownCalls: 0 },
+  })).filter((r) => r.calls > 0 || r.cost.usd > 0);
+}
+
+const usage = ({ paid, local }: Names): UsageDaysReply => {
   const [big = "", small = big] = paid.suggestedModels;
   const row = (model: string, provider: string, activity: UsageRow["activity"], calls: number, [input, output, cacheRead]: [number, number, number], usd: number): UsageRow => ({
     model, provider, activity, billing: usd === 0 ? "local" : "metered", calls, endpoint: usd === 0 ? "house" : null,
@@ -59,7 +72,7 @@ const usage = ({ paid, local }: Names): UsageReply => {
       row(big, paid.vendor, "conversation", 96, [188240, 21930, 640220], 0.79),
       row(small, paid.vendor, "memory", 104, [331904, 40118, 0], 0.05),
       row("house-mini", local.vendor, "conversation", 12, [38120, 4410, 0], 0),
-    ],
+    ].flatMap((r) => everyDay(r)),
   };
 };
 

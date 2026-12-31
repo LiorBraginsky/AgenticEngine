@@ -16,7 +16,7 @@ import { panelRoot, type PageContext, type SettingsPage } from "./page.js";
 export const EV_SETTINGS_FOCUS = "settings://focus";
 const RECHECK_MS = 3000;
 
-function revealer({ head }: PageContext): ReturnType<typeof createRevealer> {
+export function revealer({ head }: PageContext): ReturnType<typeof createRevealer> {
   const main = head.closest("main");
   const title = head.querySelector("h1");
   if (main === null || title === null) throw new Error("the Settings page has no title");

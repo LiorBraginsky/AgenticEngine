@@ -9,6 +9,7 @@ export { actionList, type ActionList, type ActionListOptions, type ActionRow } f
 export { dimLine, type DimLine } from "./dim-line/dim-line.js";
 export { disclosure, type DisclosureOptions } from "./disclosure/disclosure.js";
 export { pressRow, type PressRowOptions } from "./press-row/press-row.js";
+export { barChart, seriesKey, type BarChartOptions, type BarColumn, type BarSeries, type SeriesTone } from "./bar-chart/bar-chart.js";
 export { chip, type ChipOptions } from "./chip/chip.js";
 export { notification, NOTIFICATION_MS, type NotificationOptions } from "./notification/notification.js";
 export { badge, type BadgeOptions } from "./badge/badge.js";

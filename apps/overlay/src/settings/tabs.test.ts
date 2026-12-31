@@ -216,6 +216,7 @@ test("search: every typed word starts a word of the setting, without case or acc
   const oldPages = {
     tasks: ["task-mode", "task-folders", "prepare", "speak-first", "quiet-hours", "private-place", "speak-first-now"],
     usage: ["usage-period", "usage-activity", "usage-models"],
+    "all time": ["usage-period"],
     limits: ["limits", "limit-total", "limit-task", "limit-conversation", "limit-memory", "limit-reached", "microphone-silence"],
     voice: ["voice-on", "speaks-with", "microphone-silence", "speak-first"],
     models: ["my-models", "memory-model"],

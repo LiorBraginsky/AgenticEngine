@@ -18,7 +18,7 @@
   {
     "name": "switch_to",
     "title": "Switch to a window",
-    "description": "Brings an open app, or one of its windows, to the front and answers with the window. If you know the app's name, call it without list_windows first.",
+    "description": "Brings an open app, or one of its windows, to the front and answers with the window, also from another desktop. If you know the app's name, call it without list_windows first. If the window you need is already the one you see, do not call it: go on in that window.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -63,7 +63,7 @@
   {
     "name": "press",
     "title": "Press",
-    "description": "Presses a button, link, tab, checkbox or menu in the window you read with read_window. Do NOT use it for a press that sends, publishes, pays, buys, deletes, or cannot be taken back: that is press_final. When text is waiting in a field or the app is asking something, it presses nothing and says so.",
+    "description": "Presses a button, link, tab, checkbox or menu in the window you read with read_window. Do NOT use it for a press that sends, publishes, pays, buys, deletes, or cannot be taken back: that is press_final. When text is waiting in a field, it presses nothing and says so.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -97,7 +97,7 @@
   {
     "name": "press_final",
     "title": "Press something that cannot be taken back",
-    "description": "Like press, but for a press that sends, publishes, pays, buys, deletes, or cannot be taken back. If you are not sure which one it is, use this one.",
+    "description": "Like press, but for a press that sends, publishes, pays, buys, deletes, or cannot be taken back. If you are not sure which one it is, use this one. Its card asks the user: call it at once, never ask with words first.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -131,7 +131,7 @@
   {
     "name": "press_enter_final",
     "title": "Press Enter where it may send something",
-    "description": "Presses Enter in a field that is not for searching, where it may send, submit or buy: a message, a comment, a form.",
+    "description": "Presses Enter in a field that is not for searching, where it may send, submit or buy: a message, a comment, a form. Its card shows the text and asks the user: call it at once when the text is in the field, never ask with words first. Not for a recipient or a tag: type_text with take does that.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -157,7 +157,8 @@
         "name": { "type": "string", "maxLength": 200, "description": "The field's name, exactly as read_window gave it." },
         "element": { "type": "string", "maxLength": 32, "description": "The field's id from read_window." },
         "text": { "type": "string", "maxLength": 4000, "description": "What to type." },
-        "replace": { "type": "boolean", "description": "true replaces what is in the field; otherwise the text goes where the cursor is." }
+        "replace": { "type": "boolean", "description": "true replaces what is in the field; otherwise the text goes where the cursor is." },
+        "take": { "type": "boolean", "description": "true also makes the field take what was typed, as Tab does: for a recipient, a tag or a value in a form. Afterwards check what the field took: the app may choose a suggestion." }
       },
       "required": ["app", "name", "element", "text"],
       "additionalProperties": false

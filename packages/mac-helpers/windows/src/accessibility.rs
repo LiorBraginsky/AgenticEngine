@@ -5,10 +5,11 @@ use objc2_application_services::{AXCopyMultipleAttributeOptions, AXError, AXIsPr
 use objc2_core_foundation::{CFArray, CFBoolean, CFDictionary, CFNumber, CFRange, CFRetained, CFString, CFType, CFURL, CGPoint, CGRect, CGSize};
 
 use crate::geometry::{is_blank, Rect};
-use crate::window::{Holds, Kind};
+use crate::window::{has_known_place, Holds, Kind};
 
 const PATIENCE_S: f32 = 0.4;
 const MAX_PARENTS: usize = 200;
+const TRIES: usize = 2;
 
 pub fn is_allowed(ask: bool) -> bool {
     unsafe {
@@ -22,6 +23,26 @@ pub enum Performed {
     Done,
     Unsupported,
     Unsure,
+}
+
+pub struct Lineage {
+    pub own: Kind,
+    pub parents: Vec<Element>,
+    pub above: Vec<Kind>,
+}
+
+impl Lineage {
+    pub fn each(&self) -> impl Iterator<Item = (&Element, &Kind)> {
+        self.parents.iter().zip(&self.above)
+    }
+
+    pub fn window(&self) -> Option<&Element> {
+        self.each().filter(|(_, k)| k.role == "AXWindow").last().map(|(e, _)| e)
+    }
+
+    pub fn page(&self) -> Option<&Element> {
+        self.each().filter(|(_, k)| k.role == "AXWebArea").last().map(|(e, _)| e)
+    }
 }
 
 #[derive(Clone)]
@@ -50,8 +71,24 @@ impl Element {
         std::iter::successors(self.parent(), Element::parent).take(MAX_PARENTS)
     }
 
-    pub fn above(&self) -> Vec<Kind> {
-        self.parents().map(|e| e.kind()).collect()
+    pub fn lineage(&self) -> Option<Lineage> {
+        (0..TRIES).find_map(|_| {
+            let own = self.sure_kind()?;
+            let parents: Vec<Element> = self.parents().collect();
+            let above = parents.iter().map(Element::sure_kind).collect::<Option<Vec<Kind>>>()?;
+            has_known_place(&own, &above).then_some(Lineage { own, parents, above })
+        })
+    }
+
+    fn sure_kind(&self) -> Option<Kind> {
+        let told = |attribute: &str| {
+            let mut value: *const CFType = null();
+            let err = unsafe { self.0.copy_attribute_value(&CFString::from_str(attribute), NonNull::from(&mut value)) };
+            let text = owned(err, value).and_then(|v| as_text(&v)).unwrap_or_default();
+            (![AXError::CannotComplete, AXError::InvalidUIElement].contains(&err)).then_some(text)
+        };
+        let role = Some(told("AXRole")?).filter(|r| !r.is_empty()).unwrap_or_else(|| "AXUnknown".into());
+        Some(Kind { role, subrole: told("AXSubrole")? })
     }
 
     pub fn kind(&self) -> Kind {
@@ -85,8 +122,8 @@ impl Element {
         }
     }
 
-    pub fn is_on(&self, attribute: &str) -> bool {
-        self.get(attribute).and_then(|v| v.downcast_ref::<CFBoolean>().map(CFBoolean::as_bool)).unwrap_or(false)
+    pub fn may_be_on(&self, attribute: &str) -> bool {
+        self.get(attribute).map_or_else(|| self.holds(attribute) == Holds::Silent, |v| v.downcast_ref::<CFBoolean>().is_some_and(CFBoolean::as_bool))
     }
 
     pub fn get_all(&self, attributes: &CFArray<CFString>) -> Option<Values> {
@@ -107,9 +144,18 @@ impl Element {
     }
 
     pub fn can(&self, action: &str) -> bool {
+        self.actions().1.is_some_and(|names| lists(&names, action))
+    }
+
+    pub fn may(&self, action: &str) -> bool {
+        let (err, names) = self.actions();
+        names.map_or(matches!(err, AXError::CannotComplete | AXError::Failure), |names| lists(&names, action))
+    }
+
+    fn actions(&self) -> (AXError, Option<CFRetained<CFArray>>) {
         let mut names: *const CFArray = null();
         let err = unsafe { self.0.copy_action_names(NonNull::from(&mut names)) };
-        owned(err, names).is_some_and(|names| lists(&names, action))
+        (err, owned(err, names))
     }
 
     pub fn has(&self, attribute: &str) -> bool {

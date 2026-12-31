@@ -32,6 +32,11 @@ impl Rect {
         Rect { x, y, w: (self.x + self.w).max(other.x + other.w) - x, h: (self.y + self.h).max(other.y + other.h) - y }
     }
 
+    pub fn is_scrolled_out_of(&self, around: &Rect) -> bool {
+        let at_edge = |start: f64, long: f64, from: f64, whole: f64| long > 0.0 && long <= SLIVER && ((start - from).abs() <= SLIVER || (start + long - from - whole).abs() <= SLIVER);
+        at_edge(self.y, self.h, around.y, around.h) || at_edge(self.x, self.w, around.x, around.w)
+    }
+
     pub fn grow(&self, by: f64) -> Rect {
         Rect { x: self.x - by, y: self.y - by, w: self.w + 2.0 * by, h: self.h + 2.0 * by }
     }
@@ -72,6 +77,8 @@ pub struct Leaf {
 }
 
 const MUTE_SHARE: f64 = 0.3;
+const SAME_WINDOW: f64 = 3.0;
+const SLIVER: f64 = 1.0;
 
 pub fn is_blind(window: &Rect, leaves: &[Leaf]) -> bool {
     let whole = window.area();
@@ -123,6 +130,14 @@ pub fn shortened(text: &str, max: usize) -> String {
     }
 }
 
+pub fn real_window(shown: &[Rect], windows: impl FnOnce() -> Vec<Rect>) -> usize {
+    if shown.len() < 2 {
+        return 0;
+    }
+    let windows = windows();
+    shown.iter().position(|r| windows.iter().any(|w| w.close_to(r, SAME_WINDOW))).unwrap_or(0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -147,6 +162,17 @@ mod tests {
         assert_eq!(r(0.0, 0.0, 10.0, 10.0).meet(&r(5.0, 5.0, 10.0, 10.0)), Some(r(5.0, 5.0, 5.0, 5.0)));
         assert_eq!(r(0.0, 0.0, 10.0, 10.0).meet(&r(10.0, 0.0, 5.0, 5.0)), None);
         assert_eq!(r(0.0, 0.0, f64::NAN, 10.0).meet(&r(0.0, 0.0, 0.5, 5.0)), None);
+    }
+
+    #[test]
+    fn a_message_scrolled_away_is_a_sliver_at_the_edge_of_its_list() {
+        let list = r(100.0, 50.0, 800.0, 600.0);
+        for gone in [r(100.0, 50.0, 800.0, 1.0), r(100.0, 649.0, 800.0, 1.0), r(100.0, 300.0, 1.0, 40.0), r(899.0, 300.0, 1.0, 40.0)] {
+            assert!(gone.is_scrolled_out_of(&list), "{gone:?}");
+        }
+        for seen in [r(100.0, 50.0, 800.0, 30.0), r(100.0, 300.0, 800.0, 1.0), r(100.0, 50.0, 800.0, 0.0), list] {
+            assert!(!seen.is_scrolled_out_of(&list), "{seen:?}");
+        }
     }
 
     #[test]
@@ -194,5 +220,17 @@ mod tests {
     fn long_text_is_cut_on_a_whole_letter() {
         assert_eq!(shortened("  їжак і кіт ", 4), "їжак…");
         assert_eq!(shortened("кіт", 4), "кіт");
+    }
+
+    #[test]
+    fn a_list_of_suggestions_over_a_window_is_not_the_window_in_front() {
+        let at = |x, y, w, h| Rect { x, y, w, h };
+        let (list, safari, other) = (at(300.0, 60.0, 500.0, 240.0), at(100.0, 25.0, 1200.0, 800.0), at(50.0, 50.0, 900.0, 700.0));
+        assert_eq!(real_window(&[list, safari, other], || vec![other, safari]), 1);
+        assert_eq!(real_window(&[other, safari], || vec![safari, other]), 0);
+        let (sheet, small) = (at(80.0, 60.0, 700.0, 500.0), at(100.0, 25.0, 600.0, 300.0));
+        assert_eq!(real_window(&[sheet, small], || vec![sheet, small]), 0);
+        assert_eq!(real_window(&[list, safari], Vec::new), 0);
+        assert_eq!(real_window(&[safari], || panic!("one window needs no question")), 0);
     }
 }

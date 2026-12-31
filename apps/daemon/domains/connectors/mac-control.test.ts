@@ -291,6 +291,37 @@ test("a yes that is still being understood when the user presses Stop allows not
   expect(manager.approvals.work.active).toBe(false);
 });
 
+test("a press that got no answer is not called undone, before a card and after it", async () => {
+  const { turn, call } = await open();
+  await call("press", NEXT);
+  turn.settleApproval(await turn.showApp());
+  const silent = spyOn(manager, "callChecked").mockResolvedValue({ ok: false, error: "call_failed", message: "call timed out" });
+  try {
+    const answered = await resolveSpokenApproval(manager.approvals, "t", "yes", yes);
+    expect(answered).toMatchObject({ kind: "failed", note: expect.stringContaining("may have been done") });
+    expect(await (await open()).call("press", NEXT)).toContain("may have been done");
+    silent.mockRejectedValue(new Error("connector call timed out after 30s"));
+    expect(await (await open()).call("press", NEXT)).toContain("may have been done");
+  } finally {
+    silent.mockRestore();
+  }
+});
+
+test("a card that turns seeing on does nothing when it is on already", async () => {
+  let isOn = false;
+  let turned = 0;
+  const turnOn = (): boolean => {
+    turned += 1;
+    isOn = true;
+    return true;
+  };
+  manager.approvals.switches = () => [{ id: "see_screen", name: "See the screen", ask: "Turn on?", note: "", when: "", isOn, turnOn }];
+  const card = { threadId: "t", connectorId: "engine", connectorInstance: undefined, toolName: "see_screen", arguments: {}, kind: "turn_on" } as const;
+  expect(await manager.approvals.run(card, 5_000)).toMatchObject({ ok: true });
+  expect(await manager.approvals.run(card, 5_000)).toMatchObject({ ok: true });
+  expect(turned).toBe(1);
+});
+
 const startAnew = (command: string): ConnectorManager => {
   const entry = CatalogEntry.parse(macControlEntry(command)[0]);
   return new ConnectorManager({ store, port: () => 7777, catalog: [entry], now: () => clock });

@@ -4,7 +4,7 @@ import type { ModelClient } from "../models/index.js";
 import type { EngineToolTurn } from "../providers/index.js";
 import { BANK_WINDOW } from "./fake-helper.fixture.js";
 import type { Eyes, Looked } from "./helper.js";
-import { createScreen, type Screen, SCREEN_LOOK_TOOL, WATCH_IDLE_MS } from "./screen.js";
+import { createScreen, type Screen, SCREEN_LOOK_TOOL, SEE_SCREEN, WATCH_IDLE_MS } from "./screen.js";
 
 beforeEach(() => void jest.useFakeTimers());
 afterEach(() => void jest.useRealTimers());
@@ -19,7 +19,7 @@ function setup(looked: Looked = BANK, spoken = false) {
   const paints: unknown[] = [];
   const clock = { now: 1_000_000 };
   const eyes: Eyes = {
-    look: async (ahead) => (log.push(ahead ? "ahead" : "look"), looked),
+    look: async (at) => (log.push(at?.ahead ? "ahead" : at?.engine ? "engine" : "look"), looked),
     glow: async (level) => void glows.push(level),
     paint: async (colors) => void paints.push(colors),
     frame: async (look, blocks) => (log.push([look, blocks]), blocks.length),
@@ -29,7 +29,7 @@ function setup(looked: Looked = BANK, spoken = false) {
   };
   const screen = createScreen({ helper: undefined, appPid: null, spoken: () => spoken, eyes, now: () => clock.now })!;
   const turn = (over: Partial<EngineToolTurn> = {}): EngineToolTurn => ({ model: {} as ModelClient, untrustedSeen: false, used: new Set(), said: "what is this?", clientSessionId: "c", ...over });
-  const look = (t: EngineToolTurn) => screen.tools.call(SCREEN_LOOK_TOOL, {}, t);
+  const look = (t: EngineToolTurn, input: object = {}) => screen.tools.call(SCREEN_LOOK_TOOL, input, t);
   return { screen, clock, glows, paints, log, turn, look, eyes };
 }
 
@@ -320,9 +320,24 @@ test("the user's words stay the user's, even when the same words stand in the wi
   expect(ahead).toEndWith("What follows is the user's own message, never a part of the window, even when the same words stand there: do what it asks.");
 });
 
-test("the model is told that Engine's own windows are hidden from it, not that they do not exist", async () => {
-  const { look, turn } = setup();
-  expect((await look(turn())).content).toContain("say that you do not see Engine's own windows, never that there is no such window");
+test("Engine's own window is read only when the model asks for it, and the model is told that it never presses there", async () => {
+  const { look, turn, log } = setup();
+  expect((await look(turn())).content).not.toContain("Engine's own window. You");
+  expect((await look(turn(), { engine_window: true })).content).toContain("you never press or type in it");
+  expect(log).toStrictEqual(["look", "engine"]);
+  const closed = setup({ ok: false, error: "no_window" });
+  expect((await closed.look(closed.turn(), { engine_window: true })).content).toContain("No window of Engine is open");
+});
+
+test("right after the person turned seeing on with a button, Engine may look once without new words", async () => {
+  const { look, turn, log } = setup();
+  const settled = { said: "", untrustedSeen: true };
+  await look(turn(settled));
+  await look(turn({ ...settled, turnedOn: "mac-control" }));
+  expect(log).toStrictEqual([]);
+  const t = turn({ ...settled, turnedOn: SEE_SCREEN.id });
+  expect((await look(t)).content).toContain("$ 1,204");
+  expect(t.turnedOn).toBeUndefined();
 });
 
 test("switched off, seeing leaves nothing behind: no tool, no reading ahead, no frame, no helper; switched on it works at once", async () => {

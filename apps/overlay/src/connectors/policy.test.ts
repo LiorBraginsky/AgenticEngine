@@ -22,8 +22,7 @@ afterEach(() => {
 });
 
 async function until(done: () => boolean): Promise<void> {
-  for (let i = 0; i < 1000 && !done(); i += 1) await new Promise((next) => setTimeout(next, 1));
-  if (!done()) throw new Error("it did not happen");
+  for (const end = Date.now() + 4_000; !done(); await new Promise((next) => setTimeout(next, 1))) if (Date.now() > end) throw new Error("it did not happen");
 }
 
 async function open(connectors: ConnectorView[], answer: { list?: () => Promise<Response>; patch?: (sent: Sent) => Response | Promise<Response>; remove?: () => Response; scheduleSettle?: (relist: () => void) => () => void } = {}) {

@@ -169,6 +169,15 @@ test("a card whose content changed says so and is quiet again for half a second"
   expect(t.calls).toEqual([]);
 });
 
+test("a stopped task can go on with another AI, since it keeps its own otherwise", async () => {
+  const { t } = await opened([task(1, { status: "stopped" })], idOf(1));
+  t.ais = [{ ref: "vendor:model-b", label: "model-b · Vendor" }];
+  await t.press("Try another AI");
+  await t.poll();
+  await t.press("model-b · Vendor");
+  expect(t.calls).toStrictEqual([["continue", idOf(1), "vendor:model-b"]]);
+});
+
 test("a failed task continues with the same AI or with another connected one", async () => {
   const { t } = await opened([task(1, { status: "failed", reason: "credit" })], idOf(1));
   await t.press("Continue");

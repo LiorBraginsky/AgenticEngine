@@ -121,6 +121,10 @@ export class RunLog {
     this.whileWorking(taskId, undefined, () => this.end(taskId, "failed", reason, now));
   }
 
+  keepModel(taskId: string, modelRef: string): void {
+    this.db.query("UPDATE tasks SET model_ref = ? WHERE id = ? AND model_ref IS NULL AND status = 'working'").run(modelRef, taskId);
+  }
+
   waitForPlan(taskId: string, now: number): void {
     this.whileWorking(taskId, undefined, () =>
       this.db.query("UPDATE tasks SET status = 'waiting', retry_at = NULL, updated_at = ? WHERE id = ?").run(now, taskId),

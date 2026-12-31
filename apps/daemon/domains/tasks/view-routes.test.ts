@@ -60,6 +60,17 @@ test("a row says what the task does now, only while it works", async () => {
   expect(await doing()).toBeNull();
 });
 
+test("a row names the AI a task keeps; an open task without one has the AI it would use, an ended one none", async () => {
+  deps = { ...deps, aiNames: (ref) => ({ name: `N\u202E ${ref}`, service: null, local: true }), model: () => ({ ref: { provider: "v", model: "main", endpoint: "home" } }) };
+  const kept = store.create({ threadId: "th", title: "A", modelRef: "v:own" }, { text: "b" }, 2).id;
+  const open = create("B");
+  const model = async (id: string) => (await view(id)).task.model;
+  expect(await model(kept)).toStrictEqual({ ref: "v:own", name: "N\uFFFD v:own", service: null, local: true });
+  expect((await model(open))?.ref).toBe("v:main@home");
+  end(open, "done", null, 3);
+  expect(await model(open)).toBeUndefined();
+});
+
 test("a waiting task has its card; a stopped one with the same step has none", async () => {
   const id = create("A");
   const n = store.addStep(id, tool("read_file", { path: "/d/a" }, "waiting"), 2)!;

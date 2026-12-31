@@ -85,6 +85,8 @@ beforeEach(() => {
     overLimit: () => overLimit,
     savePlanConsent: () => false,
     aiName: ({ model }) => model,
+    aiNames: (ref) => ({ name: ref, service: "Fake", local: ref.startsWith("local:") }),
+    keyMissing: () => false,
     saveMode: () => true,
     connectors: noConnectors,
     serverLabel: () => undefined,
@@ -178,7 +180,7 @@ test("a task starts at once from the person's own words, with their addresses an
   const started = await use("task_start", { title: " Compare ", brief: "Compare them.", folder: "~/Reports" }, turn);
   const [task] = store.tasks(["working"], 5);
   expect(started).toStrictEqual({ ok: true, task: task!.id.slice(0, 8), state: "working" });
-  expect(task).toMatchObject({ title: "Compare", threadId: "th", modelRef: null });
+  expect(task).toMatchObject({ title: "Compare", threadId: "th", modelRef: "fake:m" });
   expect(readStepText(store.step(task!.id, 1)!.input)).toStrictEqual({ text: "Compare them.\n\nFolder: ~/Reports", urls: ["https://notes.example/list"] });
   expect(turn.used.has("task_start")).toBe(true);
 });
@@ -359,7 +361,7 @@ test("a task held by the month's limit is never called working, neither when it 
   expect((await use("task_read", { task })).state).toStartWith(waits);
   expect(tasks.tools.promptSection!("th", true)).toContain(`"Held": ${waits}`);
   overLimit = false;
-  expect((await use("task_read", { task })).state).toBe("working");
+  expect(await use("task_read", { task })).toMatchObject({ state: "working", ai: expect.stringContaining("from Fake") });
 });
 
 test("the prompt tells the conversation which tasks ended in the last day, without their results", async () => {
@@ -446,6 +448,8 @@ test("a database of a newer Engine leaves the feature off and untouched", () => 
     planConsent: () => undefined,
     savePlanConsent: () => false,
     aiName: ({ model }) => model,
+    aiNames: (ref) => ({ name: ref, service: "Fake", local: false }),
+    keyMissing: () => false,
     saveMode: () => true,
     connectors: noConnectors,
     serverLabel: () => undefined,
@@ -627,6 +631,12 @@ test("hidden characters in a title and a result are made visible", async () => {
   const id = madeTask("T\u202Eitle", "x", "y\u{E0041}z");
   const read = await use("task_read", { task: id });
   expect(JSON.stringify([read, await use("task_find", {})])).not.toMatch(/[\u202E\u{E0041}]/u);
+});
+
+test("a task whose own AI is gone says that, and not that no AI is connected", async () => {
+  const { id } = store.create({ threadId: "th", title: "T", modelRef: "local:m" }, { text: "x" }, 1);
+  db.query("UPDATE tasks SET status = 'failed', reason = 'connection', ended_at = 2 WHERE id = ?").run(id);
+  expect(await use("task_read", { task: id })).toMatchObject({ ai: "local:m from Fake, on this Mac", why: "the AI of this task is not connected" });
 });
 
 test("a state with no tasks says so and shows the others", async () => {

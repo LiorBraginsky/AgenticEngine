@@ -401,5 +401,33 @@
     "packages/contracts/src/approval-card.ts radius": 2,
     "packages/contracts/src/approval-card.ts shadow": 1,
     "packages/contracts/src/approval-card.ts text size": 9
-  }
+  },
+  "R19": [
+    "apps/daemon/domains/bridge/channel.ts readText",
+    "apps/daemon/domains/connectors/examples/notes-store.ts readText",
+    "apps/daemon/domains/connectors/store.ts readText",
+    "apps/daemon/domains/memory/embedding/tokenizer.ts readText",
+    "apps/daemon/domains/memory/store.ts openSync",
+    "apps/daemon/domains/memory/store.ts readFileSync",
+    "apps/daemon/domains/projects/registry.ts readText",
+    "apps/daemon/domains/settings/rules.ts readText",
+    "apps/daemon/domains/settings/store.ts readText",
+    "apps/daemon/domains/settings/voice-models.ts readFileSync",
+    "apps/daemon/domains/settings/voice-models.ts readdirSync",
+    "apps/daemon/domains/tasks/person-tools.ts listFolder",
+    "apps/daemon/domains/tasks/task-work.ts listFolder",
+    "apps/daemon/domains/tasks/task-work.ts readText",
+    "packages/kernel/src/auth/token-store.ts readFileSync",
+    "packages/kernel/src/index.ts listFolder",
+    "packages/kernel/src/index.ts readText",
+    "packages/kernel/src/log/log-cap.ts copyFileSync",
+    "packages/kernel/src/platform/download.ts openSync",
+    "packages/kernel/src/platform/download.ts readdirSync",
+    "packages/kernel/src/platform/file-lock.ts openSync",
+    "packages/kernel/src/platform/file-lock.ts readFileSync",
+    "packages/kernel/src/platform/files.ts readFileSync",
+    "packages/kernel/src/platform/files.ts readdirSync",
+    "packages/kernel/src/platform/sandbox.ts realpathSync",
+    "packages/kernel/src/platform/user-files.ts readdirSync"
+  ]
 }

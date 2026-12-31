@@ -78,6 +78,22 @@ export function r15SchemaMirror(graph: Graph, layout: Pick<Layout, "contracts">)
   return out.sort(byKey);
 }
 
+export function r19HeldOpeners(graph: Graph, layout: Pick<Layout, "daemonRoot" | "appRoot" | "kernel">): Violation[] {
+  const roots = [layout.daemonRoot, layout.appRoot, layout.kernel].filter((root) => root !== undefined);
+  const out: Violation[] = [];
+  for (const file of graph.files.values()) {
+    if (file.isTest || !roots.some((root) => under(file.path, root))) continue;
+    for (const opener of file.heldOpeners) {
+      out.push({
+        rule: "R19",
+        key: `${file.path} ${opener}`,
+        message: `R19 held opens: ${file.path} uses ${opener}, which holds the whole daemon while macOS asks the person about the folder; from @agentic/kernel use readUserFile, listUserFolder or replaceUserFile for a person's folder, readTextAsync or readTextStart for another file, and realPath or pathEntry to look at a path without opening it.`,
+      });
+    }
+  }
+  return out.sort(byKey);
+}
+
 export function domainUses(graph: Graph, layout: Layout, domain: string): string[] {
   const uses = new Set<string>();
   for (const file of graph.files.values()) {

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { buildGraph, type SourceText } from "./graph.js";
 import type { Layout } from "./layout.js";
-import { r13DomainToApp, r14VendorNames, r15SchemaMirror, r16Manifest } from "./boundary-rules.js";
+import { r13DomainToApp, r14VendorNames, r15SchemaMirror, r16Manifest, r19HeldOpeners } from "./boundary-rules.js";
 
 const fixtureLayout: Layout = {
   daemonRoot: "d/domains",
@@ -151,5 +151,37 @@ describe("R16 manifest", () => {
   test("the missing-manifest message carries a ready manifest with the real uses", () => {
     const [v] = r16Manifest(graph, fixtureLayout, new Map([["a", null], ["b", manifest("b", [])]]));
     expect(v?.message).toContain('"uses": ["b"]');
+  });
+});
+
+describe("R19 held opens", () => {
+  const graph = graphOf({
+    "d/domains/a/named.ts": 'import { readdirSync as list } from "node:fs"; export const v = list("/x");',
+    "d/domains/a/whole.ts": 'import * as fs from "node:fs"; export const v = fs.readFileSync("/x");',
+    "d/domains/a/element.ts": 'import fs from "node:fs"; export const v = fs["openSync"]("/x", "r");',
+    "d/domains/a/required.ts": 'const { realpathSync } = require("node:fs"); export { realpathSync };',
+    "d/domains/a/kernel.ts": 'import { readText, listFolder as list } from "@agentic/kernel"; export const v = [readText("/x"), list("/x")];',
+    "d/domains/a/namespace.ts": 'import * as kernel from "@agentic/kernel"; export const v = kernel.readText("/x");',
+    "k/src/again.ts": 'export { readText } from "./files.js";',
+    "d/domains/a/ok.ts": 'import { lstatSync } from "node:fs"; import { readTextAsync, realPath } from "@agentic/kernel"; const readText = 1; export const v = [lstatSync, readTextAsync, realPath, readText];',
+    "d/domains/a/exempt.test.ts": 'import { readFileSync } from "node:fs"; void readFileSync;',
+    "o/build.ts": 'import { readFileSync } from "node:fs"; void readFileSync;',
+  });
+
+  test("each spelling of an open on the main thread in the daemon or the kernel is reported once per file and name", () => {
+    expect(keys(r19HeldOpeners(graph, { ...fixtureLayout, kernel: "k" }))).toEqual([
+      "d/domains/a/element.ts openSync",
+      "d/domains/a/kernel.ts listFolder",
+      "d/domains/a/kernel.ts readText",
+      "d/domains/a/named.ts readdirSync",
+      "d/domains/a/namespace.ts readText",
+      "d/domains/a/required.ts realpathSync",
+      "d/domains/a/whole.ts readFileSync",
+      "k/src/again.ts readText",
+    ]);
+  });
+
+  test("the message names the ways that do not hold the daemon", () => {
+    expect(r19HeldOpeners(graph, fixtureLayout)[0]?.message).toContain("use readUserFile, listUserFolder or replaceUserFile");
   });
 });

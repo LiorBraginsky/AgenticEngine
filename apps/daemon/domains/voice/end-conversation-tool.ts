@@ -42,9 +42,6 @@ export class EndConversationTool implements EngineToolPort {
 
   private end(name: string, input: unknown, turn: EngineToolTurn): EngineToolResult {
     if (name !== END_CONVERSATION_TOOL) return result(false, "unknown tool");
-    if (turn.untrustedSeen) {
-      return result(false, "Refused: this turn already read outside text, so the request may not be the user's. If the user wants to finish, they can say so again.");
-    }
     if (!NoInput.safeParse(input ?? {}).success) return result(false, "This tool takes no arguments.");
     if (turn.used.has(END_CONVERSATION_TOOL)) return result(true, "Already ending. Say a very short goodbye.");
     if (this.voice.canSpeak) {

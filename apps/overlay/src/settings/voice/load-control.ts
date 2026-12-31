@@ -2,6 +2,7 @@ import { formatSize } from "../../onboarding/language.js";
 import { background } from "../../lifecycle/background.js";
 import { button, type ButtonOptions } from "../../ui/index.js";
 import { h } from "../dom.js";
+import type { VoiceModel } from "../types.js";
 import type { Screen, VoiceUi } from "./live.js";
 import { loadNote, loadOf, progressText, type Load, type LoadQuery } from "./load.js";
 
@@ -19,6 +20,11 @@ export interface LoadScreen extends Pick<Screen, "models" | "island"> {
 }
 
 export const loadFor = (s: Pick<Screen, "models">, q: LoadQuery): Load => loadOf(s.models.view(), q, s.models.asked());
+
+export function modelNote(s: Pick<Screen, "models" | "island">, m: Pick<VoiceModel, "id" | "sizeMb">): HTMLElement {
+  const read = (): string => loadNote(loadFor(s, { ids: [m.id] })) || (m.sizeMb > 0 ? formatSize(m.sizeMb) : "Built into macOS");
+  return s.island(read, () => h("span", { text: read() }));
+}
 
 const run = (work: Promise<void>): void => background(work, "settings/voice/load-control");
 

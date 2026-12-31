@@ -72,7 +72,7 @@ function rowsOf(s: Screen, model: VoiceModel & { voices: readonly Speaker[] }, w
   ];
 }
 
-export function speakerRows(s: Screen, ids: readonly string[], where: string): HTMLElement[] {
+export function speakerRows(s: Screen, ids: readonly string[], where: string, isNamed = false): HTMLElement[] {
   const models = ids.map((id) => modelOf(s, id)).filter(hasChoice);
-  return models.flatMap((model) => rowsOf(s, model, where, models.length > 1));
+  return models.flatMap((model) => rowsOf(s, model, where, isNamed || models.length > 1));
 }

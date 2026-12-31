@@ -54,27 +54,38 @@ test("the card about a reached limit opens the Limits page, where the limit is c
 
   await s.evaluate(`window.__TAURI_INTERNALS__.invoke("plugin:event|emit_to", { target: { kind: "AnyLabel", label: "settings" }, event: "settings://focus", payload: { section: "limits" } })`);
   await s.locator('#settings-main[data-tab="limits"]').waitFor();
-  await s.getByText("About $2.68", { exact: true }).waitFor();
+  await s.locator("#limits-root").getByText("About $2.68", { exact: true }).waitFor();
   await choose(s, "Limit for the month", "$20");
   await choose(s, "Limit for tasks", "$10");
-  await choose(s, "Turn the microphone off after silence", "5 minutes");
   await s.getByText("About $2.68 of $20").waitFor();
   await waitFor("the choices on disk", () => {
-    const { limits, voice } = saved(e);
-    return (limits?.usd.total === 20 && limits.usd.task === 10 && voice.silenceMinutes === 5) || undefined;
+    const { limits } = saved(e);
+    return (limits?.usd.total === 20 && limits.usd.task === 10) || undefined;
   });
   await e.shot(s, "limits");
   await s.setViewportSize({ width: 640, height: 480 });
   expect(await s.locator("#settings-main").evaluate((n) => n.scrollWidth - n.clientWidth)).toBe(0);
   expect((await s.getByText("About $1.84 of $10").boundingBox())!.height).toBeLessThan(24);
   await e.shot(s, "limits-small");
+  await s.locator("#settings-back").click();
+  await s.getByRole("heading", { level: 1, name: "Spending" }).waitFor();
+  await waitFor("the row it came from focused", async () => (await s.locator('[data-setting="limits"] button').evaluate((n) => n === n.ownerDocument.activeElement)) || undefined);
+}, T);
+
+test("the window opened from the card for the first time starts on the Limits page", async () => {
+  const e = (engine = await startFull());
+  const s = await e.open("settings", "settings.html#limits");
+  await s.locator('#settings-main[data-tab="limits"]').waitFor();
+  await s.locator("#limits-root").getByText("About $2.68", { exact: true }).waitFor();
+  expect(await s.locator('.ds-side-item[aria-current="page"]').innerText()).toBe("Spending");
 }, T);
 
 test("Go on this month on the card is saved, and the Limits page stops saying that tasks wait", async () => {
   const e = (engine = await startFull({ proactivity: { speakFirst: "once" }, limits: { usd: { task: 1 } } }));
   const month = monthName(new Date());
   const s = await e.open("settings", "settings.html");
-  await s.locator('#settings-sidebar .ds-side-item[data-id="limits"]').click();
+  await s.locator('#settings-sidebar .ds-side-item[data-id="spending"]').click();
+  await s.locator('[data-setting="limits"]').getByRole("button").click();
   await s.getByText("Tasks wait.").waitFor();
   const widget = await cardOf(e, { kind: "open_limits", ask: { month, usd: { task: 1 } } });
   await e.shot(widget, "limit-card-asks");

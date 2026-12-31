@@ -1,4 +1,4 @@
-import { addedLanguages, DEFAULT_STT, hearsAtLast, hearsFirst, listensWith, recommendedVoice, setListening, speakerIn, voiceMode, type VoiceChoices, type VoiceMode } from "@agentic/contracts";
+import { addedLanguages, DEFAULT_STT, hearsAtLast, hearsFirst, isKeptLocal, listensWith, recommendedVoice, setListening, speakerIn, voiceMode, type VoiceChoices, type VoiceMode } from "@agentic/contracts";
 import { byEnglishName, DEFAULT_LANGUAGE } from "../../onboarding/language.js";
 import type { EngineSettings, VoiceLanguage, VoiceModel } from "../types.js";
 
@@ -15,7 +15,15 @@ export function pickListening(voice: VoiceSettings, langs: readonly VoiceLanguag
   setListening(voice, (l) => (langs.includes(l) ? id : listensWith(before, l)));
 }
 
+export function speakHere(voice: VoiceChoices, lang: VoiceLanguage, model: string | null): void {
+  const { localLanguages = [], ...cloud } = voice.cloud ?? { services: [] };
+  const kept = [...localLanguages.filter((l) => l !== lang), ...(model === null ? [] : [lang])];
+  if (model !== null) voice.tts.languages[lang] = model;
+  if (voice.cloud !== undefined || kept.length > 0) voice.cloud = { ...cloud, ...(kept.length > 0 ? { localLanguages: kept } : {}) };
+}
+
 export function removeLanguage(voice: VoiceChoices, lang: VoiceLanguage): void {
+  speakHere(voice, lang, null);
   const before = structuredClone(voice);
   delete voice.tts.languages[lang];
   setListening(voice, (l) => listensWith(before, l));
@@ -33,15 +41,18 @@ export function neededModels(voice: VoiceChoices, mode: VoiceMode): Needed {
   if (mode === "easy") return { hear: [DEFAULT_STT], speak: unique(languages.map(recommendedVoice)) };
   const speak = unique(languages.map((l) => speaksWith(voice, l)));
   const hear = unique([hearsFirst(voice), ...languages.map((l) => hearsAtLast(voice, l))]);
-  if (mode === "cloud") return { hear: voice.cloud?.hear === undefined ? hear : [], speak: voice.cloud?.speak === undefined ? speak : [] };
+  if (mode === "cloud") return { hear: voice.cloud?.hear === undefined ? hear : [], speak: voice.cloud?.speak === undefined ? speak : unique(languages.filter((l) => isKeptLocal(voice, l)).map((l) => speaksWith(voice, l))) };
   return { hear, speak };
 }
+
+export const isSpokenByService = (voice: VoiceChoices, lang: VoiceLanguage): boolean =>
+  voiceMode(voice) === "cloud" && voice.cloud?.speak !== undefined && !isKeptLocal(voice, lang);
 
 export function languagesOf(voice: VoiceChoices, { id, stage }: Pick<VoiceModel, "id" | "stage">): VoiceLanguage[] {
   const easy = voiceMode(voice) === "easy";
   const uses = (l: VoiceLanguage): string =>
     stage === "stt" ? (easy ? DEFAULT_STT : hearsAtLast(voice, l)) : easy ? recommendedVoice(l) : speaksWith(voice, l);
-  return tableLanguages(voice).filter((l) => uses(l) === id);
+  return tableLanguages(voice).filter((l) => uses(l) === id && (stage === "stt" || !isSpokenByService(voice, l)));
 }
 
 export function keptModels(voice: VoiceChoices): string[] {

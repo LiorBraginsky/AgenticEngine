@@ -839,6 +839,9 @@ test("a cloud service that listens or speaks needs no local models for it; one t
   expect(voiceModelsInUse(cloud({ hear }))).not.toContain(s.voice.stt);
   expect(voiceModelsInUse(cloud({ hear }))).toContain("pokka");
   expect(voiceModelsInUse(cloud({ speak }))).toEqual([s.voice.stt]);
+  const kept = { ...cloud({ hear, speak, localLanguages: ["uk", "pl"] }) };
+  kept.voice.tts = { default: "macos-say", languages: { en: "pokka", uk: "holos-uk" } };
+  expect(voiceModelsInUse(kept)).toEqual(["holos-uk"]);
   const local = voiceModelsInUse(cloud({}));
   expect(local).toContain(s.voice.stt);
   expect(voiceModelsInUse(cloud({ hear, speak, services: [] }))).toEqual(local);

@@ -54,6 +54,7 @@ export interface SpeechAdapter {
   speakModel?(custom: CustomSpeech | undefined): string;
   speak?(text: string, opts: { model: string; voice: string; lang: string; speed: number }, onPcm: OnPcm, call: SpeechCall): Promise<void>;
   speaks?(lang: string, opts: { model: string; voice: string }): boolean;
+  lists?(lang: string): boolean;
   voices?(q: string, cursor: string | undefined, call: SpeechCall): Promise<SpeechVoices>;
   sample?(voice: string, call: SpeechCall): Promise<SpeechSample>;
 }

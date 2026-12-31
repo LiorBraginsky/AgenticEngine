@@ -34,7 +34,7 @@ const kept = row?.dataCondition;
 export const xaiSpeech: SpeechAdapter = {
   id: "xai",
   label: "Grok",
-  note: `Speaks ${SPOKEN.size} languages, without Ukrainian, Polish and some others; the rest keep Engine's own voices.`,
+  note: `Lists ${SPOKEN.size} languages for its voices, without Ukrainian, Polish and some others. Its voice speaks those too; how well differs.`,
   ...(row?.account ? { keyPage: row.account.keysAt } : {}),
   starter: { id: "eve", name: "Eve" },
   ...(kept ? { terms: { text: `${kept.company} keeps your requests and its replies for ${kept.keptDays} days, unless ${kept.setting} is on in ${kept.changeIn}.`, at: kept.changeAt } } : {}),
@@ -49,12 +49,12 @@ export const xaiSpeech: SpeechAdapter = {
     return { text: reply.text, lang: languageOf(reply.language) };
   },
   speakModel: () => "tts",
-  speaks: (lang) => SPOKEN.has(lang),
+  lists: (lang) => SPOKEN.has(lang),
   speak: (text, { voice, lang, speed }, onPcm, call) =>
     streamPcm(call, `${XAI_BASE_URL}/tts`, {
       method: "POST",
       headers: { ...auth(call), "content-type": "application/json" },
-      body: JSON.stringify({ text, voice_id: voice, language: SPOKEN.get(lang) ?? lang, output_format: { codec: "pcm", sample_rate: 24_000 }, ...withSpeed(Math.min(FASTEST, Math.max(SLOWEST, speed))) }),
+      body: JSON.stringify({ text, voice_id: voice, language: SPOKEN.get(lang) ?? "auto", output_format: { codec: "pcm", sample_rate: 24_000 }, ...withSpeed(Math.min(FASTEST, Math.max(SLOWEST, speed))) }),
     }, onPcm),
   async voices(q, _cursor, call) {
     const { voices } = await askJson(call, `${XAI_BASE_URL}/tts/voices`, { headers: auth(call) }, Voices, LIST_TIMEOUT_MS);

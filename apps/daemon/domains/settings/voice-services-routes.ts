@@ -1,5 +1,6 @@
 import type { VoiceSampleReply, VoiceServiceView, VoiceServiceVoicesReply } from "@agentic/contracts";
 import type { HttpSurfaceBinding } from "@agentic/kernel";
+import type { CloudSpeaking } from "../models/index.js";
 import type { ApiKeyName } from "../secrets/index.js";
 
 export interface VoiceServices {
@@ -8,7 +9,7 @@ export interface VoiceServices {
   sample(service: string, voice: string): Promise<VoiceSampleReply>;
   keyName(provider: string): ApiKeyName | undefined;
   hearing(): { label: string } | undefined;
-  speaking(): { label: string } | undefined;
+  speaking(): Pick<CloudSpeaking, "label" | "speaks"> | undefined;
 }
 
 export interface VoiceServicesDeps {

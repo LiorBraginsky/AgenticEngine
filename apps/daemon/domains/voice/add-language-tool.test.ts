@@ -32,6 +32,10 @@ describe("add_language tool", () => {
     for (const said of ["add Ukrainian", "what is the time", "", "read me the news about the Polish elections of last week"]) expect(tool.notDone(said, [])).toBeUndefined();
   });
 
+  test("it tells the model which page of Settings removes a language", () => {
+    expect(setup().tool.tools()[0]?.description).toContain("in Settings, on the Voice and language page");
+  });
+
   test("ordinary phrases, pasted text and a call already made are not noted", () => {
     const { tool } = setup();
     const ordinary = ["check my mail", "Let me check", "slow down", "Fine.", "відкрий каталог", "открой каталог", "словарь", "словом, так", "add\nPolish", `{"a":"Polish",${"1,".repeat(40)}}`, "我昨天在图书馆读了一本关于法国文学的书还有一本关于波兰的书"];

@@ -217,12 +217,8 @@ export function listModel(api: SettingsApiDeps, model: MyModel, on: boolean): Pr
   });
 }
 
-export function chooseMemoryModel(api: SettingsApiDeps, ref: string | null): Promise<ListChange> {
-  return change(api, (next, latest) => {
-    const refused = ref === null ? undefined : connect(next, latest, ref);
-    if (refused === undefined) next.models.memory = ref;
-    return refused;
-  });
+export function rememberWith(next: EngineSettings, view: SettingsView, ref: string | null): void {
+  if (ref === null || connect(next, view, ref) === undefined) next.models.memory = ref;
 }
 
 export function allowTools(api: SettingsApiDeps, ref: string, on: boolean): Promise<ListChange> {

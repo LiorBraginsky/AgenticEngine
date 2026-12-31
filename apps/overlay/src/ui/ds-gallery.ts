@@ -6,6 +6,7 @@ import { dropdown, type DropdownOption, type DropdownOptions } from "./dropdown/
 import { icon } from "./icon/icon.js";
 import { jobBand, jobRow } from "./job-band/job-band.js";
 import { letterMark } from "./letter-mark/letter-mark.js";
+import { longText } from "./long-text/long-text.js";
 import { notification } from "./notification/notification.js";
 import { showPageTitle } from "./page-title/page-title.js";
 import { pressRow } from "./press-row/press-row.js";
@@ -73,6 +74,18 @@ function pictured(style: Partial<CSSStyleDeclaration>): HTMLElement {
   const root = dsRoot("window");
   Object.assign(root.style, { borderRadius: "var(--ds-radius-window)", boxShadow: "var(--ds-shadow)", ...style });
   return root;
+}
+
+function longTexts(): HTMLElement {
+  const box = h("div", "", { display: "flex", flexDirection: "column", gap: "16px" });
+  const near = longText({ label: "Near the limit", limit: 100 });
+  near.show("Always include prices when you compare things.\nAnswer in two sentences unless I ask for more.");
+  const over = longText({ label: "Over the limit", limit: 40 });
+  over.show("Always include prices when you compare things.");
+  const texts = [longText({ label: "Empty", limit: 100, placeholder: "For example: No jokes." }), near, over];
+  for (const { el: text } of texts) text.querySelector("textarea")!.style.height = "80px";
+  box.append(...texts.map((t) => t.el));
+  return box;
 }
 
 function servicePage(): HTMLElement {
@@ -143,8 +156,12 @@ export function mountDsGallery(root: HTMLElement, theme: Theme): void {
     leastStep: 1, format: String, formatTick: String,
   }), dropdowns(), listIn("List in a panel", "compact"), listIn("List in Settings", "roomy"), disclosure({ label: "What else is sent, and data terms", isOpen: true }, ["Your messages go to the service you chose. It keeps them for 30 days."]));
 
+  const longTextWindow = pictured({ width: "820px", padding: "20px 32px", boxSizing: "border-box" });
+  longTextWindow.dataset["density"] = "roomy";
+  longTextWindow.append(longTexts());
+
   const windows = h("div", "", { display: "flex", flexDirection: "column", gap: "24px" });
-  windows.append(win, servicePage());
+  windows.append(win, servicePage(), longTextWindow);
   stage.append(windows, h("div", "", { display: "flex", flexDirection: "column", gap: "24px" }));
   stage.lastElementChild?.append(compact, glass);
 }

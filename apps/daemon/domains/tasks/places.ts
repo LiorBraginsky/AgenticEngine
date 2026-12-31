@@ -72,6 +72,12 @@ export function folderShown(raw: string, home: string): string | undefined {
   return inside.split(sep)[0] || undefined;
 }
 
+const ASKED_ABOUT = ["Desktop", "Documents", "Downloads", "Library", "Movies", "Music", "Pictures"];
+
+export const systemAsksAbout = (path: string, home: string): boolean => isUnder(path, "/Volumes") || ASKED_ABOUT.some((name) => isUnder(path, join(home, name)));
+
+export const foldersStand = (place: Place): boolean => place.folders.every(({ path, ino }) => pathEntry(path)?.ino === ino);
+
 export function inCloudFolder(path: string, home: string): boolean {
   return CLOUD_FOLDERS.some((c) => `${path}/`.startsWith(join(home, c)) && `${path}/` !== join(home, "Library/CloudStorage/"));
 }

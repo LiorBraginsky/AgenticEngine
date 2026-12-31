@@ -389,8 +389,8 @@ describe("a server that keeps running", () => {
     const child = { pid: 1, exited: Promise.resolve(4), signalCode: null, stdout: quiet(), stderr: quiet() };
     door = { ok: true, sandbox: { runSandboxed: () => ({ ok: true, group: { process: child, stop: () => Promise.resolve(true) } as never }) } };
     class SlowToMark extends TaskWork {
-      override async make(taskId: string, n: number): Promise<Job> {
-        const job = await super.make(taskId, n);
+      override make(taskId: string, n: number, identity: string): Job {
+        const job = super.make(taskId, n, identity);
         const mark = async (): Promise<void> => {
           await new Promise((resolve) => setImmediate(resolve));
           writeFileSync(join(job.home, "..", "run.json"), "{}");
@@ -491,6 +491,19 @@ describe("Bypass", () => {
     await until("the server to end", () => readdirSync(join(data, "task-work", id)).length === 0);
     expect(await answer(port)).toBeUndefined();
   }, 15_000);
+
+  test("a command stopped while the person's git name is looked up never starts", async () => {
+    mode = "bypass";
+    const { id } = store.create({ threadId: "th", title: "T" }, { text: "work" }, 1);
+    const n = store.addStep(id, { kind: "tool", status: "queued", name: "run_command", callId: "c", input: JSON.stringify({ argv: sh("echo x > ran"), cwd: demo }) }, 1)!;
+    const stop = new AbortController();
+    const slow = new TaskWork(data, async () => { stop.abort(); return ""; });
+    const tool = commandTool(door, { store, home, work: slow, servers: new TaskServers(), ...byMode(), toolFolders: () => [] });
+    const prepared = await tool.prepare(store.step(id, n)!);
+    if ("refused" in prepared) throw new Error(prepared.refused);
+    await tool.run(store.step(id, n)!, { ...prepared, maxChars: 1_000, signal: stop.signal });
+    expect([ran, existsSync(join(demo, "ran"))]).toStrictEqual([[], false]);
+  });
 
   test("a change between the decision and the start runs nothing, in either direction", async () => {
     allow(demo);
@@ -610,6 +623,7 @@ test("the name for git comes from the person's settings, and a strange value is 
   expect(await gitIdentity(home)).toBe("");
   writeFileSync(join(home, ".gitconfig"), '[user "x"]\nname = Other\n[USER]\n  Name = Ann Example\n  email = "a\\"b"\n');
   expect(await gitIdentity(home)).toBe('[user]\n\tname = "Ann Example"\n');
+  expect(await gitIdentity(home, () => new Promise(() => undefined), 1)).toBe("");
 });
 
 describe.if(process.platform === "darwin")("under the real sandbox of this Mac", () => {

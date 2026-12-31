@@ -17,8 +17,13 @@ function identityIn(text: string): { name?: string; email?: string } {
   return found;
 }
 
-export async function gitIdentity(home: string): Promise<string> {
-  const found = await Promise.all(IDENTITY_FILES.map((name) => readTextAsync(join(home, name)).then(identityIn, () => ({}))));
+const IDENTITY_WAIT_MS = 1_000;
+
+export async function gitIdentity(home: string, read = readTextAsync, waitMs = IDENTITY_WAIT_MS): Promise<string> {
+  const late = Promise.withResolvers<object>();
+  const timer = setTimeout(() => late.resolve({}), waitMs);
+  const found = await Promise.all(IDENTITY_FILES.map((name) => Promise.race([read(join(home, name)).then(identityIn, () => ({})), late.promise])));
+  clearTimeout(timer);
   const { name, email }: { name?: string; email?: string } = Object.assign({}, ...found);
   const lines = [name === undefined ? [] : [`\tname = "${name}"`], email === undefined ? [] : [`\temail = "${email}"`]].flat();
   return lines.length === 0 ? "" : `[user]\n${lines.join("\n")}\n`;

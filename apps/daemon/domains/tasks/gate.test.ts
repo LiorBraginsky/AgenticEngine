@@ -119,6 +119,27 @@ describe("why a change cannot be made", () => {
   });
 });
 
+test("a file in a guarded folder, allowed once by itself, is saved as the card showed it, and asked about again when it changed", async () => {
+  mkdirSync(at("Documents"));
+  const path = at("Documents", "a.md");
+  writeFileSync(path, "old");
+  const tool = fileTools({ store, home, mode: () => mode }).find((t) => t.def.name === "write_file")!;
+  const n = queue("write_file", JSON.stringify({ path, content: "new" }));
+  const begin = async () => {
+    const looked = await tool.prepare(store.step(task, n)!);
+    return gate.start(task, n, () => looked, NOW);
+  };
+  expect((await begin()).do).toBe("waiting");
+  expect(card()).toMatchObject({ ask: { kind: "file", path, exists: true, content: { text: "new" } } });
+  press("once");
+  writeFileSync(path, "own");
+  expect((await begin()).do).toBe("waiting");
+  press("once");
+  const begun = await begin();
+  if (begun.do !== "run") throw new Error(begun.do);
+  expect((await tool.run(store.step(task, n)!, { ...begun, maxChars: 100, signal: new AbortController().signal })).text).toBe(`Saved ${path}`);
+});
+
 describe("starting a step", () => {
   test("an allowed step starts and counts an attempt; a second start of it, or of another beside it, does nothing", () => {
     allow(at("demo"));

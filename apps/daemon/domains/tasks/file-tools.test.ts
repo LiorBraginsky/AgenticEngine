@@ -275,7 +275,9 @@ test("a diff shows the changed lines with three around them", () => {
   expect([lineDiff("", ""), lineDiff("a", ""), lineDiff("a\na", "a"), lineDiff("a", "a")]).toStrictEqual(["", "-a", " a\n-a", " a"]);
 });
 
-test("nothing is opened in a folder that the person did not allow yet, so Engine's card comes before the system's window", () => {
+test("nothing is opened in a folder of the person's that the system guards, so Engine's card comes before the system's window", () => {
+  mkdirSync(at("Documents"));
+  writeFileSync(at("Documents", "s"), "kept");
   const child = `
     import { openSync } from "node:fs";
     import { openDb } from "@agentic/kernel";
@@ -286,24 +288,43 @@ test("nothing is opened in a folder that the person did not allow yet, so Engine
     const store = TaskStore.open(openDb(":memory:"));
     const tools = Object.fromEntries(fileTools({ store, home, mode: () => "auto" }).map((t) => [t.def.name, t]));
     try { for (;;) openSync("/dev/null", "r"); } catch (err) { if (err.code !== "EMFILE") throw err; }
-    const path = home + "/secret/s";
-    const calls = [["list_files", { path: home + "/secret" }], ["read_file", { path }], ["write_file", { path, content: "x" }], ["write_file", { path, delete: true }], ["write_file", { path: home + "/secret/new", content: "x" }]];
+    const path = home + "/Documents/s";
+    const calls = [["list_files", { path: home + "/Documents" }], ["read_file", { path }], ["write_file", { path, content: "x" }], ["write_file", { path, delete: true }], ["write_file", { path: home + "/Documents/new", content: "x" }]];
     const found = [];
     for (const [name, call] of calls) { const p = await tools[name].prepare(stepOf(call)); found.push(p.refused ?? p.action.kind + " " + p.action.place.path); }
     found.push((await tools.write_file.prepare(stepOf({ path, find: "k", content: "x" }))).refused);
     process.stdout.write(JSON.stringify(found));`;
   const { stdout, stderr } = Bun.spawnSync(["sh", "-c", 'ulimit -n 256 && exec "$@"', "sh", process.execPath, "-e", child, home], { cwd: import.meta.dir });
-  const file = at("secret", "s");
-  const expected = [`list ${at("secret")}`, `read ${file}`, `write ${file}`, `write ${file}`, `write ${at("secret", "new")}`, "Read the file first, then change it."];
+  const file = at("Documents", "s");
+  const expected = [`list ${at("Documents")}`, `read ${file}`, `write ${file}`, `write ${file}`, `write ${at("Documents", "new")}`, "Read the file first, then change it."];
   expect({ out: stdout.toString(), err: stderr.toString() }).toStrictEqual({ out: JSON.stringify(expected), err: "" });
 });
 
-test("a file allowed by itself is replaced as the person saw it on the card, and not after it changed", async () => {
-  const call = { path: at("secret", "s"), content: "new" };
-  expect(await run("write_file", call, undefined, () => writeFileSync(at("secret", "s"), "someone else"))).toContain("changed");
-  expect(read("secret", "s")).toBe("someone else");
-  expect(await run("write_file", call)).toBe(`Saved ${at("secret", "s")}`);
-  expect(read("secret", "s")).toBe("new");
+describe("while the system holds the folder back", () => {
+  const during = async (name: string, call: object, change: () => void): Promise<string> => {
+    const step = stepOf(call);
+    const how = await tools[name]!.prepare(step);
+    if ("refused" in how) throw new Error(how.refused);
+    const running = tools[name]!.run(step, { ...how, maxChars: 1_000, signal: new AbortController().signal });
+    change();
+    return (await running).text;
+  };
+  const calls = [["list_files", { path: "~/demo" }], ["read_file", { path: "~/demo/a.md" }], ["write_file", { path: "~/demo/new.md", content: "x" }]] as const;
+
+  test.each(calls)("%s gives and saves nothing when another folder takes its place", async (name, call) => {
+    const text = await during(name, call, () => {
+      renameSync(at("demo"), at("old"));
+      renameSync(at("secret"), at("demo"));
+      writeFileSync(at("demo", "a.md"), "private");
+    });
+    expect(text).toContain("changed");
+    expect(readdirSync(at("demo")).sort()).toStrictEqual(["a.md", "s"]);
+  });
+
+  test.each(calls)("%s gives and saves nothing when the person takes the permission back", async (name, call) => {
+    expect(await during(name, call, () => db.exec("DELETE FROM grants"))).toContain("changed");
+    expect(readdirSync(at("demo")).sort()).toStrictEqual(["a.md", "sub"]);
+  });
 });
 
 test("a folder is named the way the system's window names it", () => {

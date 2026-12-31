@@ -102,3 +102,30 @@ test("opening, listing and saving leave the thread free while the system works",
     await working;
   }
 });
+
+test("a folder that the system holds back stops neither other folders nor a file that is already saved", async () => {
+  for (const folder of ["held", "free"]) mkdirSync(at(folder));
+  writeFileSync(at("held", "f"), "x");
+  writeFileSync(at("free", "f"), "x");
+  const child = `
+    import { mock } from "bun:test";
+    import * as real from "node:fs/promises";
+    const { open } = { ...real };
+    const never = () => new Promise(() => undefined);
+    mock.module("node:fs/promises", () => ({ ...real, open: async (path, ...how) => {
+      if (path.includes("/held/")) return never();
+      const file = await open(path, ...how);
+      return new Proxy(file, { get: (f, key) => (key === "close" ? (path.endsWith(".tmp") ? never : () => f.close()) : typeof f[key] === "function" ? f[key].bind(f) : f[key]) });
+    } }));
+    const { readUserFile, replaceUserFile } = await import(${JSON.stringify(join(import.meta.dir, "user-files.ts"))});
+    const [dir] = process.argv.slice(-1);
+    for (let i = 0; i < 5; i++) void readUserFile(dir + "/held/f", 9);
+    const read = await readUserFile(dir + "/free/f", 9);
+    const saved = await replaceUserFile(dir + "/free/new", "x", { mode: undefined, seen: undefined });
+    process.stdout.write(JSON.stringify([read.size, saved]));
+    process.exit(0);`;
+  const run = Bun.spawnSync([process.execPath, "-e", child, dir], { timeout: 4_000 });
+  expect({ out: run.stdout.toString(), err: run.stderr.toString() }).toStrictEqual({ out: "[1,true]", err: "" });
+  expect(await replaceUserFile(at("free", "later"), "x", { mode: undefined, seen: undefined, stillAllowed: () => false })).toBe(false);
+  expect(readdirSync(at("free")).sort()).toStrictEqual(["f", "new"]);
+});

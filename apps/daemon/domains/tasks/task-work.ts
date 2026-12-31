@@ -45,8 +45,11 @@ export class TaskWork {
     this.root = join(dataDir, "task-work");
   }
 
-  async make(taskId: string, n: number): Promise<Job> {
-    const identity = await this.gitIdentity();
+  async identity(): Promise<string> {
+    return this.gitIdentity();
+  }
+
+  make(taskId: string, n: number, identity: string): Job {
     const folder = join(this.root, taskId, String(n));
     const [home, tmp] = [join(folder, "home"), join(folder, "tmp")];
     removeFolder(folder);

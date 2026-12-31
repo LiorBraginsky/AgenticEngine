@@ -3,10 +3,11 @@ import { deleteUserFile, listUserFolder, readUserFile, replaceUserFile, userFile
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { lineDiff } from "./diff.js";
-import { allowedFor } from "./decide.js";
+import { allowedFor, fileAllowed } from "./decide.js";
 import type { Prepared, Refused } from "./gate.js";
 import { allGrants } from "./grants.js";
-import { folderShown, placeOf, type Place } from "./places.js";
+import { folderShown, foldersStand, placeOf, systemAsksAbout, type Place } from "./places.js";
+import { permissionsOf } from "./saved.js";
 import type { TaskStep, TaskStore } from "./store.js";
 import { readStepText, type StepText } from "./texts.js";
 import { BAD_CALL, part, readCall, withFailuresInWords, type TaskTool } from "./tool.js";
@@ -126,7 +127,14 @@ export interface FileToolsDeps {
   mode: () => TaskMode;
 }
 
-function listTool(home: string): TaskTool {
+const folderAllowed = ({ store, mode }: FileToolsDeps, step: TaskStep, place: Place): boolean =>
+  mode() === "bypass" || allowedFor(place, allGrants(store.db), store.steps(step.taskId)) !== undefined;
+
+const stillAllowed = (deps: FileToolsDeps, step: TaskStep, place: Place): boolean =>
+  foldersStand(place) && (folderAllowed(deps, step, place) || fileAllowed(place, permissionsOf(deps.store.steps(step.taskId))));
+
+function listTool(deps: FileToolsDeps): TaskTool {
+  const { home } = deps;
   return {
     def: {
       name: "list_files",
@@ -146,14 +154,15 @@ function listTool(home: string): TaskTool {
       const { place } = action;
       if (!place.isFolder) return { text: place.exists ? "This is not a folder." : "There is no such folder." };
       const entries = await listUserFolder(place.path);
-      if (!samePlace(call.path, place, home)) return { text: PROBLEMS.moved };
+      if (!samePlace(call.path, place, home) || !stillAllowed(deps, step, place)) return { text: PROBLEMS.moved };
       const lines = entries.map((e) => (e.kind === "file" ? `${e.name} (${e.bytes} bytes)` : e.kind === "folder" ? `${e.name}/` : `${e.name} (${e.kind})`));
       return { text: lines.length === 0 ? "The folder is empty." : part(lines.join("\n"), call.offset ?? 0, maxChars) };
     },
   };
 }
 
-function readTool(home: string): TaskTool {
+function readTool(deps: FileToolsDeps): TaskTool {
+  const { home } = deps;
   return {
     def: {
       name: "read_file",
@@ -173,6 +182,7 @@ function readTool(home: string): TaskTool {
       if (!samePlace(call.path, action.place, home)) return { text: PROBLEMS.moved };
       const file = await readUserFile(action.place.path, FILE_BYTES_MAX);
       if ("problem" in file) return { text: PROBLEMS[file.problem] };
+      if (!samePlace(call.path, action.place, home) || !stillAllowed(deps, step, action.place)) return { text: PROBLEMS.moved };
       const text = decoded(file.bytes);
       if (text === undefined) return { text: NOT_TEXT };
       return { text: text === "" ? "The file is empty." : part(text, call.offset ?? 0, maxChars) };
@@ -182,12 +192,13 @@ function readTool(home: string): TaskTool {
 
 export const didWrite = (output: string): boolean => /^(Saved |Deleted |Done\.$)/.test(output);
 
-function writeTool({ store, home, mode }: FileToolsDeps): TaskTool {
-  const folderAllowed = (step: TaskStep) => (place: Place): boolean => mode() === "bypass" || allowedFor(place, allGrants(store.db), store.steps(step.taskId)) !== undefined;
+function writeTool(deps: FileToolsDeps): TaskTool {
+  const { home } = deps;
+  const mayOpen = (step: TaskStep) => (place: Place): boolean => !systemAsksAbout(place.path, home) || folderAllowed(deps, step, place);
   const prepare = async (step: TaskStep): Promise<Prepared | Refused> => {
     const call = readCall(WriteCall, step);
     if (call === undefined) return BAD_CALL;
-    const change = await changeOf(call, { home, maybeDone: step.status === "started", mayOpen: folderAllowed(step) });
+    const change = await changeOf(call, { home, maybeDone: step.status === "started", mayOpen: mayOpen(step) });
     if ("refused" in change) return change;
     const { place, before, after, opened, target } = change;
     const kind = after === undefined ? "delete" : place.exists ? "change" : "create";
@@ -220,13 +231,15 @@ function writeTool({ store, home, mode }: FileToolsDeps): TaskTool {
     run: async (step, { target, signal }) => {
       const call = readCall(WriteCall, step);
       if (call === undefined) return { text: BAD_CALL.refused };
-      const change = await changeOf(call, { home, maybeDone: false, mayOpen: folderAllowed(step) });
+      const change = await changeOf(call, { home, maybeDone: false, mayOpen: mayOpen(step) });
       if ("refused" in change) return { text: change.refused };
       if (change.target !== target) return { text: CHANGED };
-      const { place: { path }, mode, seen } = change;
-      if (signal.aborted) return { text: CHANGED };
+      const { place, mode, seen } = change;
+      const { path } = place;
+      const allowedNow = (): boolean => stillAllowed(deps, step, place);
+      if (signal.aborted || !allowedNow()) return { text: CHANGED };
       if (change.after === undefined) return { text: seen !== undefined && deleteUserFile(path, seen) ? `Deleted ${path}` : CHANGED };
-      return { text: (await replaceUserFile(path, change.after, { mode, seen, signal })) ? `Saved ${path}` : CHANGED };
+      return { text: (await replaceUserFile(path, change.after, { mode, seen, signal, stillAllowed: allowedNow })) ? `Saved ${path}` : CHANGED };
     },
     finished: async (step) => {
       const call = readCall(WriteCall, step);
@@ -268,6 +281,6 @@ export function fileTools(deps: FileToolsDeps): TaskTool[] {
     const call = readCall(PathCall, step);
     return call === undefined ? undefined : folderShown(call.path, deps.home);
   };
-  const opening = [listTool(deps.home), readTool(deps.home), writeTool(deps)].map((tool) => ({ ...tool, opensFolder }));
+  const opening = [listTool(deps), readTool(deps), writeTool(deps)].map((tool) => ({ ...tool, opensFolder }));
   return [...opening, resultTool(deps.store)].map(withFailuresInWords);
 }

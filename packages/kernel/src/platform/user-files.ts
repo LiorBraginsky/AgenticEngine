@@ -1,34 +1,35 @@
 import "./test-isolation-guard.js";
 import { constants, fstatSync, lstatSync, readdirSync, renameSync, rmSync, unlinkSync, type BigIntStats } from "node:fs";
 import { mkdir, open, readdir } from "node:fs/promises";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, sep } from "node:path";
+import { background } from "./background.js";
 import { pathEntry, realPath, type PathEntry } from "./files.js";
 
 export interface UserFileFacts {
   mode: number;
   size: number;
   stamp: string;
+  changedAt: string;
 }
 
 export type UserFile = ({ bytes: Uint8Array } & UserFileFacts) | { problem: "missing" | "not_a_file" | "too_large" | "moved" };
 
-const AT_ONCE = 3;
-let free = AT_ONCE;
-const queue: (() => void)[] = [];
+const FOLDER_DEPTH = 3;
+const lastIn = new Map<string, Promise<unknown>>();
 
-async function inTurn<T>(work: () => Promise<T>): Promise<T> {
-  if (free === 0) await new Promise<void>((resolve) => queue.push(resolve));
-  else free--;
+async function inTurn<T>(path: string, work: () => Promise<T>): Promise<T> {
+  const folder = path.split(sep).slice(0, FOLDER_DEPTH + 1).join(sep);
+  const turn = (lastIn.get(folder) ?? Promise.resolve()).then(work);
+  const settled = turn.then(() => undefined, () => undefined);
+  lastIn.set(folder, settled);
   try {
-    return await work();
+    return await turn;
   } finally {
-    const next = queue.shift();
-    if (next === undefined) free++;
-    else next();
+    if (lastIn.get(folder) === settled) lastIn.delete(folder);
   }
 }
 
-const factsOf = (s: BigIntStats): UserFileFacts => ({ mode: Number(s.mode) & 0o777, size: Number(s.size), stamp: `${s.ino}:${s.size}:${s.mtimeNs}` });
+const factsOf = (s: BigIntStats): UserFileFacts => ({ mode: Number(s.mode) & 0o777, size: Number(s.size), stamp: `${s.ino}:${s.size}:${s.mtimeNs}`, changedAt: String(s.ctimeNs) });
 
 export function userFileFacts(path: string): UserFileFacts | undefined {
   const s = lstatSync(path, { bigint: true, throwIfNoEntry: false });
@@ -36,7 +37,7 @@ export function userFileFacts(path: string): UserFileFacts | undefined {
 }
 
 export function readUserFile(path: string, maxBytes: number): Promise<UserFile> {
-  return inTurn(async () => {
+  return inTurn(path, async () => {
     const entry = pathEntry(path);
     if (entry === undefined) return { problem: "missing" };
     if (entry.kind !== "file") return { problem: "not_a_file" };
@@ -65,10 +66,11 @@ export interface ReplaceOptions {
   mode: number | undefined;
   seen: string | undefined;
   signal?: AbortSignal;
+  stillAllowed?: () => boolean;
 }
 
-export function replaceUserFile(path: string, text: string, { mode, seen, signal }: ReplaceOptions): Promise<boolean> {
-  return inTurn(async () => {
+export function replaceUserFile(path: string, text: string, { mode, seen, signal, stillAllowed = () => true }: ReplaceOptions): Promise<boolean> {
+  return inTurn(path, async () => {
     const stopped = (): boolean => signal?.aborted === true;
     if (stopped()) return false;
     const folder = dirname(path);
@@ -85,14 +87,14 @@ export function replaceUserFile(path: string, text: string, { mode, seen, signal
       if (mode !== undefined) await file.chmod(mode);
       await file.sync();
       const asSeen = seen === undefined ? pathEntry(path) === undefined : userFileFacts(path)?.stamp === seen;
-      if (!stopped() && asSeen && realPath(folder) === folder && pathEntry(temp)?.ino === fstatSync(file.fd).ino) {
+      if (!stopped() && stillAllowed() && asSeen && realPath(folder) === folder && pathEntry(temp)?.ino === fstatSync(file.fd).ino) {
         renameSync(temp, path);
         placed = true;
       }
       return placed;
     } finally {
       if (!placed) rmSync(temp, { force: true });
-      await file.close();
+      background(file.close(), "files");
     }
   });
 }
@@ -125,5 +127,5 @@ export function listFolder(path: string): FolderEntry[] {
 }
 
 export function listUserFolder(path: string): Promise<FolderEntry[]> {
-  return inTurn(async () => entriesOf(path, await readdir(path)));
+  return inTurn(path, async () => entriesOf(path, await readdir(path)));
 }

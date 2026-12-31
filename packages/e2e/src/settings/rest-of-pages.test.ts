@@ -58,7 +58,7 @@ test("both shortcuts are recorded from the big keys, and a taken one is said und
   const e = (engine = await Engine.start({ settings: { version: 1, voice: { enabled: true } } }));
   e.handlers.set("apply_hotkeys", () => ({ voice: { accelerator: "Alt+J", problem: "taken" } }));
   const s = await openPage(e, "General");
-  for (const [name, keys, shown] of [["Type to Engine", "Alt+KeyK", "⌥K"], ["Talk to Engine", "Alt+KeyJ", "⌥J"]] as const) {
+  for (const [name, keys, shown] of [["Open the palette", "Alt+KeyK", "⌥K"], ["Call the orb", "Alt+KeyJ", "⌥J"]] as const) {
     await s.getByRole("button", { name: `${name}: change shortcut` }).click();
     await s.keyboard.press(keys);
     await s.getByRole("button", { name: `${name}: change shortcut, now ${shown}` }).waitFor();
@@ -70,26 +70,26 @@ test("both shortcuts are recorded from the big keys, and a taken one is said und
 test("a click that ends a recording still lands, though the page has news to show", async () => {
   const e = (engine = await Engine.start({ settings: { version: 1, voice: { enabled: true } } }));
   const s = await openPage(e, "General");
-  await s.getByRole("button", { name: "Type to Engine: change shortcut" }).click();
+  await s.getByRole("button", { name: "Open the palette: change shortcut" }).click();
   const read = s.waitForResponse((r) => r.url().endsWith("/settings") && r.request().method() === "GET");
   await s.evaluate("window.dispatchEvent(new Event('focus'))");
   await (await read).finished();
   await s.evaluate("new Promise((r) => setTimeout(r))");
-  await s.getByRole("button", { name: "Talk to Engine: change shortcut" }).click();
+  await s.getByRole("button", { name: "Call the orb: change shortcut" }).click();
   await s.keyboard.press("Alt+KeyJ");
-  await s.getByRole("button", { name: "Talk to Engine: change shortcut, now ⌥J" }).waitFor();
+  await s.getByRole("button", { name: "Call the orb: change shortcut, now ⌥J" }).waitFor();
 }, T);
 
 test("the window moved by its top strip during a recording: the new keys show at once", async () => {
   const e = (engine = await Engine.start({ settings: { version: 1, voice: { enabled: true } } }));
   const s = await openPage(e, "General");
-  await s.getByRole("button", { name: "Type to Engine: change shortcut" }).click();
+  await s.getByRole("button", { name: "Open the palette: change shortcut" }).click();
   await s.evaluate("document.addEventListener('mousedown', (e) => e.preventDefault(), { once: true })");
   const strip = (await s.locator("[data-tauri-drag-region]").first().boundingBox())!;
   await s.mouse.move(strip.x + strip.width / 2, strip.y + 3);
   await s.mouse.down();
   await s.keyboard.press("Alt+KeyK");
-  await s.getByRole("button", { name: "Type to Engine: change shortcut, now ⌥K" }).waitFor();
+  await s.getByRole("button", { name: "Open the palette: change shortcut, now ⌥K" }).waitFor();
 }, T);
 
 test("the pages fit a small window: nothing is wider than the page", async () => {

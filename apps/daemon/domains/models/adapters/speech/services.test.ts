@@ -252,3 +252,50 @@ describe("Soniox", () => {
     expect(t.sent[1]?.url.searchParams.get("cursor")).toBe("p2");
   });
 });
+
+describe("OpenAI", () => {
+  const refusal = (status: number) => new Response("{}", { status });
+  const hints = (one: Sent | undefined) => (one?.body as FormData).getAll("languages[]");
+  const hintless = (one: Sent) => hints(one).length === 0;
+
+  function hearing(answer: (sent: Sent) => Response) {
+    const t = answering(answer);
+    return { sent: t.sent, hear: (...languages: string[]) => t.speech.hearing("openai", { languages }, {})?.hear(PCM) };
+  }
+
+  test("hears with the expected languages as a hint, and sends no field without them", async () => {
+    const t = hearing(() => Response.json({ text: "привіт", languages: [{ code: "uk" }] }));
+    expect(await t.hear("uk", "en")).toEqual({ text: "привіт", lang: "uk" });
+    await t.hear();
+    expect(t.sent.map(hints)).toEqual([["uk", "en"], []]);
+    expect((t.sent[0]?.body as FormData).has("language")).toBe(false);
+  });
+
+  test("a refused hint costs one more try; later phrases go once, and another set is tried again", async () => {
+    const t = hearing((one) => (hintless(one) ? Response.json({ text: "hi" }) : refusal(400)));
+    expect(await t.hear("en", "kn")).toEqual({ text: "hi", lang: "" });
+    await t.hear("en", "kn");
+    await t.hear("en", "ta");
+    expect(t.sent.map(hints)).toEqual([["en", "kn"], [], [], ["en", "ta"], []]);
+  });
+
+  test("a phrase refused with and without the hint fails, and the hint is not blamed", async () => {
+    const t = hearing(() => refusal(400));
+    await expect(t.hear("en", "te")).rejects.toMatchObject({ code: "failed" });
+    await expect(t.hear("en", "te")).rejects.toMatchObject({ code: "failed" });
+    await expect(t.hear()).rejects.toMatchObject({ code: "failed" });
+    expect(t.sent.map(hints)).toEqual([["en", "te"], [], ["en", "te"], [], []]);
+  });
+
+  test.each([[401, "refused"], [429, "limit"], [500, "failed"]] as const)("an answer %p to a hint is not asked again", async (status, code) => {
+    const t = hearing(() => refusal(status));
+    await expect(t.hear("en", "pl")).rejects.toMatchObject({ code });
+    expect(t.sent.map(hints)).toEqual([["en", "pl"]]);
+  });
+});
+
+test("a custom server gets no hint: it may not know the field", async () => {
+  const t = answering(() => Response.json({ text: "hi" }));
+  await t.speech.hearing("custom", { languages: ["uk", "en"] }, { custom: { baseUrl: "http://127.0.0.1:9/v1" } })?.hear(PCM);
+  expect([...(t.sent[0]?.body as FormData).keys()]).toEqual(["file", "model", "response_format"]);
+});

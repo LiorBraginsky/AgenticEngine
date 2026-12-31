@@ -4,7 +4,10 @@ import { dimLine } from "./dim-line/dim-line.js";
 import { disclosure } from "./disclosure/disclosure.js";
 import { dropdown, type DropdownOption, type DropdownOptions } from "./dropdown/dropdown.js";
 import { icon } from "./icon/icon.js";
+import { jobBand, jobRow } from "./job-band/job-band.js";
+import { letterMark } from "./letter-mark/letter-mark.js";
 import { notification } from "./notification/notification.js";
+import { showPageTitle } from "./page-title/page-title.js";
 import { pressRow } from "./press-row/press-row.js";
 
 const SECTIONS = [
@@ -66,6 +69,27 @@ function h(tag: string, className: string, style: Partial<CSSStyleDeclaration> =
   return e;
 }
 
+function pictured(style: Partial<CSSStyleDeclaration>): HTMLElement {
+  const root = dsRoot("window");
+  Object.assign(root.style, { borderRadius: "var(--ds-radius-window)", boxShadow: "var(--ds-shadow)", ...style });
+  return root;
+}
+
+function servicePage(): HTMLElement {
+  const page = pictured({ width: "820px", overflow: "hidden" });
+  page.dataset["density"] = "roomy";
+  const title = el("h2", "ds-title");
+  showPageTitle(title, "Studio", letterMark("Studio", 34));
+  const nothing = (): void => undefined;
+  const rows = h("div", "", { padding: "20px 32px" });
+  rows.append(title, pressRow({ look: "door", title: "Studio", sub: "Thinks", lead: letterMark("Studio", 22) }), pressRow({ look: "door", title: "On this Mac", sub: status("Key refused", "warn"), lead: icon("laptop", 22) }));
+  page.append(jobBand("What does what now", [
+    jobRow({ label: "Thinks", name: "Claude Haiku 5.5", lead: letterMark("Studio", 34), problem: "The key was refused", fix: "Change key", onClick: nothing }),
+    jobRow({ label: "Listens", name: "Dictation", lead: icon("laptop", 34), aside: "On this Mac", onClick: nothing }),
+  ]), rows);
+  return page;
+}
+
 export function mountDsGallery(root: HTMLElement, theme: Theme): void {
   applyTheme(theme);
   const dark = theme === "dark" || (theme === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
@@ -74,8 +98,7 @@ export function mountDsGallery(root: HTMLElement, theme: Theme): void {
   const stage = h("div", "", { display: "flex", gap: "24px", alignItems: "flex-start", padding: "28px" });
   root.appendChild(stage);
 
-  const win = dsRoot("window");
-  Object.assign(win.style, { width: "820px", height: "600px", display: "flex", borderRadius: "var(--ds-radius-window)", overflow: "hidden", boxShadow: "var(--ds-shadow)" });
+  const win = pictured({ width: "820px", height: "600px", display: "flex", overflow: "hidden" });
   const nav = sidebar({ label: "Settings", items: SECTIONS, selected: "general", footer: status("Engine running", "ok") });
   const main = h("div", "", { flex: "1", minWidth: "0", padding: "20px 28px", display: "flex", flexDirection: "column", gap: "20px", overflow: "auto" });
   const title = h("h2", "ds-title");
@@ -111,8 +134,7 @@ export function mountDsGallery(root: HTMLElement, theme: Theme): void {
   passedOver.set("I told you not to go there alone. They had been waiting for us since morning.");
   glass.append(notification("Polish added", { onLeave: () => undefined }), passedOver.el, el("p", "ds-group-foot", ["Notes stay on this Mac. ", button("About this setting", { kind: "link", inText: true })]));
 
-  const compact = dsRoot("window");
-  Object.assign(compact.style, { width: "380px", padding: "20px", display: "flex", flexDirection: "column", gap: "20px", boxSizing: "border-box", borderRadius: "var(--ds-radius-window)", boxShadow: "var(--ds-shadow)" });
+  const compact = pictured({ width: "380px", padding: "20px", display: "flex", flexDirection: "column", gap: "20px", boxSizing: "border-box" });
   compact.dataset["window"] = "windows";
   compact.append(barChart({
     label: "Six colours",
@@ -121,6 +143,8 @@ export function mountDsGallery(root: HTMLElement, theme: Theme): void {
     leastStep: 1, format: String, formatTick: String,
   }), dropdowns(), listIn("List in a panel", "compact"), listIn("List in Settings", "roomy"), disclosure({ label: "What else is sent, and data terms", isOpen: true }, ["Your messages go to the service you chose. It keeps them for 30 days."]));
 
-  stage.append(win, h("div", "", { display: "flex", flexDirection: "column", gap: "24px" }));
+  const windows = h("div", "", { display: "flex", flexDirection: "column", gap: "24px" });
+  windows.append(win, servicePage());
+  stage.append(windows, h("div", "", { display: "flex", flexDirection: "column", gap: "24px" }));
   stage.lastElementChild?.append(compact, glass);
 }

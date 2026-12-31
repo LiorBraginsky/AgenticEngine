@@ -338,6 +338,7 @@ export class LiveTalk {
       case "user-words":
         this.heard = ev.how === "more" ? this.heard + ev.text : ev.text;
         if (ev.final) this.note("user", this.heard);
+        if (this.guarantees.turnEnd === "words") this.gate.userEnded();
         break;
       case "user-end":
         this.userSpeaking = false;

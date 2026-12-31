@@ -76,7 +76,7 @@ export class LiveGate {
   askAt(): number {
     if (this.say) return Infinity;
     if (this.level === "bound") return this.now();
-    if (this.level === "window") return this.strayAt + this.l.quietCloseMs;
+    if (this.level === "window") return Math.max(this.strayAt + this.l.quietCloseMs, this.ownDueUntil);
     return Math.max(this.ownDueUntil, ...[...this.strays.values()].map((at) => at + this.l.ownWaitMs));
   }
 
@@ -90,7 +90,7 @@ export class LiveGate {
   }
 
   userEnded(): void {
-    if (this.level === "ordered" && this.g.unasked !== "never" && this.strays.size === 0) this.ownDueUntil = this.now() + this.l.ownWaitMs;
+    if (this.level !== "bound" && this.g.unasked !== "never" && this.strays.size === 0) this.ownDueUntil = this.now() + this.l.ownWaitMs;
   }
 
   on(ev: LiveEvent): GateOut[] {
@@ -141,7 +141,10 @@ export class LiveGate {
   private inWindow(ev: Extract<LiveEvent, { kind: "sound" | "words" | "done" }>): GateOut[] {
     const say = this.say;
     if (!say) {
-      if (ev.kind === "sound") this.strayAt = this.now();
+      if (ev.kind === "sound") {
+        this.strayAt = this.now();
+        this.ownDueUntil = -Infinity;
+      }
       return ev.kind === "sound" ? [{ drop: "outside", ms: msOf(ev.pcm), ref: ev.ref }] : [];
     }
     if (ev.kind === "words") say.report += ev.text;

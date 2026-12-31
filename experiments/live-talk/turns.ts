@@ -28,7 +28,6 @@ export interface LiveTurnsDeps {
   echo?: EchoRules;
   onTurn?(): void;
   onEchoDropped?(ms: number): void;
-  onEnd?(why: string): void;
   onOther?(ev: TalkEvent): void;
 }
 
@@ -61,6 +60,7 @@ export class LiveTurns implements Turns {
   private speakingUntil = 0;
   private lastState: TakerState = "listening";
   private disposed = false;
+  private opened = false;
   private muted = false;
   private stopQuiet: (() => void) | undefined;
   private stopWait: (() => void) | undefined;
@@ -73,7 +73,7 @@ export class LiveTurns implements Turns {
     this.clock = deps.clock ?? wallClock;
     this.echo = deps.echo ?? ECHO_CHANGED;
     this.window = new ContinuationWindow(TURN.CONTINUE_MS, (id) => opts.events.onTurnKept?.(id));
-    void talk.open((ev) => this.event(ev), opts.offered?.() ?? []);
+    void talk.open((ev) => this.event(ev), opts.offered?.() ?? []).then(() => (this.opened = true));
   }
 
   get state(): TakerState {
@@ -213,8 +213,8 @@ export class LiveTurns implements Turns {
         this.phrases = [];
         break;
       case "ended":
-        if (this.deps.onEnd) this.deps.onEnd(ev.why);
-        else this.opts.events.onError(`live_${ev.why}`, `Live stopped: ${ev.why}`);
+        if (!this.opened || ev.why === "refused") this.opts.events.onError(`live_${ev.why}`, `Live stopped: ${ev.why}`);
+        else this.opts.events.onEnd?.(ev.why === "limit" || ev.why === "slept" ? ev.why : "service");
         return;
       default:
         this.deps.onOther?.(ev);

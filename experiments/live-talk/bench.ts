@@ -33,7 +33,6 @@ export interface BenchOptions {
   guarantees?: Partial<LiveGuarantees>;
   limits?: Partial<LiveLimits>;
   waiting?: (now: number) => boolean;
-  onEnd?: boolean;
   langs?: readonly string[];
   autoBrain?: boolean;
   before?: (vendor: FakeVendor) => void;

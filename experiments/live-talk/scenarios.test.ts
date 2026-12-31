@@ -354,16 +354,16 @@ describe("L7 the vendor's session expires", () => {
 });
 
 describe("L8 the service fails, the Mac sleeps", () => {
-  test("a: lost in the middle of a phrase and refused after it: the talk ends, but the message is an error and not voice_end", async () => {
+  test("a: lost in the middle of a phrase and refused after it: the talk ends with voice_end", async () => {
     const b = await bench("BOUND-READ", { brain: [says(S1)] });
     b.vendor.userWords(b.vendor.userStart(), "Move the", "Move the");
     await b.advance(200);
     b.vendor.refuse = 503;
     b.vendor.drop();
     await b.advance(3_000);
-    see("L8a", "BOUND-READ", `messages ${JSON.stringify(b.out.slice(-2).map(({ at: _, ...m }) => m))}, connections tried ${b.vendor.tried.length}, voice_end ${b.count("voice_end")}`);
-    expect(b.count("voice_end")).toBe(0);
-    expect(b.of("voice_error").map((m) => m.code)).toEqual(["live_offline"]);
+    see("L8a", "BOUND-READ", `voice_end ${b.of("voice_end")[0]?.reason}, connections tried ${b.vendor.tried.length}`);
+    expect(b.of("voice_end").map((m) => m.reason)).toEqual(["service"]);
+    expect(b.count("voice_error")).toBe(0);
     expect(b.vendor.tried).toHaveLength(2);
     expect(b.vendor.tried.every((u) => u.startsWith("ws://127.0.0.1:"))).toBe(true);
   });
@@ -404,10 +404,10 @@ describe("L8 the service fails, the Mac sleeps", () => {
     await b.advance(2_000, 50, () => b.mic(50));
     tool.resolve("moved");
     await b.advance(5_000, 50, () => b.mic(50));
-    see("L8d", "WINDOW-NOEND", `paused ${paused}: code ${b.of("voice_error")[0]?.code}, mic after waking ${b.vendor.micSamples(woke)}, new connections ${b.vendor.conns.length - conns}`);
+    see("L8d", "WINDOW-NOEND", `paused ${paused}: voice_end ${b.of("voice_end")[0]?.reason}, mic after waking ${b.vendor.micSamples(woke)}, new connections ${b.vendor.conns.length - conns}`);
     expect(b.vendor.micSamples(woke)).toBe(0);
     expect(b.vendor.conns).toHaveLength(conns);
-    expect(b.of("voice_error").map((m) => m.code)).toEqual(["live_slept"]);
+    expect(b.of("voice_end").map((m) => m.reason)).toEqual(["slept"]);
   }, 30_000);
 });
 
@@ -512,12 +512,12 @@ describe("L11 the spending limit", () => {
     const early = b.worker.talk?.ended;
     await b.advance(2_000, 250);
     const usd = b.events.flatMap((e) => (e.kind === "meter" && e.usd !== null ? [e.usd] : []));
-    see("L11", "ORDER-EXACT", `${name}: ended at 74 s ${early}, at 76 s ${b.worker.talk?.ended}, last dollars ${usd.at(-1)?.toFixed(4)}, code ${b.of("voice_error")[0]?.code}, voice_end ${b.count("voice_end")}`);
+    see("L11", "ORDER-EXACT", `${name}: ended at 74 s ${early}, at 76 s ${b.worker.talk?.ended}, last dollars ${usd.at(-1)?.toFixed(4)}, voice_end ${b.of("voice_end")[0]?.reason}`);
     expect(early).toBe(usage === 0.12);
     expect(b.worker.talk?.ended).toBe(true);
     expect(b.vendor.openSockets).toBe(0);
     expect(usd).toEqual([...usd].sort((x, y) => x - y));
-    expect(b.of("voice_error").map((m) => m.code)).toEqual(["live_limit"]);
+    expect(b.of("voice_end").map((m) => m.reason)).toEqual(["limit"]);
   });
 
   test("a: the sentence in flight ends, the next is not said, and a new talk does not open", async () => {

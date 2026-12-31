@@ -368,6 +368,8 @@ test("while Engine works in the user's apps only the words before the first step
   expect(said).toEqual(["I will do it.", "round_end", "round_end", "It is done.", "round_end", "done"]);
   expect(r.ok && r.finalText).toBe("It is done.");
   expect(JSON.stringify(requests[1]!.messages.at(-1))).toContain("call the next tool without a word");
+  expect(JSON.stringify(requests[1]!.messages.at(-1))).toContain("tell the result in a few words");
+  expect(requests[0]!.tools!.find((t) => t.name === "mac__press")!.description).toStartWith("[Control this Mac] Call it at once, without a word before it.");
 });
 
 test("when nothing is said after the last step, the model is asked once more for the result, without tools", async () => {

@@ -29,3 +29,5 @@ export const NOT_ASKED = "Windows are read here only for what the user asked, no
 export const WAITS = "Another action waits for the user's button, so nothing else is done until they answer. Tell the user what waits.";
 export const SPEAKING = "The user has just begun to say something, so nothing was sent. If they say nothing new, call this again.";
 export const OVERTAKEN = "The user has just said something new, so nothing more is done here. Call no more tools; say in one short sentence what was done so far.";
+export const AT_ONCE = "Call it at once, without a word before it. ";
+export const AT_WORK = "Until the work is done, call the next tool without a word. Then tell the result in a few words, such as that it is sent. Do not repeat the text, the place or how the window looks now; say more only if something was not done or the user asked about it.";

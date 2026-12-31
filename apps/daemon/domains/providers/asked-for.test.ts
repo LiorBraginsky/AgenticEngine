@@ -39,6 +39,18 @@ test("the user's words and the screen go to the model as data and apart, with no
   expect(asked[0]!.tools).toBeUndefined();
 });
 
+test("both questions tell the model how to read a corrected request, a misheard word and “another chat”", async () => {
+  const { asked, client } = model(says("yes"));
+  const { work, sending } = askedFor(() => client);
+  await work(SAID, "x");
+  await sending(SAID, ABOUT);
+  for (const { system } of asked) {
+    expect(system).toContain("that request stands as corrected");
+    expect(system).toContain("may be a misheard one that sounds alike");
+  }
+  expect(asked[1]!.system).toContain("“Another chat”, “any chat” or “some other window” is not a name either");
+});
+
 test("a text too long to be checked whole, or no words, was not asked for, and the model is not asked", async () => {
   const { asked, client } = model(says("yes"));
   const { work, sending } = askedFor(() => client);

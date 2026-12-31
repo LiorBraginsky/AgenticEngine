@@ -9,7 +9,7 @@ import type { ApprovalKind, NewApproval, PendingApproval, PendingApprovals } fro
 import { finalCard, type AskedFor, Wanted, type CardFor, type Judged, type UserWords } from "./asked.js";
 import { approvalCardApp, STOP_WORK_TOOL } from "./approval-card.js";
 import type { CardWords } from "./catalog.js";
-import { NOT_ASKED, OVERTAKEN, SPEAKING, STOP_WORK, TURN_ON_TOOL, WAITS, turnOnTool, TurnOnInput } from "./work-tools.js";
+import { AT_ONCE, AT_WORK, NOT_ASKED, OVERTAKEN, SPEAKING, STOP_WORK, TURN_ON_TOOL, WAITS, turnOnTool, TurnOnInput } from "./work-tools.js";
 import { WORK_BUDGET_MS, WORK_CALLS_MAX, type Work } from "./work.js";
 
 export const CONNECTOR_CALLS_MAX_PER_TURN = 8;
@@ -141,8 +141,6 @@ export function howItWent(result: unknown, isError = resultText(result).isError)
 export function wrapConnectorResult(connectorName: string, result: unknown): string {
   return wrapResultText(connectorName, resultText(result));
 }
-
-const AT_WORK = "Until the work is done, call the next tool without a word. Then tell the result in one short sentence; describe the window only if the user asked about it.";
 
 export function wrapResultText(connectorName: string, { text, isError }: { text: string; isError: boolean }, more?: string): string {
   return JSON.stringify({
@@ -344,7 +342,7 @@ export class ConnectorTurn {
         const q = qualifyToolName(set.connectorId, tool.name, taken);
         this.entries.set(q, { connectorId: set.connectorId, connectorName: set.connectorName, connectorInstance: set.connectorInstance, tool, wholeWork: set.wholeWork });
         const what = tool.description ?? tool.title ?? tool.name;
-        this.tools.push({ name: q, description: `[${set.connectorName}] ${what}`.slice(0, 2048), inputSchema: tool.inputSchema });
+        this.tools.push({ name: q, description: `[${set.connectorName}] ${set.wholeWork ? AT_ONCE : ""}${what}`.slice(0, 2048), inputSchema: tool.inputSchema });
       }
     }
     const gate = port.approvals;

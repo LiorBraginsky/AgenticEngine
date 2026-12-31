@@ -19,7 +19,7 @@ pub fn answer(line: &str, act: &mut dyn FnMut(Call) -> Answered) -> Option<Value
         "ping" => json!({}),
         "tools/list" => json!({ "tools": serde_json::from_str::<Value>(TOOLS).unwrap_or_default() }),
         "tools/call" => {
-            let Answered { result, on, look, lines, holds, same_page } = Call::parse(&params).map_or_else(|why| Answered::only(Err(Failed::new("bad_arguments", why))), act);
+            let Answered { result, on, look, lines, holds, same_page, went_out } = Call::parse(&params).map_or_else(|why| Answered::only(Err(Failed::new("bad_arguments", why))), act);
             let (text, code) = match result {
                 Ok(text) => (text, None),
                 Err(Failed { code, why }) => (why, Some(code)),
@@ -31,6 +31,9 @@ pub fn answer(line: &str, act: &mut dyn FnMut(Call) -> Answered) -> Option<Value
             };
             if let Some(same) = same_page {
                 engine["same_page"] = json!(same);
+            }
+            if went_out {
+                engine["went_out"] = json!(true);
             }
             json!({ "content": [{ "type": "text", "text": text }], "isError": code.is_some(), "_meta": { "engine": engine } })
         }
@@ -102,6 +105,14 @@ mod tests {
             Answered { on: Some("AXTextArea in page".into()), same_page: Some(true), ..Answered::only(Ok("Typed.".into())) }
         });
         let known: Value = serde_json::from_str(include_str!("../fixtures/step-of-a-plan.json")).expect("json");
+        assert_eq!(told.expect("an answer")["result"], known);
+    }
+
+    #[test]
+    fn a_send_that_the_window_shows_is_told_as_gone_out() {
+        let call = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": "press_final", "arguments": { "app": "Chats", "name": "Send", "element": "1-4" }, "_meta": { "engine": { "in_plan": "last" } } } });
+        let told = answer(&call.to_string(), &mut |_| Answered { on: Some("AXButton in page".into()), same_page: Some(false), went_out: true, ..Answered::only(Ok("Pressed.".into())) });
+        let known: Value = serde_json::from_str(include_str!("../fixtures/went-out.json")).expect("json");
         assert_eq!(told.expect("an answer")["result"], known);
     }
 }

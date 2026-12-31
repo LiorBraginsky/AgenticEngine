@@ -10,5 +10,5 @@ export const StepMark = z.object({ step: StepPlace });
 
 export const StepDone = z.object({
   isError: z.literal(false),
-  _meta: z.object({ engine: z.object({ same_page: z.boolean() }) }),
+  _meta: z.object({ engine: z.object({ same_page: z.boolean(), went_out: z.boolean().optional() }) }),
 });

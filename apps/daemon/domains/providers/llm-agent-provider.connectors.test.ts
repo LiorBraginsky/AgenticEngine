@@ -341,14 +341,16 @@ test("a spoken 'yes' to a shown approval card, then the user goes on: nothing ru
 });
 
 type Answered = NonNullable<ReturnType<ApprovalGatePort["takeAnswered"]>>;
-function atWork(rounds: ModelEvent[][], answered?: Answered["kind"]) {
-  const tool = { name: "press", inputSchema: { type: "object" }, readOnly: false, modelVisible: true, policy: "ask" as const };
-  const sets: ConnectorToolSet[] = [{ connectorId: "mac", connectorName: "Control this Mac", wholeWork: { ask: "Let Engine control this Mac?", note: "" }, tools: [tool] }];
+function atWork(rounds: ModelEvent[][], answered?: Answered["kind"], wentOut = false) {
+  const plan = { name: "do_steps", inputSchema: { type: "object" }, readOnly: false, modelVisible: true, runsSteps: true as const, policy: "ask" as const };
+  const final = { name: "press_final", step: "last" as const, inputSchema: { type: "object" }, readOnly: false, destructive: true as const, modelVisible: true, policy: "ask" as const };
+  const tool = { step: "any" as const, name: "press", inputSchema: { type: "object" }, readOnly: false, modelVisible: true, policy: "ask" as const };
+  const sets: ConnectorToolSet[] = [{ connectorId: "mac", connectorName: "Control this Mac", wholeWork: { ask: "Let Engine control this Mac?", note: "" }, tools: [tool, final, plan] }];
   const work = new Work();
   work.allow("th", "mac", undefined);
   const approval = new PendingApprovals().create({ threadId: "th", connectorId: "mac", connectorName: "Control this Mac", toolName: "press_final", arguments: {} });
   const done: Answered | undefined = answered && { kind: answered, approval, note: "{}" };
-  const gate: ApprovalGatePort = { pending: new PendingApprovals(), work, takeAnswered: () => done, run: async () => ({ ok: true, result: { content: [{ type: "text", text: "Pressed." }] } }) };
+  const gate: ApprovalGatePort = { pending: new PendingApprovals(), work, takeAnswered: () => done, judge: async () => ({ does: "sends", place: undefined, seen: "" }), run: async () => ({ ok: true, result: { content: [{ type: "text", text: "Pressed." }], isError: false, _meta: { engine: { same_page: false, went_out: wentOut } } } }) };
   const { client, requests } = scriptedModel(rounds);
   const said: string[] = [];
   const answer = createLlmAgentProvider({ id: "llm", model: client, connectorToolPort: { ...fakePort(sets).port, approvals: gate } })
@@ -370,6 +372,19 @@ test("while Engine works in the user's apps only the words before the first step
   expect(JSON.stringify(requests[1]!.messages.at(-1))).toContain("call the next tool without a word");
   expect(JSON.stringify(requests[1]!.messages.at(-1))).toContain("tell in a few words the result");
   expect(requests[0]!.tools!.find((t) => t.name === "mac__press")!.description).toStartWith("[Control this Mac] Call it at once, without a word before it.");
+});
+
+test("when a plan's message is seen sent, the words given for the end are said and the model is not asked again", async () => {
+  const PLAN = (id: string): ModelEvent => CALL(id, "mac__do_steps", { steps: [{ tool: "press_final" }], then_say: "It is sent." });
+  const ready = atWork([[TEXT("I write it."), PLAN("1"), DONE("tool_use")]], undefined, true);
+  const r = await ready.answer;
+  expect(ready.said).toEqual(["I write it.", "round_end", "It is sent.", "round_end", "done"]);
+  expect(r.ok && r.finalText).toBe("It is sent.");
+  expect(ready.requests).toHaveLength(1);
+  const unseen = atWork([[PLAN("1"), DONE("tool_use")], [TEXT("Look at the window."), DONE("end")]]);
+  expect((await unseen.answer)).toMatchObject({ ok: true, finalText: "Look at the window." });
+  const more = atWork([[PLAN("1"), CALL("2", "elsewhere", {}), DONE("tool_use")], [CALL("3", "elsewhere", {}), DONE("tool_use")], [TEXT("Both done."), DONE("end")]], undefined, true);
+  expect((await more.answer)).toMatchObject({ ok: true, finalText: "Both done." });
 });
 
 test("when nothing is said after the last step, the model is asked once more for the result, without tools", async () => {

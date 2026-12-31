@@ -94,6 +94,7 @@ pub struct Hands {
     left: Option<planned::Left>,
     is_on_now: bool,
     before: Option<Vec<Node>>,
+    went_out: bool,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -192,7 +193,7 @@ impl Hands {
     pub fn new() -> Self {
         Element::whole_screen();
         let ignored = std::iter::successors(Some(std::process::id() as i32), |pid| parent_of(*pid)).collect();
-        Hands { ignored, readings: VecDeque::new(), last: 0, written: RefCell::new(Drafts::new()), on: RefCell::default(), look: RefCell::default(), looked: RefCell::default(), lines: RefCell::default(), holds: RefCell::default(), asked_at: Instant::now(), same_page: None, left: None, is_on_now: false, before: None }
+        Hands { ignored, readings: VecDeque::new(), last: 0, written: RefCell::new(Drafts::new()), on: RefCell::default(), look: RefCell::default(), looked: RefCell::default(), lines: RefCell::default(), holds: RefCell::default(), asked_at: Instant::now(), same_page: None, left: None, is_on_now: false, before: None, went_out: false }
     }
 
     pub fn act(&mut self, call: Call, asked_at: Instant) -> Answered {
@@ -204,13 +205,14 @@ impl Hands {
         self.same_page = None;
         self.is_on_now = false;
         self.before = None;
+        self.went_out = false;
         let result = if let Call::InPlan(step, order) = call {
             self.step(*step, order)
         } else {
             self.left = None;
             self.done(call)
         };
-        Answered { result, on: self.on.take(), look: self.look.take(), lines: self.lines.take(), holds: self.holds.take(), same_page: self.same_page }
+        Answered { result, on: self.on.take(), look: self.look.take(), lines: self.lines.take(), holds: self.holds.take(), same_page: self.same_page, went_out: self.went_out }
     }
 
     fn done(&mut self, call: Call) -> Result<String, Failed> {

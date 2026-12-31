@@ -368,6 +368,7 @@ test("a language the service does not list says so and is spoken by its voice; a
   const p = await open({ services: [{ ...NORTH, starter }], voice: { tts: { default: "macos-say", languages: { en: "pokka", pl: "pokka", uk: "pokka" } }, cloud: { services: ["north"], speak } } });
   const line = () => p.main().querySelector('[data-tile="cloud-speak uk"]')?.closest(".field")?.querySelector(".hint")?.textContent;
   expect([...p.main().querySelectorAll<HTMLElement>('[data-tile^="cloud-speak "]')].map((n) => n.dataset["tile"])).toEqual(["cloud-speak uk"]);
+  expect(p.main().querySelector('[data-tile="cloud-speak uk"] .v-state')?.textContent).toBe("Northwind");
   expect(line()).toBe("Northwind doesn't list this language. Its voice speaks it anyway. If it sounds bad, pick a voice on this Mac.");
   await p.choose("cloud-speak uk", "holos-uk");
   expect(p.voice()).toMatchObject({ tts: { languages: { pl: "pokka", uk: "holos-uk" } }, cloud: { speak, localLanguages: ["uk"] } });

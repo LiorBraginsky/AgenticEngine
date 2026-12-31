@@ -1107,6 +1107,16 @@ class PickLanguageTest(unittest.TestCase):
         self.assertEqual(pick({}, "", ("en",)), "en")
         self.assertEqual(pick({"uk": 0.9}, "", ()), "en")
 
+    def test_a_phrase_in_no_added_language_stays_in_the_language_of_the_conversation(self) -> None:
+        sys.path.insert(0, str(HERE))
+        from voice_worker import pick_language as pick
+
+        leftovers = {"ru": 0.98, "en": 0.009, "uk": 0.001}
+        self.assertEqual(pick(leftovers, "uk", ("en", "uk")), "uk")
+        self.assertEqual(pick(leftovers, "", ("en", "uk")), "en")
+        self.assertEqual(pick(leftovers, "de", ("en", "uk")), "en")
+        self.assertEqual(pick({"en": 0.6, "uk": 0.01}, "uk", ("en", "uk")), "en")
+
 
 class ForeignLanguageTest(unittest.TestCase):
     """A whole phrase in a language that is not added. Mixed speech and an accent are not one."""

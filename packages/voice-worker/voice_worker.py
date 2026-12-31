@@ -104,6 +104,7 @@ QWEN_LANGS = {
     "de": "German", "en": "English", "es": "Spanish", "fr": "French", "it": "Italian",
     "ja": "Japanese", "ko": "Korean", "pt": "Portuguese", "ru": "Russian", "zh": "Chinese",
 }
+HEARD_P = 0.02
 FOREIGN_P = 0.9
 FOREIGN_GAIN = 0.05
 PRINT_WINDOW = IN_RATE * 3 // 2
@@ -242,7 +243,10 @@ def parse_load(msg: dict[str, Any]) -> LoadConfig:
 def pick_language(probs: dict[str, float], prior: str, added: tuple[str, ...]) -> str:
     """The language of one utterance, always one the user added: an accent or a mixed phrase can sound
     like a neighbouring language to the model even when it is sure. The prior (the conversation's
-    language) nudges a close call x6."""
+    language) nudges a close call x6, and stands when the phrase sounds like none of the added ones:
+    the largest of tiny leftovers can be a language nobody spoke, and Whisper told English translates."""
+    if prior in added and max(probs.get(c, 0.0) for c in added) < HEARD_P:
+        return prior
     return max([c for c in LANGS if c in added] or ["en"], key=lambda c: probs.get(c, 0.0) * (6.0 if c == prior else 1.0))
 
 

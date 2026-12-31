@@ -37,6 +37,13 @@ export function neededModels(voice: VoiceChoices, mode: VoiceMode): Needed {
   return { hear, speak };
 }
 
+export function languagesOf(voice: VoiceChoices, { id, stage }: Pick<VoiceModel, "id" | "stage">): VoiceLanguage[] {
+  const easy = voiceMode(voice) === "easy";
+  const uses = (l: VoiceLanguage): string =>
+    stage === "stt" ? (easy ? DEFAULT_STT : hearsAtLast(voice, l)) : easy ? recommendedVoice(l) : speaksWith(voice, l);
+  return tableLanguages(voice).filter((l) => uses(l) === id);
+}
+
 export function keptModels(voice: VoiceChoices): string[] {
   const mode = voiceMode(voice);
   const { hear, speak } = neededModels(voice, mode === "cloud" ? "manual" : mode);

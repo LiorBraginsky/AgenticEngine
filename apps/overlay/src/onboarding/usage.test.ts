@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { choiceFromPayload, withVoiceOn, fixPalette, mainWayOf, openMainWay, parseUsage, persistUsage, withChoice, withRecorded, writeEngineUsage } from "./usage.js";
+import { choiceFromPayload, withVoiceOn, fixPalette, persistUsage, withChoice, withRecorded, writeEngineUsage, type UsageChoice } from "./usage.js";
 import { defaultColor, type WindowFill } from "@agentic/contracts";
 import { CHOSEN_COLOR } from "../appearance/color.test-util.js";
 import type { AppearancePref } from "../appearance/prefs.js";
@@ -17,74 +17,52 @@ const base = {
   proactivity: { prepare: "armed", speakFirst: "never", quietHours: { start: "21:00", end: "08:00" }, privatePlace: false, mutedUntil: null, silenced: [] },
 } satisfies EngineSettings;
 
-test("mainWayOf: \"voice\" is Talk; the rest is Type; never inferred from the keys", () => {
-  expect(mainWayOf("voice")).toBe("voice");
-  expect(mainWayOf("keyboard")).toBe("keyboard");
-  expect(mainWayOf("both")).toBe("keyboard");
-  expect(mainWayOf(undefined)).toBe("keyboard");
-});
-
-test("parseUsage accepts only known modes", () => {
-  expect(parseUsage("voice")).toBe("voice");
-  for (const bad of [undefined, null, "Voice", 1, {}]) expect(parseUsage(bad)).toBeUndefined();
-});
-
-test("choiceFromPayload keeps only a main way and string hotkeys; nothing valid is undefined", () => {
-  expect(choiceFromPayload({ usage: "voice" })).toEqual({ usage: "voice" });
+test("choiceFromPayload keeps only voice on and string hotkeys; nothing valid is undefined", () => {
+  expect(choiceFromPayload({ voiceOn: true })).toEqual({ voiceOn: true });
   expect(choiceFromPayload({ hotkeys: { voice: "Alt+J", palette: 3, other: "X" } })).toEqual({ hotkeys: { voice: "Alt+J" } });
-  for (const bad of [null, "voice", {}, { usage: "both" }, { hotkeys: { voice: "" } }, { hotkeys: { voice: "A".repeat(65) } }]) {
+  for (const bad of [null, "voice", {}, { voiceOn: false }, { voiceOn: "yes" }, { usage: "voice", voiceOff: true }, { hotkeys: { voice: "" } }, { hotkeys: { voice: "A".repeat(65) } }]) {
     expect(choiceFromPayload(bad)).toBeUndefined();
   }
 });
 
-test("choiceFromPayload keeps a voice choice; withChoice applies its languages and turns voice on only for Talk", () => {
+test("choiceFromPayload keeps a voice choice; withChoice applies its languages and turns voice on only when told", () => {
   const voice = { add: ["uk" as const], remove: [] };
   expect(choiceFromPayload({ voice })).toEqual({ voice });
   expect(choiceFromPayload({ voice: { add: "uk" } })).toBeUndefined();
-  expect(choiceFromPayload({ usage: "voice", voice: "uk" })).toEqual({ usage: "voice" });
+  expect(choiceFromPayload({ voiceOn: true, voice: "uk" })).toEqual({ voiceOn: true });
   const s = withChoice(base, { voice });
   expect(s.voice).toEqual({ enabled: false, stt: "s", tts: { default: "a", languages: { uk: "pokka" } }, replyLanguage: "auto" });
   expect(withChoice(s, { voice: { add: [], remove: ["uk"] } })).toEqual(base);
   expect(withChoice(base, { voice: { add: [], remove: [] } })).toEqual(base);
-  expect(withChoice(base, { usage: "voice", voice })).toMatchObject({ usage: "voice", voice: { enabled: true, tts: { languages: { uk: "pokka" } } } });
+  expect(withChoice(base, { voiceOn: true, voice })).toMatchObject({ voice: { enabled: true, tts: { languages: { uk: "pokka" } } } });
 });
 
 test("a memory answer changes only the switches it names", () => {
   expect(choiceFromPayload({ memory: { facts: "on", summaries: 1 } })).toStrictEqual({ memory: { facts: "on" } });
   const stored: EngineSettings = { ...base, memory: { facts: null, summaries: "on", since: 7 } };
   expect(withChoice(stored, { memory: { facts: "on" } })).toStrictEqual({ ...stored, memory: { facts: "on", summaries: "on", since: 7 } });
-  expect(withChoice(stored, { usage: "keyboard" }).memory).toStrictEqual(stored.memory);
+  expect(withChoice(stored, { voiceOn: true }).memory).toStrictEqual(stored.memory);
 });
 
-test("withChoice: a pick never moves a shortcut; Talk turns voice on, Type leaves voice as it was", () => {
+test("withChoice: nothing in the first run turns voice off, moves a shortcut or touches the stored main way", () => {
   const custom = { palette: "Alt+K", voice: "F5" };
-  const swapped = { palette: "Alt+Shift+Space", voice: "CommandOrControl+Shift+Space" };
-  for (const hotkeys of [DEFAULT_HOTKEYS, custom, swapped]) {
+  for (const hotkeys of [DEFAULT_HOTKEYS, custom]) {
     for (const usage of ["both", "keyboard", "voice"] as const) {
       const s = { ...base, usage, hotkeys };
-      expect(withChoice(s, { usage: "voice" })).toEqual({ ...s, usage: "voice", voice: { ...s.voice, enabled: true } });
-      expect(withChoice(s, { usage: "keyboard" })).toEqual({ ...s, usage: "keyboard" });
+      expect(withChoice(s, { voiceOn: true })).toEqual({ ...s, voice: { ...s.voice, enabled: true } });
+      const on = { ...s, voice: { ...s.voice, enabled: true } };
+      expect(withChoice(on, { memory: { facts: "on" } }).voice.enabled).toBe(true);
     }
   }
-  const on = { ...base, voice: { ...base.voice, enabled: true } };
-  expect(withChoice(on, { usage: "keyboard" }).voice.enabled).toBe(true);
   expect(base.voice.enabled).toBe(false);
 });
 
-test("voiceOff takes back a Talk that was only tried; anything but true is ignored", () => {
-  const on = { ...base, voice: { ...base.voice, enabled: true } };
-  const undo = choiceFromPayload({ usage: "keyboard", voiceOff: true })!;
-  expect(undo).toEqual({ usage: "keyboard", voiceOff: true });
-  expect(withChoice(on, undo).voice.enabled).toBe(false);
-  expect(choiceFromPayload({ usage: "keyboard", voiceOff: "yes" })).toEqual({ usage: "keyboard" });
-});
-
-test("withChoice: a recorded shortcut changes only its own way, whatever is picked", () => {
+test("withChoice: a recorded shortcut changes only itself", () => {
   const hk = withChoice(base, { hotkeys: { voice: "Alt+J" } });
   expect(hk.hotkeys).toEqual({ ...DEFAULT_HOTKEYS, voice: "Alt+J" });
   expect(hk.voice.enabled).toBe(false);
   expect(hk).not.toHaveProperty("usage");
-  expect(withChoice(base, { usage: "voice", hotkeys: { voice: "Alt+J" } }).hotkeys).toEqual({ ...DEFAULT_HOTKEYS, voice: "Alt+J" });
+  expect(withChoice(base, { voiceOn: true, hotkeys: { voice: "Alt+J" } }).hotkeys).toEqual({ ...DEFAULT_HOTKEYS, voice: "Alt+J" });
 });
 
 test("a recorded shortcut never leaves both on one key, and a bare key never opens the window", () => {
@@ -104,7 +82,7 @@ test("persistUsage retries while the engine is not up, then applies the hotkeys 
       apply: () => { applied += 1; },
       wait: (ms) => { waits.push(ms); return Promise.resolve(); },
     },
-    { usage: "voice" },
+    { voiceOn: true },
   );
   expect(ok).toBe(true);
   expect(calls).toBe(3);
@@ -118,7 +96,7 @@ test("persistUsage gives up after its attempts and does not apply", async () => 
   let applied = 0;
   const ok = await persistUsage(
     { write: () => { calls += 1; return Promise.resolve("unreachable"); }, apply: () => { applied += 1; }, wait: () => Promise.resolve() },
-    { usage: "keyboard" },
+    { memory: { facts: "off" } },
   );
   expect(ok).toBe(false);
   expect(calls).toBe(20);
@@ -129,7 +107,7 @@ test("persistUsage stops at once when the Engine refuses (bad token, invalid set
   let calls = 0;
   const ok = await persistUsage(
     { write: () => { calls += 1; return Promise.resolve("refused"); }, apply: () => {}, wait: () => Promise.resolve() },
-    { usage: "voice" },
+    { voiceOn: true },
   );
   expect(ok).toBe(false);
   expect(calls).toBe(1);
@@ -146,7 +124,7 @@ test("persistUsage asks for the choice's voice models once stored, even when the
   const voice = { add: ["uk" as const], remove: [] };
   expect(await persistUsage(deps("ok"), { voice })).toBe(true);
   expect(asked).toEqual([voice]);
-  await persistUsage(deps("ok"), { usage: "voice" });
+  await persistUsage(deps("ok"), { voiceOn: true });
   await persistUsage(deps("refused"), { voice });
   expect(asked.length).toBe(1);
 });
@@ -166,7 +144,7 @@ test("a picked colour is stored for the windows alone: colours per kind, the inn
   const coloured = { ...appearance, color: { ...CHOSEN_COLOR, fills: { ...CHOSEN_COLOR.fills, windows: CORAL } } };
   expect(engine.stored()).toEqual({ ...base, appearance: coloured });
   expect(await writeEngineUsage(engine.api, { fill: CORAL })).toBe("ok");
-  expect(await writeEngineUsage(engine.api, { usage: "keyboard" })).toBe("ok");
+  expect(await writeEngineUsage(engine.api, { memory: { facts: "off" } })).toBe("ok");
   expect(engine.stored().appearance).toEqual(coloured);
   expect(engine.methods.filter((method) => method === "PUT")).toHaveLength(2);
 });
@@ -174,7 +152,7 @@ test("a picked colour is stored for the windows alone: colours per kind, the inn
 test("on a first start a picked colour is worn everywhere and leaves the inner panel unchosen; answers without one store none", async () => {
   const engine = slowEngine(base);
   engine.release();
-  await writeEngineUsage(engine.api, { usage: "keyboard" });
+  await writeEngineUsage(engine.api, { memory: { facts: "off" } });
   expect(engine.stored().appearance).toBeUndefined();
   await writeEngineUsage(engine.api, { fill: CORAL });
   expect(engine.stored().appearance?.color).toEqual({ ...defaultColor(), fills: { ...defaultColor().fills, windows: CORAL } });
@@ -204,32 +182,15 @@ function slowEngine(start: EngineSettings) {
       return view();
     },
   };
-  return { api, methods, release, stored: () => stored, voiceOn: () => stored.voice.enabled };
+  return { api, methods, release, stored: () => stored };
 }
 
-test("onboarding's Talk: the pick stores voice on, and only then does the pill open", async () => {
-  const engine = slowEngine(base);
-  const stored = persistUsage(
-    { write: (c) => writeEngineUsage(engine.api, c), apply: () => {}, wait: () => Promise.resolve() },
-    { usage: "voice" },
-  );
-  const opened: boolean[] = [];
-  const opens = new Promise<void>((r) => {
-    openMainWay("voice", stored, { voice: () => { opened.push(engine.voiceOn()); r(); }, keyboard: () => { throw new Error("not Type"); } });
-  });
-  await Promise.resolve();
-  expect(opened).toEqual([]);
+test("what the stored settings say about the main way stays as it was, and a second save of the same picks writes nothing", async () => {
+  const engine = slowEngine({ ...base, usage: "keyboard" });
   engine.release();
-  await opens;
-  expect(opened).toEqual([true]);
-  expect(engine.methods).toEqual(["GET", "PUT"]);
-});
-
-test("onboarding's Talk: a write that failed still opens the pill (it then says voice is off); Type opens at once", async () => {
-  const opened: string[] = [];
-  const open = { voice: () => opened.push("voice"), keyboard: () => opened.push("keyboard") };
-  openMainWay("keyboard", new Promise<never>(() => {}), open);
-  expect(opened).toEqual(["keyboard"]);
-  await new Promise<void>((r) => { openMainWay("voice", Promise.reject(new Error("refused")), { ...open, voice: () => { opened.push("voice"); r(); } }); });
-  expect(opened).toEqual(["keyboard", "voice"]);
+  const picks: UsageChoice = { voiceOn: true, voice: { add: [], remove: [] }, hotkeys: { voice: "Alt+J" } };
+  expect(await writeEngineUsage(engine.api, picks)).toBe("ok");
+  expect(engine.stored()).toEqual({ ...base, usage: "keyboard", voice: { ...base.voice, enabled: true }, hotkeys: { ...DEFAULT_HOTKEYS, voice: "Alt+J" } });
+  expect(await writeEngineUsage(engine.api, picks)).toBe("ok");
+  expect(engine.methods).toEqual(["GET", "PUT", "GET"]);
 });

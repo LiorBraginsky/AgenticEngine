@@ -112,7 +112,7 @@ test("the first run keeps its own buttons: nothing changes under the pointer", a
   const e = (engine = await Engine.start());
   await e.open("main", "index.html");
   const w = await e.open("widget", "widget.html");
-  for (let i = 0; i < 3; i += 1) await w.locator(".ob-next").click();
+  for (let i = 0; i < 2; i += 1) await w.locator(".ob-next").click();
   await w.locator('.ob-prov[data-choice="local"]').click();
   await w.locator(".ob-next").click();
   for (const at of [w.locator('.ob-flow [data-action="recheck"]'), w.locator(".ob-back")]) {

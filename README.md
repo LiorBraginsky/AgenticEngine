@@ -50,7 +50,7 @@ bun run build:app
 open apps/overlay/src-tauri/target/release/bundle/macos/overlay.app
 ```
 
-The first run asks whether you will mostly talk or type, then for your languages, a model, a look and a colour, and what to remember. Then press `⌘⇧Space` to type, or `⌃⌘O` to talk once voice is on (choose Talk, or turn it on in Settings, Voice). Voice models are a download of several GB. Development, tests and logs: [RUNNING.md](RUNNING.md).
+The first run asks for your languages, which turns voice on, then for a model, a look and a colour, shows the two shortcuts, and asks what to remember. Then press `⌘⇧Space` to type, or `⌃⌘O` to talk. Voice models are a download of several GB. Development, tests and logs: [RUNNING.md](RUNNING.md).
 
 ## What comes next
 Not in Engine yet: seeing the screen and using the Mac for you, a signed app you can simply download, and later a phone and cloud version.

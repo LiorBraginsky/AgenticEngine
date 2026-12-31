@@ -75,7 +75,7 @@
       "additionalProperties": false
     },
     "annotations": { "readOnlyHint": false, "destructiveHint": false },
-    "_meta": { "engine": { "conversationOnly": true } }
+    "_meta": { "engine": { "conversationOnly": true, "step": "any" } }
   },
   {
     "name": "press_checked",
@@ -109,7 +109,7 @@
       "additionalProperties": false
     },
     "annotations": { "readOnlyHint": false, "destructiveHint": true },
-    "_meta": { "engine": { "conversationOnly": true } }
+    "_meta": { "engine": { "conversationOnly": true, "step": "last" } }
   },
   {
     "name": "press_enter",
@@ -126,7 +126,7 @@
       "additionalProperties": false
     },
     "annotations": { "readOnlyHint": false, "destructiveHint": false },
-    "_meta": { "engine": { "conversationOnly": true } }
+    "_meta": { "engine": { "conversationOnly": true, "step": "last" } }
   },
   {
     "name": "press_enter_final",
@@ -144,7 +144,7 @@
       "additionalProperties": false
     },
     "annotations": { "readOnlyHint": false, "destructiveHint": true },
-    "_meta": { "engine": { "conversationOnly": true } }
+    "_meta": { "engine": { "conversationOnly": true, "step": "last" } }
   },
   {
     "name": "type_text",
@@ -164,7 +164,7 @@
       "additionalProperties": false
     },
     "annotations": { "readOnlyHint": false, "destructiveHint": false },
-    "_meta": { "engine": { "conversationOnly": true } }
+    "_meta": { "engine": { "conversationOnly": true, "step": "any" } }
   },
   {
     "name": "scroll",
@@ -183,7 +183,7 @@
       "additionalProperties": false
     },
     "annotations": { "readOnlyHint": false, "destructiveHint": false },
-    "_meta": { "engine": { "conversationOnly": true } }
+    "_meta": { "engine": { "conversationOnly": true, "step": "last" } }
   },
   {
     "name": "look_final",

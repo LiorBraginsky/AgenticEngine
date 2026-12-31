@@ -18,12 +18,12 @@ struct Begun {
 }
 
 impl Hands {
-    pub(super) fn step(&mut self, call: Call) -> Result<String, Failed> {
+    pub(super) fn step(&mut self, call: Call, order: StepIs) -> Result<String, Failed> {
         let left = self.left.take();
         let target = match &call {
             Call::Press(target) | Call::PressChecked(target) | Call::PressFinal(target) | Call::PressEnter(target) => target.clone(),
             Call::PressEnterFinal { app, name, element, .. } | Call::LookFinal { app, name, element, .. } | Call::PressSamePlace { app, name, element, .. } | Call::TypeText { app, name, element, .. } | Call::Scroll { app, name, element, .. } => Target { app: app.clone(), name: name.clone(), element: element.clone() },
-            Call::ListWindows(_) | Call::ReadWindow(_) | Call::SwitchTo { .. } | Call::CloseWindow { .. } | Call::OpenApp { .. } | Call::InPlan(_) => {
+            Call::ListWindows(_) | Call::ReadWindow(_) | Call::SwitchTo { .. } | Call::CloseWindow { .. } | Call::OpenApp { .. } | Call::InPlan(..) => {
                 let done = self.done(call);
                 self.same_page = done.is_ok().then_some(false);
                 return done;
@@ -50,7 +50,7 @@ impl Hands {
             self.left = Some(Left { reading: begun.reading, nodes: begun.before });
             return self.told(done, held_in);
         }
-        if let Ok(Did::Acted(what, _)) = &done {
+        if let (Ok(Did::Acted(what, _)), StepIs::Any) = (&done, order) {
             if let Some(nodes) = self.stays(&begun) {
                 self.same_page = Some(true);
                 self.left = Some(Left { reading: begun.reading, nodes });
@@ -58,6 +58,7 @@ impl Hands {
             }
         }
         self.same_page = done.is_ok().then_some(false);
+        self.before = Some(begun.before);
         self.told(done, held_in)
     }
 

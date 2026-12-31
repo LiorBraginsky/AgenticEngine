@@ -20,7 +20,7 @@ kernel door) are in `packages/e2e/src/arch/baseline.json`; a domain importing th
    start only through the kernel: its sandbox door, or in Bypass its process door
    ([[0027-commands-run-in-a-sandbox]]).
 2. **Domains have a fixed order; lower may not import higher.** secrets < models < memory < connectors <
-   settings < providers < voice < bridge < proactivity < projects < tasks < rituals < evals (R11). A domain is
+   settings < providers < screen < voice < bridge < proactivity < projects < tasks < rituals < evals (R11). A domain is
    imported only through its `index.ts` (R1); a new domain takes a place here.
 3. **One route table, one router.** Every route of the daemon listener is in
    `packages/contracts/src/http-routes.ts` with an auth level. The kernel router owns the Host guard,

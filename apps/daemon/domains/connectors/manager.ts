@@ -14,10 +14,12 @@ import { RemoteCalls, markFailed, markRefused, type Connection, type ReadyClient
 import { oauthAccount } from "./secrets.js";
 import { stdioEnv } from "./stdio-env.js";
 import { background, CUT_MARK, hostEnv, KEY_BLOCK_BEGIN, KEY_BLOCK_END, MAX_LINE_CHARS, readAhead, redact } from "@agentic/kernel";
-import { PendingApprovals, type PendingApproval } from "./approvals.js";
-import type { ApprovalGatePort, ConnectorToolPort, ConnectorToolSet } from "./connector-plane.js";
-import type { ConnectorStore } from "./store.js";
+import type { PendingApproval } from "./approvals.js";
+import { CATALOG, entryOf, type CatalogEntry } from "./catalog.js";
+import { ConnectorGate } from "./gate.js";
 import { effectivePolicy, parseTools, type ConnectorTool } from "./tools.js";
+import type { ConnectorToolPort, ConnectorToolSet } from "./connector-plane.js";
+import type { ConnectorStore } from "./store.js";
 import { chosenPolicy, type ConnectorErrorKind, type ConnectorRecord, type ConnectorStatus, type ConnectorToolView, type ConnectorView } from "./types.js";
 
 const CONNECT_TIMEOUT_MS = 15_000;
@@ -51,6 +53,7 @@ export interface ConnectorManagerOpts {
   toolsDeadlineMs?: number;
   now?: () => number;
   fetch?: typeof globalThis.fetch;
+  catalog?: readonly CatalogEntry[];
 }
 
 export function shortReason(err: unknown): string {
@@ -211,7 +214,8 @@ export class ConnectorManager implements ConnectorToolPort {
     now: () => this.now(),
   });
   readonly pendingOAuth: PendingOAuthFlows;
-  readonly approvals: ApprovalGatePort;
+  readonly approvals: ConnectorGate;
+  private readonly catalog: readonly CatalogEntry[];
   private closed = false;
 
   constructor(opts: ConnectorManagerOpts) {
@@ -223,10 +227,10 @@ export class ConnectorManager implements ConnectorToolPort {
     this.now = opts.now ?? Date.now;
     this.fetchFn = opts.fetch;
     this.pendingOAuth = new PendingOAuthFlows(this.now);
-    this.approvals = {
-      pending: new PendingApprovals(this.now),
-      run: (a: PendingApproval, deadlineMs: number) =>
-        this.callChecked(a.connectorId, a.toolName, a.arguments, { allowAsk: true, deadlineMs, instance: a.connectorInstance ?? null }),
+    this.catalog = opts.catalog ?? CATALOG;
+    this.approvals = new ConnectorGate({ store: this.store, connectors: this, catalog: this.catalog, now: this.now });
+    this.approvals.work.onEnd = (ids) => {
+      if (!this.closed) for (const id of ids) background(this.disconnect(id, { keepOAuthFlows: true }), "connectors");
     };
   }
 
@@ -262,7 +266,7 @@ export class ConnectorManager implements ConnectorToolPort {
   }
 
   view(rec: ConnectorRecord): ConnectorView {
-    const tools: ConnectorToolView[] = (this.cachedTools(rec.id) ?? []).map((t) => ({
+    const tools: ConnectorToolView[] = (this.cachedTools(rec.id) ?? []).filter((t) => !t.hidden).map((t) => ({
       name: t.name,
       ...(t.title !== undefined ? { title: t.title } : {}),
       ...(t.description !== undefined ? { description: t.description } : {}),
@@ -454,6 +458,7 @@ export class ConnectorManager implements ConnectorToolPort {
 
   async closeAll(): Promise<void> {
     this.closed = true;
+    this.approvals.work.end();
     const pending = [...this.runtimes.values()].map((rt) => rt.connecting).filter((p): p is Promise<boolean> => p !== undefined);
     await Promise.allSettled([...this.runtimes.keys()].map((id) => this.disconnect(id)));
     await Promise.allSettled(pending);
@@ -485,6 +490,7 @@ export class ConnectorManager implements ConnectorToolPort {
       connectorName: record.name,
       connectorInstance: this.store.instanceOf(record.id),
       tools: tools.map((t) => ({ ...t, policy: effectivePolicy(record, t) })),
+      wholeWork: entryOf(record, this.catalog)?.whole_work,
     }));
   }
 

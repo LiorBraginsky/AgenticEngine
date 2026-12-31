@@ -32,6 +32,24 @@ export class TurnRecords extends Map<string, TurnRecord> {
     }
     return rec;
   }
+
+  beginReply(id: string): boolean {
+    const rec = this.get(id);
+    if (!rec || !rec.emitted || rec.retracted || rec.superseded || rec.done) return false;
+    return (rec.replying = true);
+  }
+
+  endReply(id: string): TurnRecord | undefined {
+    const rec = this.get(id);
+    return rec && Object.assign(rec, { replying: false, done: true });
+  }
+
+  stillWorking(id: string, now: number): boolean {
+    const rec = this.get(id);
+    if (!rec || rec.done) return false;
+    Object.assign(rec, { endedAt: now, replying: false });
+    return true;
+  }
 }
 
 export const withoutSpeech = (id: string, now: number): TurnRecord => ({

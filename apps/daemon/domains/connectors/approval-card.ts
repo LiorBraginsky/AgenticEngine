@@ -9,6 +9,8 @@ export {
   APPROVE_ALWAYS_TOOL,
   APPROVE_TOOL,
   DENY_TOOL,
+  STOP_WORK_TOOL,
+  WORK_STATE_TOOL,
 } from "@agentic/contracts";
 
 export function approvalCardApp(a: PendingApproval): ShowAppArgs | undefined {

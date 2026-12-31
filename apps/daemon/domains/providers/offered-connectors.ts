@@ -6,6 +6,7 @@ import type { SessionMessage } from "./provider.js";
 const MAX_CONNECTOR_TOOLS = 100;
 const EARLIER_MESSAGES = 2;
 
+type Offer = { def: ModelToolDef };
 type Why = "refused" | "too long";
 
 export class ConnectorOffers {
@@ -19,13 +20,22 @@ export class ConnectorOffers {
     const used = new Set(conversation.flatMap((m) => m.actions ?? []).map((a) => a.tool));
     const allFit = JSON.stringify(turn?.tools ?? []).length <= LOCAL_BUDGET_CHARS;
     const room = allFit ? Infinity : contextBudget(this.ref) / CONNECTOR_SHARE;
-    const fitting = fittingTools(all, [said, ...earlier].join("\n"), used, room, MAX_CONNECTOR_TOOLS).map((t) => t.def);
+    const fitting = this.choose(all, [said, ...earlier].join("\n"), used, room, (name) => turn?.describe(name)?.wholeWork === true);
     const hidden = all.filter(({ def }) => !fitting.includes(def)).map(({ def }) => def.name);
     const names = [...new Set(all.flatMap(({ def }) => turn?.describe(def.name)?.connectorName ?? []))];
     const print = JSON.stringify(all);
     return new OfferedConnectors(fitting, hidden, names.join(", "), this.refused === print, () => {
       this.refused = print;
     });
+  }
+
+  private choose(all: readonly Offer[], text: string, used: ReadonlySet<string>, room: number, needsAll: (name: string) => boolean): ModelToolDef[] {
+    const chosen = fittingTools(all, text, used, room, MAX_CONNECTOR_TOOLS);
+    const together = all.filter(({ def }) => needsAll(def.name));
+    if (!chosen.some((t) => together.includes(t)) || together.every((t) => chosen.includes(t))) return chosen.map((t) => t.def);
+    const left = Math.max(0, room - JSON.stringify(together).length);
+    const others = fittingTools(all.filter((t) => !together.includes(t)), text, used, left, MAX_CONNECTOR_TOOLS - together.length);
+    return all.filter((t) => together.includes(t) || others.includes(t)).map((t) => t.def);
   }
 }
 

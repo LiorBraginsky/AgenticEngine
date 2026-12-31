@@ -1,9 +1,10 @@
 import { parseEnvelope, type Envelope } from "@agentic/protocol";
-import { type AgentProvider, buildOrdinalMap, type MemoryTurnSlice, type ProviderInput, type ProviderSessionState, withRememberedIndex } from "../domains/providers/index.js";
+import { type AgentProvider, buildOrdinalMap, type MemoryTurnSlice, type ProviderInput, type ProviderSessionState, SESSION_END_CLOSED_BY_REQUEST, withRememberedIndex } from "../domains/providers/index.js";
 import { type ConsolidationHook, type IdleConsolidator, memDebug, type PageKeeper, type ThreadLifecycle } from "../domains/memory/index.js";
 import type { BrainToolDetector } from "../domains/models/index.js";
 import type { ReplyTap, ReplyTextEvent, VoiceHub } from "../domains/voice/index.js";
 import type { ExternalAgents } from "./features.js";
+import { goesOnByItself } from "@agentic/contracts";
 import { background, type TurnTrace } from "@agentic/kernel";
 import { trackPending } from "./lifecycle.js";
 
@@ -56,6 +57,7 @@ export interface SocketDeps {
   trace: TurnTrace;
   providerModel: WeakMap<AgentProvider, string | null>;
   conversationTurn: () => () => void;
+  conversationOver: () => void;
   activeProvider: () => AgentProvider;
   memoryActionsActive: () => boolean;
 }
@@ -156,6 +158,8 @@ export function createSocketHandlers(deps: SocketDeps) {
       let ackedSid: string | undefined;
       let result: Awaited<ReturnType<AgentProvider["advance"]>>;
       const turnEnded = deps.conversationTurn();
+      const goesOn = inbound.type === "session_start" && goesOnByItself(inbound) ? (inbound.client_session_id ?? crypto.randomUUID()) : undefined;
+      if (goesOn !== undefined) voiceHub.goOn(goesOn);
       try {
         result = await turnProvider.advance(priorState, inbound, {
           emitEarly: (env) => {
@@ -167,6 +171,7 @@ export function createSocketHandlers(deps: SocketDeps) {
           ...(tapId ? { clientSessionId: tapId, ...(voiceHub.enabled ? { turnKept: () => voiceHub.turnKept(tapId) } : {}), input: () => voiceHub.inputOf(tapId), spokenFrom: () => voiceHub.spokenFrom(tapId), language: () => voiceHub.languageOf(tapId), speechModels: () => voiceHub.speechModels() } : {}),
         });
       } catch (err) {
+        if (goesOn !== undefined) voiceHub.wentOn(goesOn);
         endTurnWithError(ws, "provider", err, inbound.type === "session_start" ? inbound.client_session_id : undefined, ackedSid ?? (inbound.type === "session_start" ? undefined : inbound.session_id));
         return;
       } finally {
@@ -214,11 +219,14 @@ export function createSocketHandlers(deps: SocketDeps) {
         console.error("[daemon] post-turn bookkeeping failed:", err instanceof Error ? `${err.name}: ${err.message}` : "non-Error thrown");
       }
       for (const out of result.outbound) send(ws, out);
+      if (result.outbound.some((e) => e.type === "session_end" && e.reason === SESSION_END_CLOSED_BY_REQUEST)) deps.conversationOver();
+      if (goesOn !== undefined) voiceHub.wentOn(goesOn, result.ok ? result.finalText : undefined);
     },
     async close(ws: DaemonSocket) {
       ws.data.closed = true;
       if (ws.data.voice) return voiceHub.close(ws);
       if (ws.data.bridge) return external?.bridge.close(ws);
+      deps.conversationOver();
       for (const sid of ws.data.sessionIds) {
         const session = sessions.get(sid);
         const threadId = lifecycle.threadForSession(sid);

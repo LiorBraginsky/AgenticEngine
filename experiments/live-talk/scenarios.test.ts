@@ -84,9 +84,9 @@ describe("L2 the vendor's model answers twice", () => {
       b.vendor.answer = (say) => ({ words: say.text, tail: { words: "By the way, you have three new emails.", ms: 2_300 } });
       await b.user("Move the meeting please");
       await b.advance(30_000);
-      see("L2b", "WINDOW-END", `${text.length} letters: ${b.ownSent} of 2300 ms of its own words heard; bound ${longestMs(text) - spokenMs(text)} ms`);
+      see("L2b", "WINDOW-END", `${text.length} letters in ${b.vendor.saysGot().length} says, 2300 ms added to each: ${b.ownSent} ms of added words heard; bound ${b.vendor.saysGot().reduce((n, t) => n + longestMs(t) - spokenMs(t), 0)} ms`);
       expect(b.ownSent).toBeGreaterThan(0);
-      expect(b.ownSent).toBeLessThanOrEqual(longestMs(text) - spokenMs(text));
+      expect(b.ownSent).toBeLessThanOrEqual(b.vendor.saysGot().reduce((n, t) => n + longestMs(t) - spokenMs(t), 0));
       expect(b.saidHow.at(-1)?.how).toBe("differently");
       expect(b.store).toEqual([text]);
       expect(b.heardByBrain).toEqual(["Move the meeting please"]);

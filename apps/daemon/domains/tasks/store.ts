@@ -137,7 +137,10 @@ export class TaskStore {
   endedNotAllowed({ id, status }: Pick<Task, "id" | "status">): boolean {
     if (status !== "done") return false;
     const last = this.db
-      .query("SELECT kind, answer FROM task_steps WHERE task_id = ? AND (kind = 'tool' OR (kind = 'user' AND answer IS NOT 'deny')) ORDER BY n DESC LIMIT 1")
+      .query(
+        `SELECT kind, answer FROM task_steps WHERE task_id = ? AND (kind = 'tool' OR (kind = 'user' AND answer IS NOT 'deny'))
+         ORDER BY CASE kind WHEN 'tool' THEN coalesce(ended_at, created_at) ELSE created_at END DESC, n DESC LIMIT 1`,
+      )
       .get(id) as Pick<TaskStep, "kind" | "answer"> | null;
     return last?.kind === "tool" && last.answer === "deny";
   }

@@ -224,7 +224,13 @@ test("a done task whose last step the person did not allow says so; one that did
   expect(await notAllowed()).toStrictEqual([true, true]);
   ask("just tell me the summary", null);
   expect(await notAllowed()).toStrictEqual([undefined, undefined]);
+  end(id, "working", null, 6);
+  const card = store.addStep(id, tool("write_file", { path: "/d/b.md" }), 6)!;
+  store.addStep(id, { kind: "user", status: "done", said: { text: "also in French" } }, 7);
+  db.query("UPDATE task_steps SET answer = 'deny', status = 'done', ended_at = 8 WHERE task_id = ? AND n = ?").run(id, card);
+  end(id, "done", "I could not save it", 9);
+  expect(await notAllowed()).toStrictEqual([true, true]);
   step("deny");
-  end(id, "failed", null, 6);
+  end(id, "failed", null, 10);
   expect(await notAllowed()).toStrictEqual([undefined, undefined]);
 });

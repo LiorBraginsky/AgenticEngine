@@ -113,6 +113,25 @@ export class TaskRunner {
     return resumed;
   }
 
+  useModel(taskId: string, modelRef: string): boolean {
+    const before = this.opts.store.task(taskId)?.status;
+    if (before === "stopped" || before === "failed") return this.resume(taskId, modelRef);
+    this.log.useModel(taskId, modelRef, this.now());
+    const task = this.opts.store.task(taskId);
+    if (task === undefined) return false;
+    this.opts.move?.agree(taskId, this.opts.model(task));
+    if (task.status === "waiting") this.planChanged();
+    if (task.status !== "working") return true;
+    if (this.log.openStep(taskId)?.status === "started") {
+      this.pauses.delete(taskId);
+      this.naps.get(taskId)?.abort();
+    } else {
+      this.cancel(taskId);
+      this.launch(taskId);
+    }
+    return true;
+  }
+
   message(taskId: string, said: StepText, afterCard = false): boolean {
     const added = this.log.message(taskId, said, this.now(), afterCard);
     if (added) {

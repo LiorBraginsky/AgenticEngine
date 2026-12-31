@@ -72,9 +72,12 @@ fn field_of(nodes: &[Node], n: usize) -> Option<usize> {
     }).filter(|fields| fields.len() == 1).map(|fields| fields[0]).filter(|f| is_beside(&nodes[*f].rect, &nodes[n].rect))
 }
 
+pub fn field_for(nodes: &[Node], n: usize, by_enter: bool) -> Option<usize> {
+    if by_enter || takes_text(&nodes[n].role) { Some(n) } else { field_of(nodes, n) }
+}
+
 fn lines_over_the_field(nodes: &[Node], n: usize, by_enter: bool, app: &str, title: &str) -> Vec<Said> {
-    let field = if by_enter || takes_text(&nodes[n].role) { Some(n) } else { field_of(nodes, n) };
-    let Some(field) = field else { return Vec::new() };
+    let Some(field) = field_for(nodes, n, by_enter) else { return Vec::new() };
     let column = nodes[field].rect;
     let is_over = |r: &Rect| r.y + r.h <= column.y + 1.0 && (r.x + r.w).min(column.x + column.w) - r.x.max(column.x) >= r.w / 2.0;
     let mut lines: Vec<Said> = Vec::new();
@@ -140,6 +143,7 @@ mod tests {
     fn a_chat_is_told_by_what_stands_over_its_field_and_not_by_the_list_beside_it_the_browser_or_the_app_itself() {
         for pressed in [6, 7] {
             assert_eq!(lines(&chat(), pressed), ["Ann", "see you"]);
+            assert_eq!(field_for(&chat(), pressed, false), Some(6));
         }
         let mut no_field = chat();
         no_field[6].role = "AXGroup".into();

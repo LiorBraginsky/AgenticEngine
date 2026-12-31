@@ -17,7 +17,7 @@ use crate::place::Line;
 use crate::drafts::{Drafts, Field, Place as Spot};
 use crate::forward::{app_of, comes_forward, goes_to_its_space, is_ready, running, wait_until};
 use crate::input;
-use crate::second_look::{clickable_between, look_at, looks_final};
+use crate::second_look::{clickable_between, look_at, looks_final, Looked};
 use crate::listing::{best_match, change, element_id, is_in_page, is_own_field, is_typed_already, listing, hold, names, only_goes_to_the_web, only_looks_up, same_name, same_text, titled, Around, Change, Hold, Match, Name, MANY_LINES};
 
 mod sending;
@@ -85,6 +85,7 @@ pub struct Hands {
     look: RefCell<Option<Look>>,
     looked: RefCell<Option<(Element, Look)>>,
     lines: RefCell<Vec<Line>>,
+    holds: RefCell<Option<String>>,
     asked_at: Instant,
 }
 
@@ -184,7 +185,7 @@ impl Hands {
     pub fn new() -> Self {
         Element::whole_screen();
         let ignored = std::iter::successors(Some(std::process::id() as i32), |pid| parent_of(*pid)).collect();
-        Hands { ignored, readings: VecDeque::new(), last: 0, written: RefCell::new(Drafts::new()), on: RefCell::default(), look: RefCell::default(), looked: RefCell::default(), lines: RefCell::default(), asked_at: Instant::now() }
+        Hands { ignored, readings: VecDeque::new(), last: 0, written: RefCell::new(Drafts::new()), on: RefCell::default(), look: RefCell::default(), looked: RefCell::default(), lines: RefCell::default(), holds: RefCell::default(), asked_at: Instant::now() }
     }
 
     pub fn act(&mut self, call: Call, asked_at: Instant) -> Answered {
@@ -192,8 +193,9 @@ impl Hands {
         self.on.take();
         self.look.take();
         self.lines.take();
+        self.holds.take();
         let result = self.done(call);
-        Answered { result, on: self.on.take(), look: self.look.take(), lines: self.lines.take() }
+        Answered { result, on: self.on.take(), look: self.look.take(), lines: self.lines.take(), holds: self.holds.take() }
     }
 
     fn done(&mut self, call: Call) -> Result<String, Failed> {
@@ -475,7 +477,7 @@ impl Hands {
         }
         let rect = self.rect(&held)?;
         if how == Press::Checked || hold == Hold::Looks || (how == Press::Asked && line.as_ref().is_some_and(|line| looks_final(held.element, line))) {
-            let look = line.as_ref().and_then(|line| look_at(held.element, line, &target.app, false, &self.ignored)).map(|(look, _)| look);
+            let look = line.as_ref().and_then(|line| look_at(held.element, line, &target.app, false, &self.ignored)).map(|seen| seen.look);
             let same = how == Press::Checked && self.looked.take().is_some_and(|(element, seen)| element.is(held.element) && look.as_ref() == Some(&seen));
             if !same {
                 self.looked.replace(look.clone().filter(|_| how == Press::Asked).map(|look| (held.element.clone(), look)));

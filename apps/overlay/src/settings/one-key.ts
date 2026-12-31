@@ -1,11 +1,11 @@
-import { addedLanguages, DEFAULT_STT, DEFAULT_VOICE_LANGUAGE, recommendedVoice, voiceMode, type MyModel, type ServiceTerms, type VoiceServiceView } from "@agentic/contracts";
+import { addedLanguages, DEFAULT_STT, DEFAULT_VOICE_LANGUAGE, isKeptLocal, recommendedVoice, voiceMode, type MyModel, type ServiceTerms, type VoiceServiceView } from "@agentic/contracts";
 import { formatSize, LANGUAGE_PACKS } from "../onboarding/language.js";
 import { rankFor } from "../onboarding/model-rank.js";
 import type { DropdownOption } from "../ui/index.js";
 import { BRAIN_VAR, modelName, myModels, providerOf, talkingRef, talkWith } from "./my-models.js";
 import type { EngineSettings, SettingsView, VoiceLanguage, VoiceModelsView } from "./types.js";
-import { listed, neededModels, pickListening, speaksWith, tableLanguages, type VoiceSettings } from "./voice/choices.js";
-import { canHear, canSpeak, cloudOf, connect, hearWith, isConnected, speakWith, voiceGoesTo } from "./voice/cloud-choice.js";
+import { listed, neededModels, pickListening, speakHere, speaksWith, tableLanguages, type VoiceSettings } from "./voice/choices.js";
+import { canHear, canSpeak, cloudOf, connect, hearWith, isConnected, isUnlisted, ownRowLanguages, speakWith, unlistedNote, voiceGoesTo } from "./voice/cloud-choice.js";
 import { loadNote, loadOf } from "./voice/load.js";
 
 const PARTS = ["thinks", "listens", "speaks", "remembers"] as const;
@@ -107,8 +107,8 @@ function voiceChange({ view, services }: Known, offer: Offer, choice: Choice): V
   return { listens: source("listens"), speaks, speaker: services.find((s) => SERVICE + s.id === speaks) };
 }
 
-const unspoken = (voice: VoiceSettings, service: VoiceServiceView | undefined): VoiceLanguage[] =>
-  tableLanguages(voice).filter((l) => service === undefined || service.starter?.languages.includes(l) === false);
+const spokenHere = (voice: VoiceSettings, service: VoiceServiceView | undefined): VoiceLanguage[] =>
+  tableLanguages(voice).filter((l) => service === undefined || isKeptLocal(voice, l));
 
 const modelOf = (source: string, usual: string): string | undefined => (source === EASY ? usual : source.startsWith(MODEL) ? source.slice(MODEL.length) : undefined);
 const earsOf = (voice: VoiceSettings): string[] => neededModels(voice, "manual").hear;
@@ -125,9 +125,13 @@ function setVoice(voice: VoiceSettings, k: Known, offer: Offer, choice: Choice):
   for (const s of [ears, speaker]) if (s !== undefined) connect(voice, s.id);
   const hears = modelOf(change.listens, DEFAULT_STT);
   if (hears !== undefined && listed(earsOf(voice)) !== hears) pickListening(voice, tableLanguages(voice), hears);
-  for (const l of keepsMouth ? [] : unspoken(voice, speaker)) {
-    const model = speaker === undefined ? modelOf(change.speaks, recommendedVoice(l)) : (choice.languages[l] ?? recommendedVoice(l));
+  for (const l of keepsMouth || speaker !== undefined ? [] : tableLanguages(voice)) {
+    const model = modelOf(change.speaks, recommendedVoice(l));
     if (model !== undefined && speaksWith(voice, l) !== model) voice.tts.languages[l] = model;
+  }
+  for (const l of speaker === undefined ? [] : ownRowLanguages(voice, speaker)) {
+    const picked = choice.languages[l];
+    if (picked !== undefined) speakHere(voice, l, picked.startsWith(MODEL) ? picked.slice(MODEL.length) : null);
   }
   voice.mode = "cloud";
 }
@@ -258,11 +262,11 @@ export function partRows(k: Known, offer: Offer, choice: Choice): PartRow[] {
   const after = structuredClone(voice);
   setVoice(after, k, offer, choice);
   const nowSpeaks = serviceNow(after, k.services, "speaks");
-  const spokenHere = change === undefined ? [] : unspoken(after, nowSpeaks);
-  const isWritten = (part: VoicePart): boolean => (part === "listens" ? !same(earsOf(voice), earsOf(after)) : spokenHere.some((l) => speaksWith(voice, l) !== speaksWith(after, l)));
+  const here = change === undefined ? [] : spokenHere(after, nowSpeaks);
+  const isWritten = (part: VoicePart): boolean => (part === "listens" ? !same(earsOf(voice), earsOf(after)) : here.some((l) => speaksWith(voice, l) !== speaksWith(after, l)));
   const idsAfter = (part: VoicePart): string[] => {
     if (change === undefined || serviceNow(after, k.services, part) !== undefined) return [];
-    return part === "listens" ? earsOf(after) : [...new Set(spokenHere.map((l) => speaksWith(after, l)))];
+    return part === "listens" ? earsOf(after) : [...new Set(here.map((l) => speaksWith(after, l)))];
   };
   const standInNotes = (part: VoicePart): (string | undefined)[] => [isWritten(part) ? MANUAL_TOO : undefined, toGet(k, idsAfter(part))];
 
@@ -287,10 +291,12 @@ export function partRows(k: Known, offer: Offer, choice: Choice): PartRow[] {
   }
 
   function languageRow(l: VoiceLanguage, speaker: VoiceServiceView): PartRow {
-    const model = speaksWith(after, l);
-    const options = rankFor(view.catalog.voiceModels, l, tableLanguages(voice)).filter((m) => isOnMac(k, m.id) || m.id === model || m.id === recommendedVoice(l)).map((m) => modelOption(k, m.id));
-    const line = say(`${speaker.label}'s voice doesn't know it, so this speaks it`, speaksWith(voice, l) === model ? undefined : MANUAL_TOO, toGet(k, [model]));
-    return { id: l, title: LANGUAGE_PACKS[l].english, line, isUnder: true, pick: { value: MODEL + model, options } };
+    const model = isKeptLocal(after, l) ? speaksWith(after, l) : undefined;
+    const locals = rankFor(view.catalog.voiceModels, l, tableLanguages(voice)).filter((m) => isOnMac(k, m.id) || m.id === model || m.id === recommendedVoice(l));
+    const own = { value: SERVICE + speaker.id, label: `${speaker.label}'s voice ${speaker.starter?.name ?? ""}`, note: speechGoesTo(speaker.label) };
+    const note = isUnlisted(speaker, l) ? unlistedNote(speaker.label) : undefined;
+    const line = model === undefined ? say(note, `Its voice speaks it${note === undefined ? "" : " anyway"}`) : say(note, "This speaks it", speaksWith(voice, l) === model ? undefined : MANUAL_TOO, toGet(k, [model]));
+    return { id: l, title: LANGUAGE_PACKS[l].english, line, isUnder: true, pick: { value: model === undefined ? own.value : MODEL + model, options: [own, ...locals.map((m) => modelOption(k, m.id))] } };
   }
 
   return PARTS.flatMap((part): PartRow[] => {
@@ -300,7 +306,7 @@ export function partRows(k: Known, offer: Offer, choice: Choice): PartRow[] {
       : offer.can.has(part) ? switched(part)
       : { id: part, title: TITLES[part], line: FORCED[part] ?? "" };
     const { speaker } = change ?? {};
-    return [row, ...(part === "speaks" && speaker !== undefined ? spokenHere.map((l) => languageRow(l, speaker)) : [])];
+    return [row, ...(part === "speaks" && speaker !== undefined ? ownRowLanguages(voice, speaker).map((l) => languageRow(l, speaker)) : [])];
   });
 }
 
@@ -370,7 +376,7 @@ export function missingNow(k: Known, { uses }: Pick<Offer, "uses">): Missing[] {
   const isGone = (ids: string[], helpers: string[] = []): boolean => ["missing", "failed", "going"].includes(loadOf(k.models, { ids, helpers }).at);
   const speaker = serviceNow(voice, services, "speaks");
   const mouths = new Map<string, VoiceLanguage[]>();
-  for (const l of unspoken(voice, speaker)) mouths.set(speaksWith(voice, l), [...(mouths.get(speaksWith(voice, l)) ?? []), l]);
+  for (const l of spokenHere(voice, speaker)) mouths.set(speaksWith(voice, l), [...(mouths.get(speaksWith(voice, l)) ?? []), l]);
   const ears = serviceNow(voice, services, "listens") === undefined ? earsOf(voice).filter((id) => isGone([id])) : [];
   const helpers = helpersOf(k);
   return [

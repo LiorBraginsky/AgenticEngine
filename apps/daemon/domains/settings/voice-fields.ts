@@ -38,6 +38,7 @@ const Cloud = z.object({
   services: z.array(ServiceId).max(MAX_VOICE_SERVICES).default([]),
   hear: Hear.optional(),
   speak: Speak.optional(),
+  localLanguages: z.array(z.enum(VOICE_LANGUAGES)).max(VOICE_LANGUAGES.length).optional(),
   custom: Custom.optional(),
 });
 
@@ -63,8 +64,13 @@ export function dropBadVoiceFields(file: unknown): unknown {
   voice["listen"] = keepGood(voice["listen"], (k, v) => Listen.safeParse({ [k]: v }).success);
   voice["speakers"] = keepGood(voice["speakers"], (k, v) => Speakers.safeParse({ [k]: v }).success);
   const cloud = voice["cloud"];
-  if (isObject(cloud) && Array.isArray(cloud["services"])) {
-    voice["cloud"] = { ...cloud, services: cloud["services"].filter((id) => ServiceId.safeParse(id).success).slice(0, MAX_VOICE_SERVICES) };
+  if (isObject(cloud)) {
+    const { services, localLanguages } = cloud;
+    voice["cloud"] = {
+      ...cloud,
+      ...(Array.isArray(services) ? { services: services.filter((id) => ServiceId.safeParse(id).success).slice(0, MAX_VOICE_SERVICES) } : {}),
+      ...(Array.isArray(localLanguages) ? { localLanguages: VOICE_LANGUAGES.filter((l) => localLanguages.includes(l)) } : {}),
+    };
   }
   voice["cloud"] = keepGood(voice["cloud"], (k, v) => Cloud.safeParse({ [k]: v }).success);
   for (const [key, schema] of Object.entries(VoiceFields)) if (!schema.safeParse(voice[key]).success) delete voice[key];

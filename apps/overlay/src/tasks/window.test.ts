@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import type { TaskAnswerRequest, TaskMode, TaskRow } from "@agentic/contracts";
 import type { AnswerResult, TasksLoad } from "./api.js";
 import { SETTLE_MS } from "./card.js";
-import { asking, card, idOf, NOW, task } from "./fixtures.test-util.js";
+import { aisOf, asking, card, idOf, NOW, task } from "./fixtures.test-util.js";
 import { foldedGroups } from "./list.js";
 import { createTasksWindow, HIDDEN_POLL_MS, OFF_POLL_MS, OPEN_POLL_MS, type TasksWindow } from "./window.js";
 
@@ -55,6 +55,7 @@ async function opened(tasks: TaskRow[], mode: TaskMode = "auto", first?: TasksLo
       hide: async () => { t.shell.push("hide"); },
     },
     onOpen: (id) => t.opened.push(id),
+    ais: aisOf(),
     folded: foldedGroups({ getItem: () => null, setItem: () => {} }),
     now: () => t.at,
     setTimer: (fn, ms) => { t.waits.push(ms); t.tick = fn; return 0; },

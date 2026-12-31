@@ -174,3 +174,10 @@ test.each([
   expect(requests).toHaveLength(2);
   expect(requests[1]!.messages[0]).toEqual({ role: "user", content: old });
 });
+
+test("the tools of a connector that works as a whole are offered all together or not at all", async () => {
+  const mac = { ...connector("mac", "Control this Mac", ["read_window", "press", "type_text", "press_final"], "x".repeat(1_900)), wholeWork: { ask: "Let Engine control this Mac?", note: "" } };
+  const { requests, ask } = engine([mac, connector("big", "Big", Array.from({ length: 20 }, (_, i) => `do_${i}`), "y".repeat(1_500))], { local: true });
+  await ask("press the button");
+  expect(requests[0]!.tools!.map((t) => t.name).filter((n) => n.startsWith("mac__"))).toStrictEqual(["mac__read_window", "mac__press", "mac__type_text", "mac__press_final"]);
+});

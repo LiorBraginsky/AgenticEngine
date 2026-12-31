@@ -63,6 +63,7 @@ beforeEach(() => {
   placedAt = [];
   const realTimeout = setTimeout;
   g["setTimeout"] = (fn: () => void, ms: number, ...rest: unknown[]) => {
+    if (new Error().stack?.includes("/voice/voice-off.ts") !== true) return realTimeout(fn, ms, ...rest);
     if (ms === SIZE_RECHECK_MS) return rechecks.push(fn);
     const id = realTimeout(fn, ms, ...rest);
     if (ms === ERROR_LINGER_MS || ms === OFFER_LINGER_MS) lingers.push({ fn, ms, id });

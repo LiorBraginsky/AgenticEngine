@@ -13,6 +13,6 @@ test("what the program sends when a press needs a second look fits the contract"
 
 test("what the program tells before a card fits the contract, with the place that a send is allowed in", () => {
   const told = fixture("look-final.json");
-  expect(LookedAtFinal.parse(told)._meta.engine).toMatchObject({ look: { name: "Send" }, lines: [{ text: "Chats" }, { text: "Ann" }] });
+  expect(LookedAtFinal.parse(told)._meta.engine).toMatchObject({ look: { name: "Send" }, lines: [{ text: "Chats" }, { text: "Ann" }], holds: "I come at 5" });
   expect(LookedAtFinal.safeParse(asked).success).toBe(false);
 });

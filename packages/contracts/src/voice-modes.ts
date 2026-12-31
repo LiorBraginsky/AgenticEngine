@@ -29,6 +29,7 @@ export interface CloudVoice {
   services: string[];
   hear?: CloudHearing | undefined;
   speak?: CloudSpeaking | undefined;
+  localLanguages?: VoiceLanguage[] | undefined;
   custom?: CustomVoiceService | undefined;
 }
 
@@ -48,6 +49,8 @@ export interface VoiceChoices extends VoiceModeSettings {
 export function addedLanguages(voice: Pick<VoiceChoices, "tts">): VoiceLanguage[] {
   return VOICE_LANGUAGES.filter((l) => l === DEFAULT_VOICE_LANGUAGE || voice.tts.languages[l] !== undefined);
 }
+
+export const isKeptLocal = (voice: Pick<VoiceChoices, "cloud">, lang: string): boolean => voice.cloud?.localLanguages?.some((l) => l === lang) ?? false;
 
 export const listensWith = (voice: Pick<VoiceChoices, "stt" | "listen">, lang: VoiceLanguage): string => voice.listen?.[lang] ?? voice.stt;
 

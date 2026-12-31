@@ -2,7 +2,7 @@ import { recommendedVoice, voiceMode, type VoiceSampleQuery } from "@agentic/con
 import { LANGUAGE_PACKS } from "../../onboarding/language.js";
 import { button } from "../../ui/index.js";
 import type { VoiceLanguage, VoiceModel } from "../types.js";
-import { listed, speakerId, speaksWith, tableLanguages, type VoiceSettings } from "./choices.js";
+import { isSpokenByService, listed, speakerId, speaksWith, tableLanguages, type VoiceSettings } from "./choices.js";
 import type { Screen } from "./live.js";
 import { inUse } from "./menu.js";
 import { languageName } from "./models-text.js";
@@ -35,7 +35,7 @@ export type Speaker = NonNullable<VoiceModel["voices"]>[number];
 
 export function spokenWith(voice: VoiceSettings, model: string): VoiceLanguage[] {
   const isEasy = voiceMode(voice) === "easy";
-  return tableLanguages(voice).filter((l) => (isEasy ? recommendedVoice(l) : speaksWith(voice, l)) === model);
+  return tableLanguages(voice).filter((l) => (isEasy ? recommendedVoice(l) : speaksWith(voice, l)) === model && !isSpokenByService(voice, l));
 }
 
 export function fittingFirst(voices: readonly Speaker[], here: VoiceLanguage | undefined, spoken: readonly VoiceLanguage[]): Speaker[] {

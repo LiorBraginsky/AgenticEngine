@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { TaskFailure } from "@agentic/contracts";
 import type { Database } from "@agentic/kernel";
 import { INTERRUPTED, type Gate, type Prepare, type Prepared } from "./gate.js";
@@ -21,8 +22,9 @@ export interface NewTask {
   title: string;
   brief: string;
   folder?: string;
+  modelRef?: string;
   urls: string[];
-  outsideText: boolean;
+  asksFirst: boolean;
 }
 
 export type StepGate = Pick<Gate, "start" | "startAgain">;
@@ -42,12 +44,12 @@ export class RunLog {
     return (this.db.query("SELECT id FROM tasks WHERE status = 'working' ORDER BY created_at, id").all() as { id: string }[]).map((r) => r.id);
   }
 
-  create({ threadId, title, brief, folder, urls, outsideText }: NewTask, now: number): Task {
+  create({ threadId, title, brief, folder, modelRef, urls, asksFirst }: NewTask, now: number): Task {
     const text = folder === undefined ? brief : `${brief}\n\nFolder: ${folder}`;
     return this.db
       .transaction(() => {
-        const { id } = this.store.create({ threadId, title }, { text, urls }, now, outsideText ? "queued" : "done");
-        if (outsideText) this.gate.start(id, 1, afterOutsideText("task", brief, folder ?? null), now);
+        const { id } = this.store.create({ threadId, title, ...(modelRef === undefined ? {} : { modelRef }) }, { text, urls }, now, asksFirst ? "queued" : "done");
+        if (asksFirst) this.gate.start(id, 1, afterOutsideText("task", brief, folder ?? null), now);
         return this.store.task(id)!;
       })
       .immediate();
@@ -161,10 +163,29 @@ export class RunLog {
         if (this.store.step(taskId, 1)?.answer === "deny") return false;
         this.reopen(taskId, now);
         this.resumedAfter.set(taskId, this.store.steps(taskId).at(-1)?.n ?? 0);
-        if (modelRef !== undefined) this.db.query("UPDATE tasks SET model_ref = ?, context_chars = NULL WHERE id = ?").run(modelRef, taskId);
+        if (modelRef !== undefined) {
+          this.db.query("UPDATE tasks SET model_ref = ?, context_chars = NULL WHERE id = ?").run(modelRef, taskId);
+          this.renewCard(taskId, modelRef);
+        }
         return true;
       })
       .immediate();
+  }
+
+  useModel(taskId: string, modelRef: string, now: number): void {
+    this.db.transaction(() => {
+      this.db
+        .query("UPDATE tasks SET model_ref = ?1, context_chars = NULL, retry_at = NULL, updated_at = iif(status = 'done', updated_at, ?2) WHERE id = ?3")
+        .run(modelRef, now, taskId);
+      this.renewCard(taskId, modelRef);
+    }).immediate();
+  }
+
+  private renewCard(taskId: string, modelRef: string | null): void {
+    const card = this.store.openSteps(taskId).find((s) => s.kind === "user" && s.status === "waiting" && s.askHash !== null);
+    if (card === undefined) return;
+    const hash = createHash("sha256").update(JSON.stringify([card.askHash, modelRef])).digest("hex");
+    this.db.query("UPDATE task_steps SET ask_hash = ? WHERE task_id = ? AND n = ?").run(hash, taskId, card.n);
   }
 
   message(taskId: string, said: StepText, now: number, afterCard = false): boolean {

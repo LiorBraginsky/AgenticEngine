@@ -1,5 +1,6 @@
 export { answerNow, goOnAfter, withSpokenOutcome } from "./answers.js";
 export type { YesOrNo } from "./answers.js";
+export type { AboutToSend, AskedFor, UserWords } from "./asked.js";
 export { APPROVAL_CARD_HTML, approvalCardApp } from "./approval-card.js";
 export { PendingApprovals } from "./approvals.js";
 export {

@@ -54,7 +54,7 @@ export class Work {
   }
 
   get active(): boolean {
-    return this.acting.size > 0 || this.permissions.anyFresh;
+    return this.acts || this.permissions.anyFresh;
   }
 
   mark(): Since {
@@ -62,7 +62,7 @@ export class Work {
   }
 
   worksAt(rect: WorkPlace): void {
-    if (this.acting.size > 0 && !this.stopped) this.onPlace?.(rect);
+    if (this.acts) this.onPlace?.(rect);
   }
 
   speechBegan(): void {
@@ -73,15 +73,19 @@ export class Work {
     this.interruptions.userSpoke();
   }
 
-  end(): void {
+  end(only?: string): void {
     this.interruptions.stop();
     this.stopped = true;
     this.onPlace?.(null);
     this.onStop?.();
-    const used = new Set([...this.acting.keys(), ...this.permissions.connectorIds]);
-    this.permissions.end();
+    const used = new Set([...this.acting.keys(), ...this.permissions.connectorIds].filter((id) => only === undefined || id === only));
+    this.permissions.end(only);
     if (used.size > 0) this.onEnd?.([...used]);
     this.tell();
+  }
+
+  private get acts(): boolean {
+    return this.acting.size > 0 && !this.stopped;
   }
 
   private tell(): void {
@@ -93,7 +97,7 @@ export class Work {
       this.timer = setTimeout(() => this.tell(), Math.max(1_000, this.permissions.lastUsedAt + WORK_IDLE_MS - now));
       this.timer.unref?.();
     }
-    const state: WorkState = this.acting.size > 0 ? "acting" : this.permissions.any ? "on" : "off";
+    const state: WorkState = this.acts ? "acting" : this.permissions.any ? "on" : "off";
     if (state === this.told) return;
     this.told = state;
     this.onChange?.(state);

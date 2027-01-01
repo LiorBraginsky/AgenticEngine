@@ -37,6 +37,26 @@ test("a permission that came without a card is told from one that was given on a
   expect([work.allowedOnACard("t", "mac", "1"), work.allowedOnACard(undefined, "mac", "1")]).toStrictEqual([true, false]);
 });
 
+test("the light goes out at Stop, not when the call under way has ended, and the next work lights it again", async () => {
+  const { promise, resolve } = Promise.withResolvers<void>();
+  const late = work.during("t", "mac", () => promise);
+  work.end();
+  expect([heard.at(-1), work.active]).toStrictEqual(["off", false]);
+  work.allow("t", "mac", "1");
+  expect(heard.at(-1)).toBe("on");
+  resolve();
+  await late;
+  await work.during("t", "mac", async () => expect(heard.at(-1)).toBe("acting"));
+});
+
+test("the end of one connector's work leaves the permission and the calls of another", async () => {
+  work.allow("t", "mac", "1");
+  work.allow("t", "mail", "1");
+  await work.during("t", "mail", async () => work.end("mac"));
+  expect([work.covers("t", "mac", "1"), work.covers("t", "mail", "1")]).toStrictEqual([false, true]);
+  expect(heard.filter((h) => h.startsWith("end"))).toStrictEqual(["end mac, not allowed"]);
+});
+
 test("Stop takes the place away, closes the cards, then ends the permission and tells who worked", async () => {
   work.allow("t", "mac", "1");
   await work.during("t", "mac", async () => {

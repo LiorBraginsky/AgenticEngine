@@ -1,11 +1,11 @@
 import { dirname, resolve } from "node:path";
-import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
+import { homeDir } from "@agentic/kernel";
 import { LOCAL_SIGNING_NAME, chooseSigningIdentity, signingEnv } from "./build-app-signing.js";
-import { filesWithBuildPaths, withoutBuildPaths } from "./build-paths.js";
+import { filesWithBuildPaths, withoutBuildPaths } from "./build-sidecar-lib.js";
 
 const overlayDir = resolve(dirname(fileURLToPath(import.meta.url)), "../../../apps/overlay");
-const place = { home: homedir(), repo: resolve(overlayDir, "../..") };
+const place = { home: homeDir(), repo: resolve(overlayDir, "../..") };
 
 function listIdentities(): string | null {
   if (process.platform !== "darwin") return null;
@@ -14,7 +14,7 @@ function listIdentities(): string | null {
 }
 
 const choice = chooseSigningIdentity(process.env, listIdentities());
-const env = withoutBuildPaths(signingEnv(choice, process.env), place);
+const env = { ...withoutBuildPaths(signingEnv(choice, process.env), place), CARGO_TARGET_DIR: undefined };
 if (choice.source === "ad-hoc") {
   if (process.platform === "darwin") {
     console.log(

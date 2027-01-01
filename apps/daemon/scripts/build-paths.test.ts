@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { filesWithBuildPaths, withoutBuildPaths } from "./build-paths.js";
+import { filesWithBuildPaths, withoutBuildPaths } from "./build-sidecar-lib.js";
 
 let root: string;
 beforeEach(() => void (root = mkdtempSync(join(tmpdir(), "build-paths-"))));

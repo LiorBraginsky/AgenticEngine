@@ -1,11 +1,9 @@
 import { copyFileSync, cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tempDir } from "@agentic/kernel";
+import { homeDir, tempDir } from "@agentic/kernel";
 import { createHash } from "node:crypto";
-import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { MAC_HELPERS, MODEL_SERVER_BUILD, ORT_WASM_FILES, UV_VERSION, VOICE_SAMPLES_DIR, VOICE_WORKER_FILES, bunTargetFor, modelServerFilesToKeep, modelServerReleaseFor, parseRustHostTriple, sidecarPaths, uvReleaseFor } from "./build-sidecar-lib.js";
-import { withoutBuildPaths } from "./build-paths.js";
+import { MAC_HELPERS, MODEL_SERVER_BUILD, ORT_WASM_FILES, UV_VERSION, VOICE_SAMPLES_DIR, VOICE_WORKER_FILES, bunTargetFor, modelServerFilesToKeep, modelServerReleaseFor, parseRustHostTriple, sidecarPaths, uvReleaseFor, withoutBuildPaths } from "./build-sidecar-lib.js";
 
 const daemonDir = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const srcTauri = resolve(daemonDir, "../../apps/overlay/src-tauri");
@@ -109,7 +107,7 @@ mkdirSync(out.macHelpersDir, { recursive: true });
 if (triple.endsWith("apple-darwin") && process.platform === "darwin") {
   const built = join(srcTauri, "target", "mac-helpers");
   console.log(`[build-sidecar] compiling ${MAC_HELPERS.map((h) => h.crate).join(", ")}`);
-  run(["cargo", "build", "--release", "--locked", "--target-dir", built], resolve(daemonDir, "../../packages/mac-helpers"), withoutBuildPaths(process.env, { home: homedir(), repo: resolve(daemonDir, "../..") }));
+  run(["cargo", "build", "--release", "--locked", "--target-dir", built], resolve(daemonDir, "../../packages/mac-helpers"), withoutBuildPaths(process.env, { home: homeDir(), repo: resolve(daemonDir, "../..") }));
   for (const { crate, file } of MAC_HELPERS) {
     copyFileSync(join(built, "release", crate), join(out.macHelpersDir, file));
     run(["codesign", "--force", "--sign", "-", join(out.macHelpersDir, file)]);

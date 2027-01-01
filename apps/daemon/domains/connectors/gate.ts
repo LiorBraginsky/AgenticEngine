@@ -1,11 +1,11 @@
 import { basename } from "node:path";
-import { SecondLookAsked, type PressLook } from "@agentic/contracts";
+import { type NextPress, SecondLookAsked, type PressLook, type SeenPlace } from "@agentic/contracts";
 import { PendingApprovals, type PendingApproval } from "./approvals.js";
 import type { AskedFor, Judged, UserWords } from "./asked.js";
 import { answerOf, type AnsweredApproval } from "./answers.js";
 import { entryOf, type CatalogEntry } from "./catalog.js";
 import { type ApprovalGatePort, type ApprovedCall, type ApprovedCallOutcome, type ConnectorOffer } from "./connector-plane.js";
-import { PRESS_SAME_PLACE } from "./helper-tools.js";
+import { PRESS_FINAL, PRESS_SAME_PLACE } from "./helper-tools.js";
 import { howItWent } from "./results.js";
 import type { ConnectorManager } from "./manager.js";
 import { Offers, type EngineSwitch } from "./offers.js";
@@ -26,6 +26,11 @@ function fileOf(command: string): string {
   return RENAMED_PROGRAMS.get(file) ?? file;
 }
 
+function nextPress(next: ApprovedCall["next"]): NextPress | undefined {
+  const element = next?.arguments["element"];
+  return typeof element === "string" ? { element, by_enter: typeof next?.arguments["text"] === "string" } : undefined;
+}
+
 export interface ConnectorGateOpts {
   store: ConnectorStore;
   connectors: Pick<ConnectorManager, "callChecked" | "readyWithin">;
@@ -37,6 +42,7 @@ export class ConnectorGate implements ApprovalGatePort {
   readonly pending: PendingApprovals;
   readonly work: Work;
   switches: () => EngineSwitch[] = () => [];
+  maySee: () => boolean = () => false;
   canBeTakenBack: ((look: PressLook) => Promise<boolean>) | undefined;
   whatItDoes: WhatItDoes | undefined;
   askedFor: AskedFor | undefined;
@@ -66,7 +72,7 @@ export class ConnectorGate implements ApprovalGatePort {
     if (call.kind === "turn_on") return this.offered.turnOn(call, deadlineMs);
     const until = this.o.now() + deadlineMs;
     const moved = call.seen !== undefined && (await this.sendCheck.hasMoved(call, deadlineMs));
-    const done: ApprovedCallOutcome = moved ? { ok: true, result: { content: [{ type: "text", text: WINDOW_CHANGED }], isError: true, _meta: { engine: { code: "window_changed" } } } } : await this.act(call, until - this.o.now());
+    const done: ApprovedCallOutcome = moved ? { ok: true, result: { content: [{ type: "text", text: WINDOW_CHANGED }], isError: true, _meta: { engine: { code: "window_changed" } } } } : await this.foreseeing(call, () => this.act(call, until - this.o.now()));
     this.sendCheck.ran(call, done);
     if (call.kind !== undefined) console.log(`[connectors] ${call.connectorId}/${call.toolName} allowed on a card: ${done.ok ? howItWent(done.result) : `failed ${done.error}`}`);
     return done;
@@ -78,11 +84,26 @@ export class ConnectorGate implements ApprovalGatePort {
     return this.sendCheck.judge(call, deadlineMs, { whatItDoes, askedFor, said });
   }
 
+  foresaw(connectorId: string, seen: SeenPlace): void {
+    this.sendCheck.foresaw(connectorId, seen);
+  }
+
+  private async foreseeing(call: ApprovedCall, act: () => Promise<ApprovedCallOutcome>): Promise<ApprovedCallOutcome> {
+    const { whatItDoes, askedFor } = this;
+    if (!call.next || !call.said || !whatItDoes || !this.isWholeWork(call.connectorId)) return act();
+    this.sendCheck.expects(call, call.next, { whatItDoes, askedFor, said: call.said });
+    try {
+      return await act();
+    } finally {
+      this.sendCheck.expectsNothing();
+    }
+  }
+
   private act(call: ApprovedCall, deadlineMs: number): Promise<ApprovedCallOutcome> {
     if (call.kind === "work" && call.threadId !== undefined) this.work.allow(call.threadId, call.connectorId, call.connectorInstance);
     const until = this.o.now() + deadlineMs;
     const send = (toolName: string): Promise<ApprovedCallOutcome> =>
-      this.o.connectors.callChecked(call.connectorId, toolName, call.arguments, { allowAsk: true, deadlineMs: until - this.o.now(), instance: call.connectorInstance ?? null, inPlan: call.inPlan });
+      this.o.connectors.callChecked(call.connectorId, toolName, call.arguments, { allowAsk: true, deadlineMs: until - this.o.now(), instance: call.connectorInstance ?? null, inPlan: call.inPlan, next: nextPress(call.next) });
     const { place } = call;
     if (place) call = { ...call, toolName: PRESS_SAME_PLACE, arguments: { ...call.arguments, place: place.id } };
     return this.work.during(call.threadId, call.connectorId, async () => {
@@ -91,9 +112,15 @@ export class ConnectorGate implements ApprovalGatePort {
       const asked = first.ok && this.isWholeWork(call.connectorId) ? SecondLookAsked.safeParse(first.result).data?._meta.engine : undefined;
       if (!asked) return first;
       const startedAt = this.o.now();
+      const said = call.said;
+      const judged = said && this.judge({ ...call, toolName: PRESS_FINAL }, until - this.o.now(), said).catch(() => undefined);
       const safe = (await this.canBeTakenBack?.(asked.look)) === true;
-      console.log(`[connectors] ${call.connectorId}/${call.toolName} second look: ${safe ? "can be taken back" : "asks the person"} ${this.o.now() - startedAt} ms`);
-      return safe && !since.saidMore() && (!call.inPlan || !since.beganToSpeak()) && until - this.o.now() >= CHECKED_PRESS_NEEDS_MS ? send(asked.then) : first;
+      console.log(`[connectors] ${call.connectorId}/${call.toolName} second look: ${safe ? "can be taken back" : said ? "is judged" : "asks the person"} ${this.o.now() - startedAt} ms`);
+      const found = safe ? undefined : await judged;
+      const isHarmless = found !== undefined && !found.card && found.does === "safe";
+      const mayGoOn = !since.saidMore() && !((call.inPlan || isHarmless) && since.beganToSpeak()) && until - this.o.now() >= CHECKED_PRESS_NEEDS_MS;
+      if (!mayGoOn || !(safe || isHarmless)) return first;
+      return send(safe ? asked.then : PRESS_FINAL);
     });
   }
 

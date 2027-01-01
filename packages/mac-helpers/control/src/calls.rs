@@ -83,9 +83,16 @@ pub enum Call {
     InPlan(Box<Call>, StepIs),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct NextPress {
+    pub element: String,
+    pub by_enter: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub enum StepIs {
     Any,
+    Before(NextPress),
     Last,
 }
 
@@ -110,7 +117,7 @@ impl Call {
             Call::Scroll { pages: Some(pages), .. } if !(1..=MAX_PAGES).contains(pages) => Err(format!("pages must be 1 to {MAX_PAGES}.")),
             Call::OpenApp { app } if app.trim().is_empty() || app.starts_with('-') || app.contains(['/', '\0']) => Err("Give only the app's name.".into()),
             _ => Ok(match &params["_meta"]["engine"]["in_plan"] {
-                mark if *mark == true => Call::InPlan(Box::new(call), StepIs::Any),
+                mark if *mark == true => Call::InPlan(Box::new(call), serde_json::from_value(params["_meta"]["engine"]["next"].clone()).map_or(StepIs::Any, StepIs::Before)),
                 mark if *mark == "last" => Call::InPlan(Box::new(call), StepIs::Last),
                 _ => call,
             }),

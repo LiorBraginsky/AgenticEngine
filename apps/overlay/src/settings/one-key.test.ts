@@ -275,7 +275,7 @@ test("a download a press starts stands in the row before it, with its size, on a
 test("before the first key the page names what goes out, and that nothing changes until the press", () => {
   const k = known(viewWith({ enabled: false }));
   const { sent, facts, terms } = consentFor(k, offerOf(k), ["thinks"]);
-  expect([sent, ...facts.map((f) => f.text)].join(" ")).toBe("Your messages will go to Northwind. Any cost goes to your key. With your messages go your rules, what Engine remembers about you and your past days, and what it reads to answer, even with Remembers off. Tasks and rituals use the model that thinks, so what they read goes there too. Nothing changes until you press the button.");
+  expect([sent, ...facts.map((f) => f.text)].join(" ")).toBe("Your messages will go to Northwind. Any cost goes to your key. With your messages go your rules, what Engine remembers about you and your past days, and what it reads to answer, even with Remembers off. Rituals use the model that thinks, and tasks can too, so what they read goes there. Nothing changes until you press the button.");
   expect(terms).toEqual([{ label: "Northwind", text: "Northwind keeps recordings for 9 days.", at: "https://north.invalid/data" }]);
   const both = consentFor(known(viewWith()), offerOf(k), ["thinks", "remembers"]);
   expect(both.sent).toBe("Your messages and the talks and facts Engine remembers will go to Northwind. Any cost goes to your key.");
@@ -368,3 +368,17 @@ test.each(["easy", "manual"] as const)("whatever is pressed and taken back from 
   for (const older of olders) walk(start({ services: ["north", "south"], ...older }), NEW, {}, []);
   expect(pressed).toBeGreaterThan(5000);
 }, 60_000);
+
+test("a service whose only model is paused keeps its voice jobs; thinking and remembering say Paused and can't be turned on", () => {
+  const k = known(viewWith({}, { myModels: [{ ref: TALKING, name: "Sonnet" }, { ref: "north:small", name: "Mine", paused: true }] }));
+  expect([...offerOf(k).can]).toStrictEqual(["listens", "speaks"]);
+  expect(["thinks", "remembers"].map((id) => [row(k, id)?.short, row(k, id)?.isOn, told(k, id)])).toStrictEqual([["Paused", undefined, "Mine is paused. Resume it on the page Thinks first."], ["Paused", undefined, "Mine is paused. Resume it on the page Thinks first."]]);
+  const next = structuredClone(k.view.settings);
+  expect(pressJob(next, k, NORTH, { part: "remembers", on: true }, NEW)).toBe("Mine is paused. Resume it on the page Thinks first.");
+  expect(next.models).toStrictEqual(k.view.settings.models);
+});
+
+test("a service offers a model that works before a paused one", () => {
+  const k = known(viewWith({}, { myModels: [{ ref: TALKING, name: "Sonnet" }, { ref: "north:small", name: "Mine", paused: true }, { ref: BIG, name: "North Big" }] }));
+  expect(offerOf(k).model?.ref).toBe(BIG);
+});

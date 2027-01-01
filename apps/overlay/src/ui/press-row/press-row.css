@@ -68,3 +68,9 @@
 .ds-press-with > .ds-press::after { content: ""; position: absolute; inset: 0; }
 .ds-press-with > :not(.ds-press) { position: relative; pointer-events: none; }
 .ds-press-with > :not(.ds-press) :is(button, a, [tabindex]), .ds-press-with > :is(button, a):not(.ds-press) { pointer-events: auto; }
+.ds-press-with > .ds-press-ends { align-self: stretch; display: flex; flex: none; align-items: center; gap: 14px; padding-left: 14px; pointer-events: auto; }
+
+@media (max-width: 820px) {
+  :root button.ds-press-wraps { flex-wrap: wrap; row-gap: 4px; }
+  .ds-press-wraps > .ds-press-aside { order: 1; flex: 1 0 100%; box-sizing: border-box; padding-left: calc(var(--ds-press-mark) + 18px + 2 * var(--ds-press-gap)); }
+}

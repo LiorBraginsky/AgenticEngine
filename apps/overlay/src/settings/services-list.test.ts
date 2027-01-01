@@ -1,9 +1,10 @@
 import { afterEach, expect, test } from "bun:test";
 import { NOTHING_HERE, type MacUse } from "./mac-row.js";
-import { A, LOCAL, routerView } from "./my-models.test-util.js";
+import { A, DEFAULT, LOCAL, routerView } from "./my-models.test-util.js";
 import type { Known } from "./one-key.js";
 import { LARK } from "./one-key.test-util.js";
 import { NOTHING_KNOWN, type KeyTrouble } from "./remote-models.js";
+import { whatItGets } from "./service-offer.js";
 import { createConnectList, createServicesList, type ServicesList } from "./services-list.js";
 import type { SettingsView } from "./types.js";
 
@@ -180,4 +181,16 @@ test("a service only for voice stands in the same lists: to connect until it is,
   expect([badge("speech:lark"), host.querySelectorAll("button button, .card-body button:not(.ds-press)").length]).toEqual(["Not private", 0]);
   for (const door of doors().slice(2, 4)) door.click();
   expect(went).toEqual(["service speech:lark Larkspur", "service speech:gone gone"]);
+});
+
+test("a service whose model only does tasks says so in its row and in What is sent; one that is off for tasks is not used", () => {
+  const view = chosen();
+  view.settings.myModels!.push({ ref: DEFAULT, name: "Sonnet" });
+  show(view);
+  expect(said()[0]).toEqual(["Claude", "Does tasks"]);
+  const sent = (v: SettingsView): string[] => whatItGets(deps.known(v), "anthropic", () => undefined).facts.filter((f) => ["Now", "When it does tasks"].includes(f.title)).map((f) => f.text);
+  expect(sent(view)).toEqual(["The background tasks it does, with all they read.", "The task and everything it reads go to Claude."]);
+  view.settings.myModels!.at(-1)!.tasks = false;
+  show(view);
+  expect([said()[0]?.[1], sent(view)[0]]).toEqual(["Connected, not used now", "Nothing now. Engine does not use this service."]);
 });

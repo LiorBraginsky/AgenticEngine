@@ -706,3 +706,103 @@ test("a local model whose app was closed answers again once the person opens it 
   await s.evaluate("window.dispatchEvent(new Event('focus'))");
   await s.locator('[data-job="thinks"][data-ok="true"]').waitFor();
 }, T);
+
+test("at 640 x 480 a person pauses a model on the page Tasks: Engine keeps it, Thinks and the palette say so, and Undo brings it back", async () => {
+  const e = (engine = await startFull());
+  const stored = async () => (await engineApi<SettingsView>(e, "GET", "/settings")).body.settings.myModels ?? [];
+  const [, other, third] = await stored();
+  const s = await modelsPage(e);
+  await s.setViewportSize({ width: 640, height: 480 });
+  const band = s.locator('[data-job="tasks"]');
+  expect(await words(band)).toEqual(["Tasks", "3 models"]);
+  await openInner(s, "model-tasks");
+  const row = s.locator(`#settings-main .tm-row[data-model="${other!.ref}"]:visible`);
+  await row.getByRole("button", { name: `Pause ${other!.name}` }).click();
+  await row.getByText("Paused", { exact: true }).waitFor();
+  expect((await stored())[1]).toMatchObject({ ref: other!.ref, paused: true });
+  const fits = (): Promise<boolean> => s.locator("#settings-main").evaluate((n) => n.scrollWidth <= n.clientWidth);
+  expect([await fits(), await row.getByRole("button", { name: `Resume ${other!.name}` }).evaluate((n) => n === n.ownerDocument.activeElement)]).toEqual([true, true]);
+  await s.locator("#settings-back").click();
+  await waitFor("the band to count one less", async () => (await words(band))[1] === "2 models" || undefined);
+
+  await openInner(s, "thinks");
+  const pick = s.getByRole("radio", { name: new RegExp(other!.name) });
+  expect([await pick.getAttribute("aria-disabled"), await pick.locator(".mm-now").innerText(), await fits()]).toEqual(["true", "Paused", true]);
+  const [title, state] = await Promise.all([pick.locator(".ml-name").boundingBox(), pick.locator(".mm-now").boundingBox()]);
+  expect(state!.y).toBeGreaterThanOrEqual(title!.y + title!.height);
+  const main = await e.open("main", "index.html");
+  await main.getByRole("combobox", { name: /^Model:/ }).click();
+  const option = main.getByRole("option", { name: new RegExp(other!.name) });
+  await option.getByText("Paused").waitFor();
+  expect(await option.getAttribute("aria-disabled")).toBe("true");
+
+  await s.locator("#settings-back").click();
+  await openInner(s, "model-tasks");
+  await row.getByRole("button", { name: `Resume ${other!.name}` }).click();
+  await s.locator(".un-line:visible").getByText(`${other!.name} works again.`).waitFor();
+  const away = s.locator(`#settings-main .tm-row[data-model="${third!.ref}"]:visible`);
+  await away.getByRole("button", { name: `Remove ${third!.name}` }).click();
+  await away.waitFor({ state: "detached" });
+  expect((await stored()).slice(1)).toEqual([other!, { ...third!, tasks: false }]);
+  await s.getByRole("button", { name: "Undo" }).click();
+  await away.waitFor();
+  expect(await stored()).toHaveLength(3);
+}, T);
+
+async function pressTwice(s: Page, at: Locator, answered: () => Promise<void>): Promise<void> {
+  const box = (await at.boundingBox())!;
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+  await s.mouse.click(x, y);
+  await answered();
+  await s.mouse.click(x, y, { clickCount: 2 });
+}
+
+test("on Thinks a press just beside Pause or Remove chooses no model, and a double press pauses or removes only once", async () => {
+  const e = (engine = await startFull());
+  const settings = async () => (await engineApi<SettingsView>(e, "GET", "/settings")).body.settings;
+  const before = await settings();
+  const [, other] = before.myModels ?? [];
+  const s = await modelsPage(e);
+  await openInner(s, "thinks");
+  const row = s.locator(".mm-row:visible").filter({ has: s.locator(`[data-model="${other!.ref}"]`) });
+  const inRow = (name: string): Locator => row.getByRole("button", { name: `${name} ${other!.name}` });
+  const [pause, remove, whole] = await Promise.all([inRow("Pause").boundingBox(), inRow("Remove").boundingBox(), row.boundingBox()]);
+  const between = (pause!.x + pause!.width + remove!.x) / 2;
+  const middle = whole!.y + whole!.height / 2;
+  for (const [x, y] of [[between, middle], [pause!.x + 4, whole!.y + 2], [remove!.x + 4, whole!.y + whole!.height - 2], [pause!.x - 5, middle]] as const) await s.mouse.click(x, y);
+  await pressTwice(s, inRow("Pause"), () => inRow("Resume").waitFor());
+  await s.locator(".un-line:visible").getByText(`${other!.name} is paused.`).waitFor();
+  await s.waitForLoadState("networkidle");
+  expect(await settings()).toEqual({ ...before, myModels: before.myModels!.map((m) => (m.ref === other!.ref ? { ...m, paused: true } : m)) });
+  await pressTwice(s, inRow("Remove"), () => row.waitFor({ state: "detached" }));
+  await s.waitForLoadState("networkidle");
+  expect((await settings()).myModels?.map((m) => m.ref)).toEqual(before.myModels!.filter((m) => m.ref !== other!.ref).map((m) => m.ref));
+  await s.getByRole("button", { name: "Undo" }).press("Enter");
+  await row.waitFor();
+}, T);
+
+test("on Thinks a press on the words of the tools switch counts right after a model was paused", async () => {
+  const e = (engine = await startFull());
+  const s = await modelsPage(e);
+  await openInner(s, "thinks");
+  const words = s.getByText(/can use Engine's tools$/);
+  const box = s.locator('[name="my-model-tools"]');
+  const was = await box.isChecked();
+  await s.getByRole("button", { name: /^Pause / }).first().click();
+  await s.getByRole("button", { name: /^Resume / }).waitFor();
+  await waitFor("the switch to be ready", async () => (await box.isEnabled()) || undefined);
+  const now = (await words.boundingBox())!;
+  await s.mouse.click(now.x + 10, now.y + now.height / 2);
+  await waitFor("the switch to change", async () => (await box.isChecked()) !== was || undefined);
+}, T);
+
+test("on Tasks a double press on Pause pauses the model and leaves it paused", async () => {
+  const e = (engine = await startFull());
+  const s = await modelsPage(e);
+  await openInner(s, "model-tasks");
+  const row = s.locator("#settings-main .tm-row:visible").nth(1);
+  await pressTwice(s, row.getByRole("button", { name: /^Pause / }), () => row.getByRole("button", { name: /^Resume / }).waitFor());
+  await s.locator(".un-line:visible").getByText("is paused.").waitFor();
+  await s.waitForLoadState("networkidle");
+  expect(await row.getByRole("button", { name: /^(Pause|Resume) / }).innerText()).toBe("Resume");
+}, T);

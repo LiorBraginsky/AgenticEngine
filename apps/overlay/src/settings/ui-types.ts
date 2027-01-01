@@ -34,7 +34,7 @@ export interface VoicePages {
 }
 
 export interface ModelsPages {
-  show(part: "models" | "thinks" | "get-models" | "connect" | "service" | "service-key" | "service-data", view: SettingsView, cb: Callbacks): HTMLElement[];
+  show(part: "models" | "thinks" | "model-tasks" | "add-for-tasks" | "get-models" | "connect" | "service" | "service-key" | "service-data", view: SettingsView, cb: Callbacks): HTMLElement[];
   stateOf?(provider: string): ServiceState;
 }
 

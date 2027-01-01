@@ -50,3 +50,8 @@ test("a row with controls of its own keeps them beside its button, never inside"
 test("the look comes from tokens: no colour is written in the css", () => {
   expect(CSS).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(|oklch\(/i);
 });
+
+test("a row that wraps puts what stands at its end on a line of its own in a narrow window", () => {
+  expect(pressRow({ title: "Studio", mark: true, wraps: true }).className).toBe("ds-press ds-press-wraps");
+  expect(CSS).toMatch(/@media \(max-width: 820px\) \{\s*:root button\.ds-press-wraps \{ flex-wrap: wrap;/);
+});

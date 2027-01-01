@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { pathExists, readText, writeFileAtomic } from "@agentic/kernel";
 import { nothingRead, readSections, sameDamage, type SettingsRead, unreadWith } from "./damaged-file.js";
-import { defaultSettings, listAllowedModel, neverRemembers, parseSettings, type EngineSettings } from "./schema.js";
+import { defaultSettings, listAllowedModel, neverRemembers, parseSettings, pausedInUse, resumeInUse, type EngineSettings } from "./schema.js";
 
 export const SETTINGS_FILENAME = "settings.json";
 
@@ -58,7 +58,7 @@ export class SettingsStore {
     }
     const r = readSections(json);
     if (r.settings.memory.facts === null && neverRemembers(json)) r.settings.memory.facts = "off";
-    const read = { ...r, settings: listAllowedModel(r.settings) };
+    const read = { ...r, settings: resumeInUse(listAllowedModel(r.settings), r.dropped.includes("models")) };
     if (r.issues.length === 0) return { settings: read.settings, error: null };
     return damaged(read, `${SETTINGS_FILENAME} is invalid: ${r.issues.join("; ")}`, (json as { models?: unknown } | null)?.models ?? null);
   }
@@ -79,6 +79,8 @@ export class SettingsStore {
     const r = parseSettings(input);
     if (!r.ok) return r;
     const unread = this.unread && r.value.models.brain === null;
+    const paused = pausedInUse(r.value, unread);
+    if (paused.length > 0) return { ok: false, issues: paused.map((ref) => `myModels: ${ref} is paused, so it can't answer or remember until it is resumed`) };
     const was = this.current.memory;
     const starts = r.value.memory.summaries === "on" && (was.summaries !== "on" || was.since === null);
     r.value.memory.since = starts ? this.now() : was.since;

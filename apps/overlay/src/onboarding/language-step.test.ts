@@ -144,7 +144,6 @@ test("the languages the Engine already has are shown, one of them can go, and a 
   expect(note(host)).toBe("My voice for these languages is already on this Mac.");
   click(host, '.ob-row[data-language="uk"] .ob-remove');
   expect(shown(host)).toEqual(["en"]);
-  click(host, ".ob-next");
   expect(h.result().voice).toEqual({ add: [], remove: ["uk"] });
   expect(stored.tts.languages.uk).toBe(UK);
   h.destroy();
@@ -164,22 +163,13 @@ test("Continue is open with nothing downloaded and hands the languages over with
   skipped.h.destroy();
 });
 
-test("Skip hands over only the languages that Continue confirmed", async () => {
-  const fresh = open(library().api);
+test("Skip passes over the steps that follow and keeps what was done: a language added before it is handed over, voice stays off", async () => {
+  const { host, h, done } = open(library().api);
   await settle();
-  addLanguage(fresh.host, "de");
-  click(fresh.host, ".ob-skip");
-  expect(fresh.done).toStrictEqual([{ pref: DEFAULT_PRESENCE }]);
-  fresh.h.destroy();
-  const back = open(library().api);
-  await settle();
-  addLanguage(back.host, "uk");
-  click(back.host, ".ob-next");
-  click(back.host, ".ob-back");
-  addLanguage(back.host, "de");
-  click(back.host, ".ob-skip");
-  expect(back.done).toStrictEqual([{ pref: DEFAULT_PRESENCE, voiceOn: true, voice: { add: ["uk"], remove: [] } }]);
-  back.h.destroy();
+  addLanguage(host, "de");
+  click(host, ".ob-skip");
+  expect(done).toStrictEqual([{ pref: DEFAULT_PRESENCE, voice: { add: ["de"], remove: [] } }]);
+  h.destroy();
 });
 
 test("the last step shows each part on its way and Start is open all the time", async () => {

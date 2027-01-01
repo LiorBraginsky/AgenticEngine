@@ -62,7 +62,7 @@ const PAGES: readonly [string, string, string, number, Readonly<Record<string, r
       "A separate switch. While it works, it reads the windows it works in.",
     ],
   }],
-  ["Voice and language", "", '[data-section="proactivity"]', 5, {
+  ["Voice and language", "When Engine speaks first", "#settings-main", 4, {
     "Speak first": ["Engine shows a silent card.", "While you talk with Engine, it also tells you how your tasks ended."],
     "This place is private": ["Engine speaks first only where you marked the place private."],
   }],
@@ -80,7 +80,7 @@ test("at 960 wide every line under a name is one line, and each longer fact is o
   const s = await openPage("General");
   for (const [tab, inner, within, least, facts] of PAGES) {
     await goTo(s, tab);
-    if (inner !== "") await s.locator('[data-setting="limits"]').getByRole("button").click();
+    if (inner !== "") await s.locator("#settings-main").getByRole("button", { name: inner }).click();
     if (tab === "Spending") await s.locator(inner === "" ? ".us-foot" : ".lm-spent:not(:empty)").first().waitFor();
     if (tab.startsWith("Voice")) await s.getByText("Right now Engine stays quiet").waitFor();
     const lines = await wrapped(s, within);

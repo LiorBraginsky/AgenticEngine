@@ -30,7 +30,7 @@ const linesOf = (s: Page): Promise<Line[]> => s.locator("#settings-main").locato
   return { text: n.textContent ?? "", rows: tops.size, over: n.scrollWidth - n.clientWidth };
 }));
 
-test("at 960 px no line under a name wraps on Listens, Speaks, Get more voice models and the pages of the services", async () => {
+test("at 960 px no line under a name wraps on Voice and language, its pages, Listens, Speaks, Get more voice models and the pages of the services", async () => {
   const e = (engine = await startFull());
   const { settings, catalog, status } = (await engineApi<SettingsView>(e, "GET", "/settings")).body;
   const { services } = (await engineApi<VoiceServicesReply>(e, "GET", "/settings/voice-services")).body;
@@ -59,6 +59,14 @@ test("at 960 px no line under a name wraps on Listens, Speaks, Get more voice mo
     await s.setViewportSize({ width: 960, height: 720 });
     await s.reload();
     await s.getByText("Engine connected").waitFor();
+    await s.locator('#settings-sidebar .ds-side-item[data-id="voice"]').click();
+    await s.locator('[name="open listens"]:visible').waitFor();
+    await look(`voice ${mode}`);
+    for (const page of ["languages", "speaks-first"]) {
+      await openInner(s, page);
+      await look(`${page} ${mode}`);
+      await s.locator("#settings-back").click();
+    }
     for (const job of ["listens", "speaks"] as const) {
       await s.locator('#settings-sidebar .ds-side-item[data-id="models"]').click();
       await openInner(s, job);

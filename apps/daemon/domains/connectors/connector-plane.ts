@@ -6,12 +6,14 @@ import { ENGINE_CONNECTOR_ID, qualifyToolName } from "./naming.js";
 import type { Policy } from "./types.js";
 import type { AnsweredApproval } from "./answers.js";
 import type { ApprovalKind, NewApproval, PendingApproval, PendingApprovals } from "./approvals.js";
-import { finalCard, type AskedFor, Wanted, type CardFor, type Judged, type UserWords } from "./asked.js";
+import { type AskedFor, Wanted, type Judged, type UserWords } from "./asked.js";
+import { finalCard, type CardFor } from "./final-card.js";
 import { approvalCardApp, STOP_WORK_TOOL } from "./approval-card.js";
 import type { CardWords } from "./catalog.js";
 import { appFromResource, boundAppToolResult, howItWent, isPlainObject, resultText, wrapResultText } from "./results.js";
 import { AT_ONCE, AT_WORK, NOT_ASKED, OVERTAKEN, SPEAKING, STOP_WORK, TURN_ON_TOOL, WAITS, turnOnTool, TurnOnInput } from "./work-tools.js";
 import { howItLeft, NOT_LOOKED_AT, REST_WAITS, runPlan } from "./plan.js";
+import type { Since } from "./interruptions.js";
 import { WORK_BUDGET_MS, WORK_CALLS_MAX, type Work } from "./work.js";
 
 export const CONNECTOR_CALLS_MAX_PER_TURN = 8;
@@ -134,7 +136,7 @@ export class ConnectorTurn {
   private approval: PendingApproval | undefined;
   private readonly offers: readonly ConnectorOffer[];
   private readonly stoppable: boolean;
-  private startedAt: number | undefined;
+  private since: Since | undefined;
   private mayRead: boolean;
   private working: boolean;
   private inLine: Promise<unknown> = Promise.resolve();
@@ -171,7 +173,7 @@ export class ConnectorTurn {
     const gate = port.approvals;
     this.offers = (gate?.offers?.() ?? []).filter(() => !taken.has(TURN_ON_TOOL));
     if (this.offers.length > 0) this.tools.push(turnOnTool(this.offers));
-    this.startedAt = gate?.work.turn;
+    this.since = gate?.work.mark();
     this.stoppable = gate?.work.active === true && !taken.has(STOP_WORK_TOOL);
     if (this.stoppable) this.tools.push(STOP_WORK);
     this.works = goesOn || sets.some((s) => gate?.work.covers(threadId, s.connectorId, s.connectorInstance));
@@ -209,7 +211,7 @@ export class ConnectorTurn {
   }
 
   get overtaken(): boolean {
-    return this.works && this.port.approvals?.work.turn !== this.startedAt;
+    return this.works && this.since?.saidMore() === true;
   }
 
   describe(name: string): { connectorName: string; toolName: string; readOnly: boolean; wholeWork: boolean; runsSteps: boolean } | undefined {
@@ -256,7 +258,7 @@ export class ConnectorTurn {
     if (e.wholeWork && !this.covers(e)) {
       const wanted = this.wanted.work(e.connectorId, e.wholeWork.ask);
       if (e.tool.readOnly ? !this.mayRead && (await wanted) : await wanted) {
-        if (gate?.work.turn !== this.startedAt) return notRun(e, "overtaken", OVERTAKEN);
+        if (this.since?.saidMore()) return notRun(e, "overtaken", OVERTAKEN);
         this.budget.extendTo(WORK_BUDGET_MS);
         if (e.tool.readOnly) lookAsked = true;
         else this.startWork(e);
@@ -265,13 +267,13 @@ export class ConnectorTurn {
     const allowed = whole && !e.tool.destructive && this.covers(e);
     let cleared: Exclude<Judged, CardFor | { does: "stops" }> | undefined;
     if (!allowed && (e.tool.policy === "ask" || (whole && e.tool.destructive))) {
-      const { turn, heard } = gate?.work ?? {};
+      const since = gate?.work.mark();
       const judged = await this.judged(e, input, inPlan);
-      if (gate?.work.turn !== turn) return notRun(e, "overtaken", OVERTAKEN);
-      if (inPlan && gate?.work.heard !== heard) return notRun(e, "speaking", REST_WAITS);
+      if (since?.saidMore()) return notRun(e, "overtaken", OVERTAKEN);
+      if (inPlan && since?.beganToSpeak()) return notRun(e, "speaking", REST_WAITS);
       if (judged.card) return this.askApproval(e, input, judged);
       if (judged.does === "stops") return this.notLookedAt(e, judged.told);
-      if (gate?.work.heard !== heard) return notRun(e, "speaking", SPEAKING);
+      if (since?.beganToSpeak()) return notRun(e, "speaking", SPEAKING);
       cleared = judged;
     }
     if (whole && !e.tool.readOnly && this.approval) return notRun(e, "waits", WAITS);
@@ -324,13 +326,13 @@ export class ConnectorTurn {
   private async doSteps(e: Entry, input: unknown): Promise<string> {
     const own = [...this.entries].filter(([, { connectorId }]) => connectorId === e.connectorId);
     const known = new Map(own.flatMap(([name, { tool }]) => [[name, { name, tool }] as const, [tool.name, { name, tool }] as const]));
-    const heard = this.port.approvals?.work.heard;
+    const since = this.port.approvals?.work.mark();
     const act = async (name: string, args: Record<string, unknown>, inPlan: InPlan) => {
       this.step = { goesOn: false, wentOut: false, unknown: false };
       const answer = await this.act(name, args, inPlan);
       return { answer, ...this.step };
     };
-    const plan = await runPlan(input, { known, act, speechBegan: () => this.port.approvals?.work.heard !== heard });
+    const plan = await runPlan(input, { known, act, speechBegan: () => since?.beganToSpeak() === true });
     this.finished = "say" in plan ? plan.say : undefined;
     if ("refused" in plan) return notRun(e, "bad_plan", plan.refused);
     console.log(`[connectors] ${e.connectorId}/${e.tool.name} ${plan.done} of ${plan.of} steps`);
@@ -379,7 +381,7 @@ export class ConnectorTurn {
   private stopWork(): string {
     const work = this.port.approvals?.work;
     work?.end();
-    this.startedAt = work?.turn;
+    this.since = work?.mark();
     this.wanted.stop();
     return JSON.stringify({ ok: true, note: "The permission has ended. Say so in a few words." });
   }

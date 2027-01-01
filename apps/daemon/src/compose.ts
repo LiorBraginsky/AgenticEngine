@@ -266,8 +266,6 @@ export function startDaemon(
     opts.modelServer ?? new ModelServer({ program: Bun.env["AGENTIC_MODEL_SERVER"] || undefined, modelsDir: `${dataDir}/models/engine`, log: (l) => console.log(l) });
   modelServer.ensure();
   const engineModels = new EngineModelLibrary({ server: modelServer, modelsDir: `${dataDir}/models/engine`, log: (l) => console.log(l) });
-  engineModels.dropForgottenParts();
-  voiceModels.dropForgottenParts([...voiceModelsNeeded(settingsStore.get()), VOICE_PRINTS.id]);
   const keyStatus = opts.keyStatus ?? keychainStatus;
   const voiceServices = new VoiceConnections({
     speech: new SpeechServices({ adapters: SPEECH_ADAPTERS, ledger, ...(opts.speechFetch ? { fetch: opts.speechFetch } : {}) }),
@@ -513,6 +511,8 @@ export function startDaemon(
       memoryActionsActive: () => memoryActionsActive,
     }),
   });
+  engineModels.dropForgottenParts();
+  voiceModels.dropForgottenParts([...voiceModelsNeeded(settingsStore.get()), VOICE_PRINTS.id]);
   if (server.port !== undefined) boundPort = server.port;
   const dayRecords = store.periodRecords && new DayRecords({
     records: store.periodRecords,

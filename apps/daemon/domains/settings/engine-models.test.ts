@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DownloadError, listFiles, type DownloadOptions } from "@agentic/kernel";
@@ -123,17 +123,13 @@ test("usedBytes counts Engine's model files that are really on disk, a half down
   expect(await used(routes["settings.engine-models-remove"](remove))).toBe(30);
 });
 
-test("parts left by a cut-off download are dropped, models and other files stay, and a running download is not touched", async () => {
+test("parts left by a cut-off download are dropped, models, other files and a part still being written stay", () => {
   const t = setup();
-  const names = (): string[] => listFiles(dir).map((f) => f.name);
-  for (const name of ["a.gguf", "b.gguf.part", "notes.part"]) writeFileSync(join(dir, name), "x");
+  const long = new Date(Date.now() - 60 * 60 * 1000);
+  for (const name of ["a.gguf", "b.gguf.part", "c.gguf.part", "notes.part"]) {
+    writeFileSync(join(dir, name), "x");
+    if (name !== "c.gguf.part") utimesSync(join(dir, name), long, long);
+  }
   t.lib.dropForgottenParts();
-  expect(names()).toEqual(["a.gguf", "notes.part"]);
-  t.lib.request(first.id);
-  await flush();
-  writeFileSync(join(dir, `${first.file}.part`), "x");
-  t.lib.dropForgottenParts();
-  expect(names()).toContain(`${first.file}.part`);
-  t.finish();
-  await flush();
+  expect(listFiles(dir).map((f) => f.name)).toEqual(["a.gguf", "c.gguf.part", "notes.part"]);
 });

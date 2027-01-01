@@ -1,0 +1,129 @@
+import { el } from "../dom/dom.js";
+import { hasOpenList } from "../dropdown/dropdown.js";
+import { icon } from "../icon/icon.js";
+
+const EDGE = 12;
+const GAP = 8;
+const AHEAD = 28;
+const CORNER = 14;
+const OPEN_MS = 120;
+const LEAVE_MS = 260;
+const BLUR_MS = 180;
+const LINE = 40;
+
+export interface TooltipPoint {
+  title: string;
+  text: string;
+}
+
+export interface TooltipOptions {
+  about: string;
+  points: readonly TooltipPoint[];
+}
+
+let uid = 0;
+let closeCurrent: (() => void) | null = null;
+
+export function tooltip(name: HTMLElement, { about, points }: TooltipOptions): HTMLElement {
+  const panel = el("span", "ds-tip-panel", points.map(({ title, text }) => el("span", "ds-tip-point", [el("strong", "ds-tip-title", [title]), " ", text])));
+  panel.id = `ds-tip-${++uid}`;
+  panel.setAttribute("role", "tooltip");
+  const topLayer = typeof panel.showPopover === "function";
+  if (topLayer) panel.popover = "manual";
+  const sign = el("span", "ds-tip-sign", [icon("info", 16)]);
+  sign.tabIndex = 0;
+  for (const [key, value] of Object.entries({ role: "button", "aria-label": `About ${about}`, "aria-expanded": "false", "aria-describedby": panel.id })) sign.setAttribute(key, value);
+  const tip = el("span", "ds-tip", [sign, panel]);
+  const line = el("span", "ds-tip-line", [name, tip]);
+
+  let listening: AbortController | null = null;
+  let pinned = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const stay = (): void => { clearTimeout(timer); timer = undefined; };
+  const later = (then: () => void, ms: number): void => { stay(); timer = setTimeout(then, ms); };
+  const block = (): HTMLElement => (line.closest(".ds-row, [data-tip-row]") === null ? line : line.parentElement ?? line);
+
+  function place(): void {
+    if (listening === null) return;
+    const at = sign.getBoundingClientRect();
+    if (!line.isConnected || at.bottom < 0 || at.top > window.innerHeight) return close();
+    const under = Math.max(at.bottom, block().getBoundingClientRect().bottom);
+    const below = window.innerHeight - EDGE - under - GAP;
+    const above = at.top - GAP - EDGE;
+    panel.style.maxHeight = "none";
+    const wanted = panel.offsetHeight;
+    const down = wanted <= below || below >= above;
+    const height = Math.min(wanted, down ? below : above);
+    const middle = (at.left + at.right) / 2;
+    const left = Math.max(EDGE, Math.min(middle - AHEAD, window.innerWidth - panel.offsetWidth - EDGE));
+    panel.dataset["side"] = down ? "down" : "up";
+    Object.assign(panel.style, { left: `${left}px`, top: `${down ? under + GAP : at.top - GAP - height}px`, maxHeight: `${height}px` });
+    panel.style.setProperty("--ds-tip-at", `${Math.max(CORNER, Math.min(middle - left, panel.offsetWidth - CORNER))}px`);
+  }
+
+  function pressed(e: KeyboardEvent): void {
+    if (e.isComposing) return;
+    if (e.key === "Escape") close();
+    else if (document.activeElement === sign && panel.scrollHeight > panel.clientHeight && (e.key === "ArrowDown" || e.key === "ArrowUp")) panel.scrollTop += e.key === "ArrowDown" ? LINE : -LINE;
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
+  }
+
+  function listen(signal: AbortSignal): void {
+    const inside = (target: EventTarget | null, box: HTMLElement): boolean => target instanceof Node && box.contains(target);
+    const leave = (): void => { if (!pinned && timer === undefined && !sign.matches(":focus-visible")) later(close, LEAVE_MS); };
+    document.addEventListener("pointerover", (e) => { if (inside(e.target, block())) stay(); else leave(); }, { signal });
+    document.documentElement.addEventListener("pointerleave", leave, { signal });
+    window.addEventListener("pointerdown", (e) => { if (!inside(e.target, tip)) close(); }, { capture: true, signal });
+    window.addEventListener("blur", close, { signal });
+    window.addEventListener("resize", place, { signal });
+    window.addEventListener("scroll", (e) => { if (!inside(e.target, panel)) place(); }, { capture: true, signal });
+    document.addEventListener("keydown", pressed, { capture: true, signal });
+    const redraws = new window.MutationObserver(place);
+    redraws.observe(document, { childList: true, subtree: true });
+    signal.addEventListener("abort", () => redraws.disconnect());
+  }
+
+  function open(): void {
+    stay();
+    if (listening !== null || !line.isConnected) return;
+    closeCurrent?.();
+    closeCurrent = close;
+    listening = new AbortController();
+    listen(listening.signal);
+    sign.setAttribute("aria-expanded", "true");
+    panel.setAttribute("data-open", "");
+    if (topLayer) panel.showPopover();
+    place();
+  }
+
+  function close(): void {
+    stay();
+    if (listening === null) return;
+    listening.abort();
+    listening = null;
+    pinned = false;
+    closeCurrent = null;
+    sign.setAttribute("aria-expanded", "false");
+    panel.removeAttribute("data-open");
+    if (topLayer && panel.isConnected) panel.hidePopover();
+  }
+
+  sign.addEventListener("pointerenter", (e) => { if (listening === null && e.pointerType !== "touch" && !hasOpenList(document.body)) later(open, OPEN_MS); });
+  sign.addEventListener("pointerleave", () => { if (listening === null) stay(); });
+  sign.addEventListener("focus", () => { if (sign.matches(":focus-visible")) open(); });
+  sign.addEventListener("blur", () => { if (!pinned) later(close, BLUR_MS); });
+  sign.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" && e.key !== " ") return;
+    e.preventDefault();
+    if (!e.repeat) sign.click();
+  });
+  sign.addEventListener("click", () => {
+    if (pinned) return close();
+    open();
+    pinned = listening !== null;
+  });
+  tip.addEventListener("click", (e) => e.preventDefault());
+  return line;
+}

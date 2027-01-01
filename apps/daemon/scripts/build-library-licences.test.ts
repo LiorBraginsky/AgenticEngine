@@ -3,13 +3,13 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
-import index from "../licences/index.json";
+import index from "./licences/index.json";
 import { carriesLibraryLicences, gatherLibraryLicences, heldInside, libraryLicences, npmLibraries, otherPrograms, rustLibraries, withKnownTexts, withoutText } from "./build-library-licences.js";
 import { LICENCES_DIR, LICENCES_IN_APP } from "./build-sidecar-lib.js";
 
 const REPO = resolve(import.meta.dir, "../../..");
 const LONG = "long terms ".repeat(40);
-const KEPT = join(REPO, "apps/daemon/licences");
+const KEPT = join(REPO, "apps/daemon/scripts/licences");
 let root: string;
 beforeEach(() => void (root = mkdtempSync(join(tmpdir(), "library-licences-"))));
 afterEach(() => rmSync(root, { recursive: true, force: true }));

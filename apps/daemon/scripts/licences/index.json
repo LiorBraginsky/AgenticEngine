@@ -90,7 +90,7 @@
       "name": "Bun",
       "source": "github.com/oven-sh/bun",
       "files": [
-        "bun.md",
+        "bun.txt",
         "lgpl-2.0.txt",
         "lgpl-2.1.txt"
       ]

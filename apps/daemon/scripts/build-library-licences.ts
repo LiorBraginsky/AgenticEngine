@@ -1,7 +1,7 @@
 import { dirname, join } from "node:path";
 import { ensureDir, listFolder, pathExists, readText, realPath, runProcess, writeFileAtomic } from "@agentic/kernel";
 import { z } from "zod";
-import index from "../licences/index.json";
+import index from "./licences/index.json";
 import { LICENCES_DIR, LICENCES_IN_APP } from "./build-sidecar-lib.js";
 
 const LIBRARIES_FILE = "libraries.txt";
@@ -129,7 +129,7 @@ async function cargoMetadata(dir: string): Promise<string> {
 }
 
 export async function gatherLibraryLicences(repo: string, srcTauri: string, metadata = cargoMetadata): Promise<string[]> {
-  const kept = join(repo, "apps/daemon/licences");
+  const kept = join(repo, "apps/daemon/scripts/licences");
   const rust = await Promise.all(RUST_PROGRAMS.map((dir) => metadata(join(repo, dir))));
   const libraries = withKnownTexts([...npmLibraries(NPM_PROGRAMS.map((dir) => join(repo, dir))), ...rust.flatMap(rustLibraries)], kept);
   ensureDir(join(srcTauri, LICENCES_DIR));

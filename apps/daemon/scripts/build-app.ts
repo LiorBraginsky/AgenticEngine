@@ -32,7 +32,7 @@ const srcTauri = resolve(overlayDir, "src-tauri");
 gatherLicences(place.repo, srcTauri);
 const withoutLicence = await gatherLibraryLicences(place.repo, srcTauri);
 if (withoutLicence.length > 0) {
-  console.error(`[build-app] no licence text for: ${withoutLicence.join(", ")}. Put the text of its project into apps/daemon/licences and name it in index.json there.`);
+  console.error(`[build-app] no licence text for: ${withoutLicence.join(", ")}. Put the text of its project into apps/daemon/scripts/licences and name it in index.json there.`);
   process.exit(1);
 }
 const p = Bun.spawnSync([process.execPath, "run", "build:app"], { cwd: overlayDir, env, stdout: "inherit", stderr: "inherit" });

@@ -233,6 +233,15 @@ impl Values {
         rect_of(as_point(self.0.get(position)?)?, as_size(self.0.get(size)?)?)
     }
 
+    pub fn count(&self, at: usize) -> Option<usize> {
+        let value = self.0.get(at)?;
+        if let Some(array) = value.downcast_ref::<CFArray>() {
+            return Some(array.len());
+        }
+        let mut why = AXError::Success;
+        (read(value, AXValueType::AXError, &mut why) && why == AXError::NoValue).then_some(0)
+    }
+
     pub fn elements(&self, at: usize) -> Vec<Element> {
         self.0.get(at).map(|v| as_elements(v)).unwrap_or_default()
     }

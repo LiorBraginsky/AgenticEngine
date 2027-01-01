@@ -35,6 +35,7 @@ impl Hands {
             Ok(None) => {
                 let done = self.done(call, this);
                 this.same_page = done.is_ok().then_some(false);
+                this.stopped = Some("unread");
                 return done;
             }
             Err(why) => return self.told(Err(why), held_in, this),
@@ -54,10 +55,13 @@ impl Hands {
             return self.told(done, held_in, this);
         }
         if let (Ok(Did::Acted(what, _)), StepIs::Any) = (&done, order) {
-            if let Some(nodes) = self.stays(&begun) {
-                this.same_page = Some(true);
-                self.left = Some(Left { reading: begun.reading, nodes });
-                return Ok((*what).to_string());
+            match self.stays(&begun) {
+                Ok(nodes) => {
+                    this.same_page = Some(true);
+                    self.left = Some(Left { reading: begun.reading, nodes });
+                    return Ok((*what).to_string());
+                }
+                Err(why) => this.stopped = Some(why),
             }
         }
         this.same_page = done.is_ok().then_some(false);
@@ -103,30 +107,30 @@ impl Hands {
         Ok(Some(Begun { reading: id, target: target_now, value: held.element.text("AXValue"), element: held.element.clone(), step, before }))
     }
 
-    fn stays(&mut self, begun: &Begun) -> Option<Vec<Node>> {
+    fn stays(&mut self, begun: &Begun) -> Result<Vec<Node>, &'static str> {
         if begun.step == Step::Leads {
-            return None;
+            return Err("leads");
         }
         let since = Instant::now();
         sleep(SETTLE);
-        let mut last = self.page_now(begun.reading)?;
+        let mut last = self.page_now(begun.reading).ok_or("not_seen")?;
         while since.elapsed() < SETTLED_WITHIN {
             sleep(SETTLE);
-            let now = self.page_now(begun.reading)?;
+            let now = self.page_now(begun.reading).ok_or("not_seen")?;
             let settled = !differs(&last, &now);
             last = now;
             if !settled || (begun.step == Step::Set && begun.element.text("AXValue") == begun.value) {
                 continue;
             }
-            let seen = self.readings.iter().find(|r| r.id == begun.reading)?;
+            let seen = self.readings.iter().find(|r| r.id == begun.reading).ok_or("not_seen")?;
             if goes_on(&begun.step, &begun.target, &seen.nodes, &begun.before, &last) {
-                return Some(last);
+                return Ok(last);
             }
             if differs(&begun.before, &last) {
-                return None;
+                return Err("page_changed");
             }
         }
-        None
+        Err("not_settled")
     }
 
     fn page_now(&mut self, reading: u64) -> Option<Vec<Node>> {

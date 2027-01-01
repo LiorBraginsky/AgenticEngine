@@ -133,6 +133,12 @@ export class ConnectorGate implements ApprovalGatePort {
     this.sendCheck.newRequest(threadId, afterNo);
   }
 
+  turnedOff(connectorId: string): void {
+    if (!this.isWholeWork(connectorId)) return;
+    this.pending.dropFor(connectorId);
+    this.work.end(connectorId);
+  }
+
   offers(): ConnectorOffer[] {
     return this.offered.list();
   }

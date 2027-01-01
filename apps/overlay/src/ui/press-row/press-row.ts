@@ -19,6 +19,10 @@ function part(name: string, child: Node | string | null | undefined): HTMLElemen
   return child === undefined || child === null || child === "" ? null : el("span", `ds-press-${name}`, [child]);
 }
 
+export function pressWith(row: HTMLButtonElement, ends: readonly (Node | null)[], className = ""): HTMLDivElement {
+  return el("div", ["ds-press-with", className].filter((c) => c !== "").join(" "), [row, ...ends]);
+}
+
 export function pressRow({ title, sub, mark = false, lead, aside, look = "line", onClick, className = "", attrs = {} }: PressRowOptions): HTMLButtonElement {
   const row = el("button", ["ds-press", LOOKS[look], className].filter((c) => c !== "").join(" "), [
     mark ? el("span", "ds-press-mark") : null,

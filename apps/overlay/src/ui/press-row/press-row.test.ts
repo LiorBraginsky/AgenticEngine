@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { pressRow } from "../index.js";
+import { pressRow, pressWith } from "../index.js";
 
 const CSS = readFileSync(join(import.meta.dir, "press-row.css"), "utf8");
 const partsOf = (row: Element): string[] => [...row.children].map((c) => c.className);
@@ -39,6 +39,12 @@ test("the mark is filled for a chosen row and for one of several rows in use at 
 test("a title is text, never markup", () => {
   const row = pressRow({ title: "<b>x</b>", sub: "<i>y</i>" });
   expect([row.querySelector("b, i"), row.textContent]).toEqual([null, "<b>x</b><i>y</i>"]);
+});
+
+test("a row with controls of its own keeps them beside its button, never inside", () => {
+  const [row, del] = [pressRow({ title: "Model", look: "bare" }), document.createElement("button")];
+  const line = pressWith(row, [null, del], "v-pick");
+  expect([line.className, [...line.children].map((c) => c === row || c === del), row.contains(del)]).toEqual(["ds-press-with v-pick", [true, true], false]);
 });
 
 test("the look comes from tokens: no colour is written in the css", () => {

@@ -7,14 +7,21 @@ import type { ConversationFeed } from "../conversation/feed.js";
 import type { FeedMarkers } from "../conversation/feed-markers.js";
 import { createMemoryLiveness, type MemoryLiveness } from "../memory-liveness.js";
 import { renderBanner } from "../memory/banner.js";
+import { background } from "../lifecycle/background.js";
 import { icon, keycaps } from "../ui/ds.js";
 
 export type MemoryTarget = { section?: undefined } | { section: SectionId } | { section: "facts"; factId: string };
+
+const WINDOW_KEYS = [
+  { accelerator: "CommandOrControl+O", aria: "Meta+O", isShown: true },
+  { accelerator: "Control+O", aria: "Control+O", isShown: false },
+] as const;
 
 export interface PaletteMemoryDeps {
   api: MemoryApiDeps;
   exit: () => void;
   openWindow?: () => void;
+  ownShortcuts?: () => Promise<readonly string[] | undefined>;
   openSettings?: () => void;
   markers?: FeedMarkers;
   feed?: ConversationFeed;
@@ -45,6 +52,7 @@ function make<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?:
 
 export function createPaletteMemory(deps: PaletteMemoryDeps): PaletteMemory {
   const header = make("div", "pl-mem-head");
+  let nameKeys: ((taken: readonly string[] | undefined) => void) | undefined;
   const back = make("button", "pl-mem-back");
   back.type = "button";
   back.title = "Back (Esc)";
@@ -64,13 +72,21 @@ export function createPaletteMemory(deps: PaletteMemoryDeps): PaletteMemory {
   if (deps.openWindow !== undefined) {
     const toWindow = make("button", "pl-mem-window");
     toWindow.type = "button";
-    toWindow.title = "Open in window (⌘O)";
-    toWindow.setAttribute("aria-keyshortcuts", "Meta+O Control+O");
-    const keys = keycaps(["⌘", "O"], true);
-    keys.setAttribute("aria-hidden", "true");
-    toWindow.append(document.createTextNode("Open in window"), keys);
+    toWindow.append(document.createTextNode("Open in window"));
     toWindow.addEventListener("click", () => openInWindow());
     header.append(toWindow);
+    nameKeys = (taken) => {
+      const free = taken === undefined ? [] : WINDOW_KEYS.filter((k) => !taken.includes(k.accelerator));
+      toWindow.querySelector(".ds-keys")?.remove();
+      toWindow.title = "Open in window";
+      if (free.length === 0) toWindow.removeAttribute("aria-keyshortcuts");
+      else toWindow.setAttribute("aria-keyshortcuts", free.map((k) => k.aria).join(" "));
+      if (!free.some((k) => k.isShown)) return;
+      toWindow.title = "Open in window (⌘O)";
+      const keys = keycaps(["⌘", "O"], true);
+      keys.setAttribute("aria-hidden", "true");
+      toWindow.append(keys);
+    };
   }
   header.tabIndex = -1;
 
@@ -144,6 +160,7 @@ export function createPaletteMemory(deps: PaletteMemoryDeps): PaletteMemory {
   function activate(): void {
     if (active) return;
     active = true;
+    background(Promise.resolve(deps.ownShortcuts?.()).then((taken) => nameKeys?.(taken)), "palette/memory-view");
     document.addEventListener("keydown", hostKey, true);
     document.addEventListener("keydown", docKey);
     liveness.start();

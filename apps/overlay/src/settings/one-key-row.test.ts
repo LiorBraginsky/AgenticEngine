@@ -118,7 +118,7 @@ test("before a press each row says what goes out, who does it now and all that w
   ]);
   expect(p.points("thinks")).toEqual([`North Big instead of ${now}.`, `Memory stays with ${now}. Its setting changes from Same as talking to ${now}.`, "North Big joins My models."]);
   expect(p.points("listens")).toContain("Voice setup moves from Easy to Cloud.");
-  expect(p.sight()).toEqual(["Listens and Speaks turn Easy off", "Paid with your key"]);
+  expect(p.sight()).toEqual(["Listens and Speaks turn Easy off", "Any cost goes to your key"]);
   expect(p.gets().some((x) => x.startsWith("With your messages go your rules, what Engine remembers about you"))).toBe(true);
   expect(p.gets().at(-1)).toBe("Northwind keeps recordings for 9 days. Northwind data terms");
   p.m.card("service").querySelector<HTMLElement>(`[name="sent ${NORTH}"]`)!.click();
@@ -136,7 +136,7 @@ test("one press is one save: the switch keeps the focus, the page says what chan
   expect(p.engine.get().voice.cloud).not.toHaveProperty("speak");
   expect([p.said(), p.isOn("listens"), p.isOn("speaks")]).toEqual(["Northwind listens now.", true, false]);
   expect(document.activeElement).toBe(p.find("one-key listens")!);
-  expect(p.aside("listens")).toBe("Off: Whisper large-v3-turbo");
+  expect(p.aside("listens")).toBe("If off, Whisper large-v3-turbo listens");
   await p.press("one-key-back");
   expect(p.engine.get()).toEqual(before);
   expect([p.said(), p.isOn("listens"), p.find("one-key-back")]).toStrictEqual(["Undone.", false, undefined]);
@@ -255,7 +255,7 @@ test("Undo goes away once something it would restore was changed elsewhere", asy
 test("Thinks is never switched off when nobody else can answer: the page Thinks opens instead", async () => {
   const view = viewWith({}, { models: { brain: "north:big", fast: "north:big", memory: null }, myModels: [{ ref: "north:big", name: "North Big" }] });
   const p = await openRow({ view });
-  expect(p.aside("thinks")).toBe("Off: choose another model");
+  expect(p.aside("thinks")).toBe("If off, choose another model");
   p.m.went.length = 0;
   await p.press("one-key thinks");
   expect([p.m.went, p.engine.puts]).toEqual([["thinks"], []]);
@@ -266,7 +266,7 @@ test("Thinks is never switched off when nobody else can answer: the page Thinks 
 
 test("a model that is not on this Mac is downloaded only after the press that needs it, with its size in sight before", async () => {
   const p = await openRow({ view: viewWith(SPEAKS_ON), states: { pokka: MISSING } });
-  expect(p.short("speaks")).toBe("Sends answers. Off: 497 MB download");
+  expect(p.short("speaks")).toBe("Sends answers. Off downloads 497 MB");
   expect(p.posts).toEqual([]);
   await p.press("one-key speaks");
   expect(p.posts).toEqual([{ path: "/settings/voice-models/download", body: { model: "pokka" } }]);
@@ -326,7 +326,7 @@ test("a change on this Mac waits while a dropdown is open, and shows once it clo
   expect(p.short("speaks")).not.toContain("download");
   picker.click();
   await tick();
-  expect(p.short("speaks")).toContain("497 MB download");
+  expect(p.short("speaks")).toContain("Off downloads 497 MB");
 });
 
 test("the line that says what changed stays the same node, so a screen reader hears it", async () => {
@@ -465,7 +465,7 @@ test("Listens switched off at two services one after the other ends on this Mac,
   expect(hears()).toBe("north");
   p.m.open(NORTH);
   await tick();
-  expect(p.aside("listens")).toBe("Off: Whisper large-v3-turbo");
+  expect(p.aside("listens")).toBe("If off, Whisper large-v3-turbo listens");
   await p.press("one-key listens");
   expect([hears(), p.isOn("listens"), p.said()]).toStrictEqual([undefined, false, "Whisper large-v3-turbo listens now."]);
 });

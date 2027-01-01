@@ -75,7 +75,7 @@ const rowOf = (id: string): string | null | undefined => m.card("models").queryS
 
 test("the first key: the page says beforehand which model will answer, and after the press it does", async () => {
   const { engine, sent } = await openService(ACME, viewWith({ hasModel: false }));
-  expect(text('[data-note="changes"]')).toStartWith("Acme One will answer you. Your messages and the talks and facts Engine remembers will go to Acme and are paid with your key.");
+  expect(text('[data-note="changes"]')).toStartWith("Acme One will answer you. Your messages and the talks and facts Engine remembers will go to Acme. Any cost goes to your key.");
   expect(engine.puts.length).toBe(0);
   await save();
   expect(engine.get().models).toEqual({ brain: "acme:one", fast: "acme:one", memory: null });

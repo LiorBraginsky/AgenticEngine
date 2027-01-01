@@ -66,7 +66,7 @@ test.each([["Voice on", true], ["Voice off", false]])("no fact of the consent is
         return movesOf(k, next).facts;
       });
       const said = everythingSaid();
-      for (const fact of ["is paid with your key", ...(enabled ? [] : ["Voice is off now. Listening and speaking start when Voice is on."])]) expect(said).toContain(fact);
+      for (const fact of ["goes to your key", ...(enabled ? [] : ["Voice is off now. Listening and speaking start when Voice is on."])]) expect(said).toContain(fact);
       for (const text of [...facts.filter((f) => f.title !== "Before you press").map((f) => f.text), ...terms.map((t) => `${t.text} ${t.label} data terms`), ...moves.map((f) => f.text)]) {
         seen.add(text);
         expect(said).toContain(text.replace(/\.$/, ""));
@@ -93,7 +93,7 @@ test("a part another service does is named with that service before the press, a
   expect(speaks()).toContain("Northwind instead of Larkspur.");
   press("one-key speaks");
   await tick();
-  expect(page().querySelector('[data-part="speaks"] .sp-now')?.textContent).toBe("Off: Larkspur");
+  expect(page().querySelector('[data-part="speaks"] .sp-now')?.textContent).toBe("If off, Larkspur speaks");
 });
 
 test("under a name on the page of a service stand at most six words, and the whole sentence is in its tooltip", async () => {
@@ -106,7 +106,7 @@ test("under a name on the page of a service stand at most six words, and the who
     closeAll();
   }
   expect(seen).toContain("Can't speak");
-  expect(seen).toContain("Sends answers. Off: 497 MB download");
+  expect(seen).toContain("Sends answers. Off downloads 497 MB");
   expect(seen.filter((l) => l.split(" ").length > 6)).toEqual([]);
 });
 

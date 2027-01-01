@@ -90,7 +90,7 @@ export function connectForm(deps: ConnectFormDeps): HTMLElement {
     const of = (id: FieldId): string => (id === "key" ? key : inputs.find((f) => f.id === id)?.input)?.value.trim() ?? "";
     return { baseUrl: of("baseUrl"), hearModel: of("hearModel"), speakModel: of("speakModel"), voice: of("voice"), key: of("key") };
   };
-  const submit = button(isCustom ? "Save" : isChange ? "Save key" : "Connect", { kind: "primary", attrs: { name: "service-save" } });
+  const submit = button(isCustom ? "Save" : isChange ? "Save key" : "Connect", { kind: isCustom || isChange ? "primary" : "connect", attrs: { name: "service-save" } });
   submit.type = "submit";
   const page = service.keyPage;
   const link = page === undefined || !isHttpUrl(page, { httpsOnly: true }) ? null : button("Get a key", { kind: "link", onClick: () => background(openLink(api, page), "settings/voice/connect-form") });

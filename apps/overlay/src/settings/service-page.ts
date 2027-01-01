@@ -28,7 +28,7 @@ const SWITCHES: readonly string[] = ["local", "custom", "sign-in", "remote"];
 
 export interface ServicePageDeps {
   api: SettingsApiDeps;
-  oneKey: Pick<OneKey, "draw" | "known" | "hasServices" | "reload">;
+  oneKey: Pick<OneKey, "draw" | "known" | "hasServices" | "reload" | "ask" | "endAsk">;
   retention: RetentionWatch;
   macModels: HTMLElement;
   open(page: PageId, item?: PageItem): void;
@@ -110,6 +110,7 @@ export function createServicePage({ api, oneKey, retention, macModels, open: ope
     if (!isHere || !hasKey(view, id)) return;
     const isChange = part === "service-key";
     done = { id, choice, isChange, isUnchecked: setup.unchecked() === choice, trouble: setup.troubleOf(choice) };
+    if (!isChange && !done.isUnchecked && done.trouble === undefined) oneKey.ask(id);
     if (isChange) openPage("service", serviceItem(view, id));
     else draw();
     bodies.service.querySelector<HTMLElement>('[data-note="connected"]')?.focus();
@@ -137,7 +138,7 @@ export function createServicePage({ api, oneKey, retention, macModels, open: ope
   }
 
   const planBlock = (way: SetupWay, name: string): HTMLElement => once("plan", [way, name], () => {
-    const press = way.inUse || way.disabled ? h("span", { className: "hint", text: way.inUse ? "In use" : "Soon" }) : button("Sign in", { onClick: () => setup.open(way.choice), attrs: { name: "sign-in" } });
+    const press = way.inUse || way.disabled ? h("span", { className: "hint", text: way.inUse ? "In use" : "Soon" }) : button("Sign in", { kind: "connect", onClick: () => setup.open(way.choice), attrs: { name: "sign-in" } });
     return setting("services", block("Or use your plan", [h("div", { className: "field" }, [
       h("span", { className: "field-text" }, [h("span", { className: "field-label", text: `Sign in with ${name}` }), h("span", { className: "hint", text: "No key needed" })]), press,
     ])]));
@@ -344,6 +345,7 @@ export function createServicePage({ api, oneKey, retention, macModels, open: ope
     open(part, item) {
       if (item === undefined || (at?.part === part && at.id === item.id)) return;
       if (done?.id !== item.id) done = undefined;
+      oneKey.endAsk();
       at = { part, id: item.id };
       visit += 1;
       voicePage.open(item.id);
@@ -352,6 +354,7 @@ export function createServicePage({ api, oneKey, retention, macModels, open: ope
     leave(part) {
       if (at?.part !== part) return;
       voicePage.leave(part);
+      oneKey.endAsk();
       at = undefined;
       if (!isRunning()) setup.reset();
       bodies[part].replaceChildren();

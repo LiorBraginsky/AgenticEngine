@@ -30,34 +30,46 @@ export interface JobRow {
 
 type Simulate = (press: JobPress) => EngineSettings | undefined;
 
-const TITLES: Readonly<Record<Part, string>> = { thinks: "Thinks", listens: "Listens", speaks: "Speaks", remembers: "Remembers" };
-const SENDS: Readonly<Record<Part, string>> = { thinks: "Sends messages, rules and memory", listens: "Sends your voice", speaks: "Sends Engine's answers", remembers: "Sends talks and facts" };
+export const TITLES: Readonly<Record<Part, string>> = { thinks: "Thinks", listens: "Listens", speaks: "Speaks", remembers: "Remembers" };
+export const SENDS: Readonly<Record<Part, string>> = { thinks: "Sends messages, rules and memory", listens: "Sends your voice", speaks: "Sends Engine's answers", remembers: "Sends talks and facts" };
 const SENDS_SHORT: Readonly<Record<Part, string>> = { ...SENDS, listens: "Sends voice", speaks: "Sends answers" };
 const LACKS: Readonly<Record<VoicePart, string>> = { listens: "can't listen", speaks: "can't speak" };
 const FORCED: Partial<Record<Part, string>> = {
   thinks: `${BRAIN_VAR} is set on this Mac, so it decides which model answers.`,
   remembers: `${MEMORY_VAR} is set on this Mac, so it decides which model remembers.`,
 };
-const MOST_WORDS = 6;
+export const MOST_WORDS = 6;
 
-const isVoicePart = (part: Part): part is VoicePart => part === "listens" || part === "speaks";
-const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
-const bare = (doer: string | undefined): string | undefined => doer?.replace(/ on this Mac$/, "");
+export const isVoicePart = (part: Part): part is VoicePart => part === "listens" || part === "speaks";
+export const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
+export const bare = (doer: string | undefined): string | undefined => doer?.replace(/ on this Mac$/, "");
 const isForcedPart = (k: Known, part: Part): boolean => (part === "thinks" && isForced(k.view, BRAIN_VAR)) || (part === "remembers" && isForced(k.view, MEMORY_VAR));
 
-function unlistedIn(k: Known, { service }: Offer): string {
-  const { voice } = k.view.settings;
-  const lacking = tableLanguages(voice).filter((l) => isUnlisted(service, l) && !isKeptLocal(voice, l));
+export function lackingIn({ view }: Known, { service }: Offer): VoiceLanguage[] {
+  const { voice } = view.settings;
+  return tableLanguages(voice).filter((l) => isUnlisted(service, l) && !isKeptLocal(voice, l));
+}
+
+function unlistedIn(k: Known, offer: Offer): string {
+  const lacking = lackingIn(k, offer);
   if (lacking.length === 0) return "";
   const named = `${lacking.map((l) => LANGUAGE_PACKS[l].english).join(" and ")} not listed`;
   return [`${SENDS_SHORT.speaks}. ${named}`, `${SENDS_SHORT.speaks}. ${lacking.length} languages not listed`].find((t) => t.split(" ").length <= MOST_WORDS) ?? named;
 }
 
-function downloadText(part: Part, { size, isGoing }: ReturnType<typeof downloadsFor>, doer: string, canDownload: boolean): string | undefined {
+export function downloadText(part: Part, { size, isGoing }: ReturnType<typeof downloadsFor>, doer: string, canDownload: boolean): string | undefined {
   const until = part === "listens" ? "Engine will not hear you until then" : "the macOS voice speaks until then";
   if (isGoing) return `${doer} is still downloading, and ${until}.`;
   if (size === undefined) return undefined;
   return canDownload ? `Engine will download ${size}, and ${until}.` : `${size} is not on this Mac. Until you download it, ${until.replace(/ until then$/, "")}.`;
+}
+
+export const memoryToo = (label: string): string => `Thinks turns Remembers on too, so talks and facts go to ${label}.`;
+
+function ifOff(part: Part, doer: string | undefined): string {
+  if (doer === undefined) return "If off, it follows Thinks";
+  const text = `If off, ${doer} ${doer.includes(" and ") ? part.slice(0, -1) : part}`;
+  return text.split(" ").length <= MOST_WORDS ? text : `If off, ${doer}`;
 }
 
 function switchRow(k: Known, offer: Offer, part: Part, simulate: Simulate): JobRow {
@@ -65,7 +77,7 @@ function switchRow(k: Known, offer: Offer, part: Part, simulate: Simulate): JobR
   const row = { id: part, title: TITLES[part], isOn, isUsed: isOn };
   const now = doerOf(k, part);
   const next = simulate({ part, on: !isOn });
-  if (next === undefined) return { ...row, short: SENDS[part], isStuck: true, aside: part === "thinks" && isOn ? "Off: choose another model" : now ?? "", facts: [{ title: "Turning it off", text: "No other model is left to answer you, so this opens Thinks, where you choose one." }] };
+  if (next === undefined) return { ...row, short: SENDS[part], isStuck: true, aside: part === "thinks" && isOn ? "If off, choose another model" : now ?? "", facts: [{ title: "Turning it off", text: "No other model is left to answer you, so this opens Thinks, where you choose one." }] };
   const after = { ...k, view: { ...k.view, settings: next } };
   const then = doerOf(after, part);
   const { facts, dropped } = movesOf(k, next);
@@ -75,16 +87,16 @@ function switchRow(k: Known, offer: Offer, part: Part, simulate: Simulate): JobR
   const isMemoryToo = part === "thinks" && !isOn && !offer.uses.has("remembers") && offerOf(after, keyProvider)?.uses.has("remembers") === true;
   const notes = [
     dropped === undefined ? "" : `${TITLES[part]} drops your ${dropped}.`,
-    isMemoryToo ? `Thinks turns Remembers on too, so talks and facts go to ${label}.` : "",
+    isMemoryToo ? memoryToo(label) : "",
     !isOn && partsOnPlan(k.view, keyProvider).includes(part) ? `${TITLES[part]} moves from your plan to your key.` : "",
   ].filter((t) => t !== "");
   const what = isSame ? `Memory follows the model that thinks, so ${label} still remembers.` : `${capital(then ?? "nothing")}${now === undefined ? "" : ` instead of ${now}`}.`;
   const download = downloadText(part, load, bare(then) ?? "", k.models?.canDownload === true);
-  const size = load.size === undefined ? (load.isGoing ? `${isOn ? "Off: " : ""}still downloading` : undefined) : `${isOn ? "Off: " : ""}${load.size} ${isOn ? "download" : "to download"}`;
+  const size = load.size === undefined ? (load.isGoing ? `${isOn ? "if off, " : ""}still downloading` : undefined) : isOn ? `off downloads ${load.size}` : `${load.size} to download`;
   const short = size !== undefined ? `${SENDS_SHORT[part]}. ${capital(size)}` : part === "speaks" && !isOn ? unlistedIn(k, offer) || SENDS[part] : SENDS[part];
   return {
     ...row, short, facts: [{ title: isOn ? "Turning it off" : "Turning it on", text: [what, download].filter((t) => t !== undefined).join(" ") }, ...facts],
-    aside: isOn ? `Off: ${isSame ? "follows Thinks" : bare(then) ?? "nothing"}` : bare(now) ?? "",
+    aside: isOn ? ifOff(part, isSame ? undefined : bare(then) ?? "nothing") : bare(now) ?? "",
     ...(notes.length === 0 ? {} : { note: notes.join(" ") }),
   };
 }
@@ -140,6 +152,16 @@ export function jobRows(k: Known, offer: Offer, parts: readonly Part[], simulate
 export function easyNote(k: Known, rows: readonly JobRow[]): string {
   const turning = rows.filter((r) => r.isOn === false && (r.id === "listens" || r.id === "speaks")).map((r) => r.title);
   return voiceMode(k.view.settings.voice) !== "easy" || turning.length === 0 ? "" : `${listed(turning)} ${turning.length === 1 ? "turns" : "turn"} Easy off`;
+}
+
+export function saidAfterSet(k: Known, { service, uses }: Offer, parts: readonly Part[]): string {
+  const given = PARTS.filter((p) => parts.includes(p) || (p === "remembers" && parts.includes("thinks") && uses.has(p)));
+  const waits = k.view.settings.voice.enabled ? [] : given.filter(isVoicePart);
+  const now = given.filter((p) => !waits.some((w) => w === p));
+  return [
+    ...(now.length === 0 ? [] : [`${service.label} ${listed(now)} now.`]),
+    ...(waits.length === 0 ? [] : [`${now.length === 0 ? service.label : "It"} ${listed(waits)} when Voice is on.`]),
+  ].join(" ");
 }
 
 export function saidAfter(k: Known, offer: Offer, part: Part, on: boolean): string {

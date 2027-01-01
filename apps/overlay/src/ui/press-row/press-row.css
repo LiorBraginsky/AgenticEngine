@@ -60,3 +60,11 @@
 :root .ds-group-body > button.ds-press:focus-visible { background-color: var(--ds-sel); }
 :root button.ds-press:focus-visible { outline: 2px solid var(--ds-accent); outline-offset: -2px; }
 .ds-press:not([role="checkbox"]):is(:disabled, [aria-disabled="true"]) { opacity: 0.55; }
+
+.ds-press-with { position: relative; display: flex; align-items: center; }
+.ds-press-with:hover { background-image: linear-gradient(var(--ds-sel), var(--ds-sel)); }
+:root .ds-press-with > button.ds-press:hover { background-image: none; }
+:root .ds-press-with > button.ds-press:active { filter: none; }
+.ds-press-with > .ds-press::after { content: ""; position: absolute; inset: 0; }
+.ds-press-with > :not(.ds-press) { position: relative; pointer-events: none; }
+.ds-press-with > :not(.ds-press) :is(button, a, [tabindex]), .ds-press-with > :is(button, a):not(.ds-press) { pointer-events: auto; }

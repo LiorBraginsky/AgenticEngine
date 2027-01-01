@@ -209,7 +209,7 @@ test("a service that lost its key meanwhile does not get its job back: this Mac 
   const w = windowOf(start);
   w.press("listens", true);
   const now = { ...w.k(), services: [service(), { ...lark, key: "missing" as const }] };
-  expect(row(now, "listens", w.context)?.aside).toBe("Off: Whisper large-v3-turbo");
+  expect(row(now, "listens", w.context)?.aside).toBe("If off, Whisper large-v3-turbo listens");
   expect(pressed(now, { part: "listens", on: false }, w.context).voice.cloud).toEqual({ services: ["lark", "north"] });
 });
 
@@ -218,7 +218,7 @@ test("Thinks goes back to the model before, else to another of My models that ca
   const w = windowOf(known(viewWith({}, { models: { brain: `${OTHER}:small`, fast: null, memory: null }, myModels: mine })));
   w.press("thinks", true);
   w.press("listens", true);
-  expect(row(w.k(), "thinks", w.context)?.aside).toBe("Off: Small");
+  expect(row(w.k(), "thinks", w.context)?.aside).toBe("If off, Small thinks");
   expect(w.press("thinks", false).models).toMatchObject({ brain: `${OTHER}:small`, memory: `${OTHER}:small` });
   const k = known(viewWith({}, { models: { brain: BIG, fast: BIG, memory: null }, myModels: mine }));
   expect(thinksInstead(k.view, NORTH, NEW)?.ref).toBe(TALKING);
@@ -228,7 +228,7 @@ test("Thinks goes back to the model before, else to another of My models that ca
     const next = structuredClone(view.settings);
     expect(pressJob(next, { ...k, view }, NORTH, { part: "thinks", on: false }, NEW)).toContain("No other model can answer you");
     expect(next).toEqual(view.settings);
-    expect(row({ ...k, view }, "thinks")).toMatchObject({ isOn: true, aside: "Off: choose another model" });
+    expect(row({ ...k, view }, "thinks")).toMatchObject({ isOn: true, aside: "If off, choose another model" });
   }
 });
 
@@ -244,7 +244,7 @@ test("put back by the switch never ends with a model that can't answer, even rig
   const w = windowOf(known(viewWith({}, { myModels: [{ ref: TALKING, name: "Sonnet" }] })));
   w.press("thinks", true);
   const view = { ...w.k().view, status: { ...w.k().view.status, keys: w.k().view.status.keys.map((key) => (key.provider === NORTH ? key : { ...key, state: "missing" as const })) } };
-  expect(row({ ...w.k(), view }, "thinks", w.context)?.aside).toBe("Off: choose another model");
+  expect(row({ ...w.k(), view }, "thinks", w.context)?.aside).toBe("If off, choose another model");
 });
 
 test("Remembers goes to Same as talking, or to what remembered before when the service thinks by now", () => {
@@ -255,7 +255,7 @@ test("Remembers goes to Same as talking, or to what remembered before when the s
   w.press("thinks", true);
   expect(w.press("remembers", false).models).toMatchObject({ brain: BIG, memory: TALKING });
   const both = known(viewWith({}, { models: { brain: BIG, fast: BIG, memory: BIG } }));
-  expect([row(both, "remembers")?.aside, told(both, "remembers")]).toEqual(["Off: follows Thinks", "Memory follows the model that thinks, so Northwind still remembers."]);
+  expect([row(both, "remembers")?.aside, told(both, "remembers")]).toEqual(["If off, it follows Thinks", "Memory follows the model that thinks, so Northwind still remembers."]);
   const after = { ...both, view: { ...both.view, settings: pressed(both, { part: "remembers", on: false }) } };
   expect(saidAfter(after, offerOf(after), "remembers", false)).toBe("Northwind still remembers. Memory follows the model that thinks.");
 });
@@ -266,7 +266,7 @@ test("a download a press starts stands in the row before it, with its size, on a
   expect([row(helper, "listens")?.short, told(helper, "listens")]).toEqual(["Sends voice. 10 MB to download", "Northwind instead of Whisper large-v3-turbo on this Mac. Engine will download 10 MB, and Engine will not hear you until then. Voice setup moves from Manual to Cloud."]);
   const states = { "whisper-large-v3-turbo": gone, pokka: gone };
   const on = known(turnOn(known(viewWith()), "listens", "speaks").view, [service()], states);
-  expect([row(on, "listens")?.short, row(on, "speaks")?.short]).toEqual(["Sends voice. Off: 1.6 GB download", "Sends answers. Off: 497 MB download"]);
+  expect([row(on, "listens")?.short, row(on, "speaks")?.short]).toEqual(["Sends voice. Off downloads 1.6 GB", "Sends answers. Off downloads 497 MB"]);
   expect(told(on, "listens")).toContain("Engine will download 1.6 GB, and Engine will not hear you until then.");
   const cannot = { ...on, models: { ...on.models!, canDownload: false } };
   expect(told(cannot, "listens")).toContain("1.6 GB is not on this Mac. Until you download it, Engine will not hear you.");
@@ -275,10 +275,10 @@ test("a download a press starts stands in the row before it, with its size, on a
 test("before the first key the page names what goes out, and that nothing changes until the press", () => {
   const k = known(viewWith({ enabled: false }));
   const { sent, facts, terms } = consentFor(k, offerOf(k), ["thinks"]);
-  expect([sent, ...facts.map((f) => f.text)].join(" ")).toBe("Your messages will go to Northwind and are paid with your key. With your messages go your rules, what Engine remembers about you and your past days, and what it reads to answer, even with Remembers off. Tasks and rituals use the model that thinks, so what they read goes there too. Nothing changes until you press the button.");
+  expect([sent, ...facts.map((f) => f.text)].join(" ")).toBe("Your messages will go to Northwind. Any cost goes to your key. With your messages go your rules, what Engine remembers about you and your past days, and what it reads to answer, even with Remembers off. Tasks and rituals use the model that thinks, so what they read goes there too. Nothing changes until you press the button.");
   expect(terms).toEqual([{ label: "Northwind", text: "Northwind keeps recordings for 9 days.", at: "https://north.invalid/data" }]);
   const both = consentFor(known(viewWith()), offerOf(k), ["thinks", "remembers"]);
-  expect(both.sent).toBe("Your messages and the talks and facts Engine remembers will go to Northwind and are paid with your key.");
+  expect(both.sent).toBe("Your messages and the talks and facts Engine remembers will go to Northwind. Any cost goes to your key.");
   expect(both.facts.map((f) => f.text)).toContain("While Engine listens, words it hears from other people or a TV can go there as text too.");
 });
 
@@ -347,7 +347,7 @@ test.each(["easy", "manual"] as const)("whatever is pressed and taken back from 
       const own = last[provider];
       const offer = offerFor(k, provider)!;
       if (what === "remembers" && followsThinking(k.view, offer)) continue;
-      const press = what === "undo" ? { part: own?.part ?? "thinks", on: own?.press.on === false } : { part: what, on: !offer.uses.has(what) };
+      const press = what === "undo" ? { part: own?.press.part ?? "thinks", on: own?.press.on === false } : { part: what, on: !offer.uses.has(what) };
       let next: EngineSettings | undefined = structuredClone(before);
       if (what === "undo") next = own === undefined ? undefined : takenBack(before, own);
       else if (pressJob(next, k, provider, press, { ...context, last: own }) !== undefined) next = undefined;
@@ -362,7 +362,7 @@ test.each(["easy", "manual"] as const)("whatever is pressed and taken back from 
       seeView(earlier, k.view, after.view);
       if (!press.on) sawOff(earlier, after.view, part, before);
       pressed++;
-      walk(after, { ...context, earlier }, { ...last, [provider]: what === "undo" ? undefined : { part, press, touched: touchedBy(before, next) } }, at);
+      walk(after, { ...context, earlier }, { ...last, [provider]: what === "undo" ? undefined : { parts: [part], press, touched: touchedBy(before, next) } }, at);
     }
   };
   for (const older of olders) walk(start({ services: ["north", "south"], ...older }), NEW, {}, []);

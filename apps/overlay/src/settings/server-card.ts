@@ -53,9 +53,9 @@ function oneServer(first: string, { edit, providers = () => [], onRename, onRemo
   const body = h("div");
   const problem = h("span", { className: "error", attrs: { role: "status", "data-note": "name" } });
   const nameInput = textField({ name: "endpoint-name", value: first, attrs: { autocomplete: "off", spellcheck: "false" } });
-  const remove = button("Remove", { className: "secondary", attrs: { name: "endpoint-remove" }, onClick: () => {
-    edit((d) => { delete d.endpoints[card.name]; forgetTools(d, card.name); });
+  const remove = button("Remove", { kind: "danger", className: "secondary", attrs: { name: "endpoint-remove" }, onClick: () => {
     onRemove?.();
+    edit((d) => { delete d.endpoints[card.name]; forgetTools(d, card.name); });
   } });
   const nameRow = field("Name", h("span", { className: "row" }, [nameInput, remove]));
   nameRow.querySelector(".field-text")?.append(problem);

@@ -193,9 +193,9 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
 
   const button = (text: string, onClick: () => void, kind: SetupButton["kind"] = "primary", attrs: Record<string, string> = {}): HTMLButtonElement => fields.button(text, { kind, onClick, attrs });
 
-  function mainButton(text: string, onClick: () => void, action: string): HTMLButtonElement | null {
+  function mainButton(text: string, onClick: () => void, action: string, kind: "primary" | "connect" = "primary"): HTMLButtonElement | null {
     main = onClick;
-    return deps.embedded === true ? null : button(text, onClick, "primary", { "data-action": action });
+    return deps.embedded === true ? null : button(text, onClick, kind, { "data-action": action });
   }
   const row = (nodes: readonly (Node | null)[]): HTMLElement | null => (nodes.some((n) => n !== null) ? h("div", { className: "row" }, [...nodes]) : null);
   const idle = (mine: number): void => {
@@ -462,7 +462,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
     input.addEventListener("keydown", (e) => {
       if (e.key === "Enter") background(saveKey(vendor, input), "settings/provider-setup");
     });
-    const save = mainButton(saved(vendor) ? "Save key" : "Connect", () => background(saveKey(vendor, input), "settings/provider-setup"), "save-key");
+    const save = mainButton(saved(vendor) ? "Save key" : "Connect", () => background(saveKey(vendor, input), "settings/provider-setup"), "save-key", saved(vendor) ? "primary" : "connect");
     const hint = h("p", { className: "hint", text: keyHint(vendor) });
     const problem = error === undefined ? null : h("p", { className: "error", attrs: { "data-note": "key", ...(deps.embedded === true ? {} : { role: "alert" }) }, text: error });
     const notice = typedNotice(view, vendor, deps.api);

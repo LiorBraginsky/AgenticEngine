@@ -58,7 +58,7 @@
 .v-model-end .v-state { font-size: var(--ds-text-ctl); }
 
 .v-picks { display: flex; flex-direction: column; }
-.v-pick { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; border-top: 1px solid var(--ds-line); }
+.v-pick { flex-wrap: wrap; justify-content: flex-end; border-top: 1px solid var(--ds-line); }
 .v-pick > :first-child { flex: 1 1 260px; }
 .v-pick-end { display: flex; align-items: center; gap: 14px; }
 .v-refusal { flex: 1 0 100%; margin: 0 0 8px; }

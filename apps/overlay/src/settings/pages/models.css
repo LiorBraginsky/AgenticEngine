@@ -46,7 +46,11 @@
 .em-panel > .link { align-self: flex-start; height: var(--ds-ctl-h); padding: 0; }
 .em-browse { display: flex; flex-direction: column; gap: var(--ds-space-2); }
 .em-browse input[type="search"] { flex: 1; min-width: 160px; }
-.em-results { display: flex; flex-direction: column; max-height: 360px; overflow-y: auto; }
+.em-results { display: flex; flex-direction: column; max-height: 360px; padding-inline: 4px; overflow-y: auto; }
 .st-shell .ml-list { background: none; border-radius: 0; box-shadow: none; }
 .st-shell .ml-list p.ml-group { padding: 14px 0 8px; }
 .st-shell .ml-filters .st-list { --dd-ctl-h: var(--dd-row-h); }
+.sp-set { border-top: 1px solid var(--ds-line); }
+.sp-set-lines { display: flex; flex-direction: column; gap: 2px; }
+.sp-set-lines > .is-bad { color: var(--ds-bad); }
+.sp-payer { border-top: 0; padding-top: 0; }

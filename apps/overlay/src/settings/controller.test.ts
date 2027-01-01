@@ -125,6 +125,23 @@ test("there is no Save or Revert: a choice is saved on its own, with Saved · Un
   expect(s.root.querySelector<HTMLElement>("[data-toast]")!.hidden).toBe(true);
 });
 
+test("the notice goes with its page, also when its save ends after the page is left; the next change brings one again", async () => {
+  const s = await loaded();
+  const isShown = (): boolean => !s.root.querySelector<HTMLElement>("[data-toast]")!.hidden;
+  listOn(s.root, "replyLanguage").pick("Ukrainian");
+  await settle(s.c);
+  expect(isShown()).toBe(true);
+  s.c.leave();
+  expect(isShown()).toBe(false);
+  listOn(s.root, "replyLanguage").pick("English");
+  s.c.leave();
+  await settle(s.c);
+  expect([s.puts.length, isShown()]).toEqual([2, false]);
+  change(s.root, "agent", "llm");
+  await settle(s.c);
+  expect([s.puts.length, isShown()]).toEqual([3, true]);
+});
+
 test("typing is saved once, after a pause, and keeps focus in the field", async () => {
   const s = await loaded();
   listOn(s.root, "provider-brain").pick("Anthropic (Claude)");

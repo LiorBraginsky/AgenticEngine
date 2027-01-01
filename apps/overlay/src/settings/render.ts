@@ -37,7 +37,7 @@ function toast(ui: UiState, cb: Callbacks): HTMLElement {
       box.append(about, button(t.more.label, { kind: "plain", tight: true, onClick: () => cb.more?.(), attrs: { name: "toast-more", "aria-describedby": about.id } }));
     }
     if (t.kind === "saved") box.appendChild(button("Undo", { kind: "plain", tight: true, onClick: () => cb.undo(), attrs: { name: "toast-undo", "data-action": "undo" } }));
-    if (t.discard) box.appendChild(button("Discard", { kind: "plain", tight: true, onClick: () => cb.discard(), attrs: { "data-action": "discard" } }));
+    if (t.discard) box.appendChild(button("Discard", { kind: "danger", size: "small", onClick: () => cb.discard(), attrs: { "data-action": "discard" } }));
   }
   if (ui.issues.length) {
     box.appendChild(h("ul", { className: "issues", attrs: { "data-issues": "" } }, ui.issues.map((i) => h("li", { text: i }))));
@@ -46,12 +46,37 @@ function toast(ui: UiState, cb: Callbacks): HTMLElement {
   return box;
 }
 
-export function updateToast(root: HTMLElement, ui: UiState, cb: Callbacks): void {
+const ROOM = "data-notice-room";
+
+function giveBack(pane: HTMLElement, isNewPage: boolean): void {
+  if (!pane.hasAttribute(ROOM) || pane.querySelector("[data-toast]:not([hidden])") !== null) return;
+  const room = Number.parseFloat(window.getComputedStyle(pane).marginBottom) || 0;
+  const isStill = pane.scrollTop <= Math.max(0, pane.scrollHeight - pane.clientHeight - room);
+  if (isNewPage || isStill) {
+    pane.removeAttribute(ROOM);
+    pane.style.removeProperty("--st-notice");
+  } else pane.addEventListener("scroll", () => giveBack(pane, false), { once: true });
+}
+
+function keepInSight(root: HTMLElement, notice: HTMLElement, isNewPage: boolean): void {
+  const pane = root.closest<HTMLElement>("main");
+  if (pane === null) return;
+  if (notice.hidden) return giveBack(pane, isNewPage);
+  const held = pane.hasAttribute(ROOM) ? Number.parseFloat(pane.style.getPropertyValue("--st-notice")) : -1;
+  if (notice.offsetHeight <= held) return;
+  pane.setAttribute(ROOM, "");
+  pane.style.setProperty("--st-notice", `${notice.offsetHeight}px`);
+  const active = document.activeElement;
+  if (active !== pane && pane.contains(active) && !notice.contains(active)) active?.scrollIntoView({ block: "nearest" });
+}
+
+export function updateToast(root: HTMLElement, ui: UiState, cb: Callbacks, isNewPage = false): void {
   const old = root.querySelector("[data-toast]");
   const next = toast(ui, cb);
   const held = old?.contains(document.activeElement) === true ? document.activeElement?.getAttribute("name") : undefined;
   if (old) old.replaceWith(next);
   else root.appendChild(next);
+  keepInSight(root, next, isNewPage);
   if (held === undefined) return;
   const buttons = [...next.querySelectorAll("button")];
   const button = buttons.find((b) => b.getAttribute("name") === held) ?? buttons[0];

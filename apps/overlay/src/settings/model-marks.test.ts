@@ -1,8 +1,9 @@
 import { expect, test } from "bun:test";
-import { thinksInstead } from "./job-switch.js";
+import { takenBack, thinksInstead } from "./job-switch.js";
 import { tasksNow } from "./model-state.js";
 import { forgetTools, forTasks, listModel, myModels, pausing, rememberWith, switchModel, useModels } from "./my-models.js";
 import { A, B, DEFAULT, fakeEngine, LOCAL, OURS, routerView } from "./my-models.test-util.js";
+import { touchedBy } from "./one-key.js";
 import type { MyModel } from "@agentic/contracts";
 
 const PAUSED: MyModel = { ref: OURS, name: "Ours", paused: true };
@@ -60,4 +61,13 @@ test("the row Tasks counts only the models that can take a task now", () => {
   const none = list(PAUSED);
   none.settings.myModels![0]!.tasks = false;
   expect(tasksNow(none, [])).toStrictEqual({ name: "No model for tasks", problem: "Add a model or resume one" });
+});
+
+test("Undo of a job on a service's page is gone once the model it would bring back is paused", () => {
+  const view = list(PAUSED);
+  const before = { ...structuredClone(view.settings), models: { brain: OURS, fast: OURS, memory: null } };
+  const change = { parts: ["thinks"] as const, touched: touchedBy(before, view.settings) };
+  expect(takenBack(view.settings, change)).toBeUndefined();
+  delete view.settings.myModels![1]!.paused;
+  expect(takenBack(view.settings, change)?.models.brain).toBe(OURS);
 });

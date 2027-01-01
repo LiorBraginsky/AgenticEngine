@@ -2,6 +2,7 @@ import { voiceMode, type SpeechModel, type VoiceServiceView } from "@agentic/con
 import { isKeylessServer, pageOf, serverNameOf, serviceAt, type Service, type ServiceRow } from "./model-service.js";
 import { BRAIN_VAR, defaultRef, isChosen, keyOf, modelName, myModels, pickOwn, problemOf, providerOf } from "./my-models.js";
 import { consentFor, DOES, isForced, KEY_PAYS, MEMORY_VAR, offerFor, PARTS, rememberingNow, serviceNow, speechGoesTo, thinkingNow, whenItThinks, type Consent, type Fact, type Known, type Offer, type Part } from "./one-key.js";
+import { doTasks } from "./model-state.js";
 import { testAgent, type TroubleOf } from "./answers-now.js";
 import { parseRef } from "./refs.js";
 import type { KeyTrouble } from "./remote-models.js";
@@ -207,11 +208,14 @@ function usedParts(k: Known, id: string): Part[] {
   return PARTS.filter((part) => (isVoice(part) ? voice?.has(part) === true : isOurs(view, id, part === "thinks" ? thinkingNow(view) : rememberingNow(view))));
 }
 
+const onlyTasks = ({ view }: Known, id: string): boolean => !isOurs(view, id, thinkingNow(view)) && doTasks(view).some((m) => isOurs(view, id, m.ref));
+
 export function doesLine(k: Known, id: string): string {
   const { settings } = k.view;
   const parts = usedParts(k, id).filter((p) => p !== "remembers" || settings.models.memory !== null);
   const waits = settings.voice.enabled ? [] : parts.filter(isVoice);
-  const said = [listed(parts.filter((p) => !waits.includes(p))), waits.length === 0 ? "" : `${listed(waits)} when Voice is on`];
+  const tasks = onlyTasks(k, id) ? ["does tasks"] : [];
+  const said = [listed([...parts.filter((p) => !waits.includes(p)), ...tasks]), waits.length === 0 ? "" : `${listed(waits)} when Voice is on`];
   return said.filter((t) => t !== "").map(capital).join(". ") || (isKeylessServer(k.view, id) ? "Not used now" : "Connected, not used now");
 }
 
@@ -221,7 +225,8 @@ export function sentNow(k: Known, id: string): string {
   const parts = usedParts(k, id).filter((p, _at, all) => p !== "remembers" || !all.includes("thinks"));
   const { voice } = k.view.settings;
   const isVoiceUnread = k.services.length === 0 && voiceMode(voice) === "cloud" && (voice.cloud?.hear ?? voice.cloud?.speak) !== undefined;
-  const now = parts.length === 0 ? [] : [`${capital(parts.map((p) => SENT[p]).join(", and "))}.`];
+  const sent = [...parts.map((p) => SENT[p]), ...(onlyTasks(k, id) ? ["the background tasks it does, with all they read"] : [])];
+  const now = sent.length === 0 ? [] : [`${capital(sent.join(", and "))}.`];
   if (isVoiceUnread) return [...now, "Engine can't read now which service gets your voice or speaks, so it may be this one."].join(" ");
   return now[0] ?? "Nothing now. Engine does not use this service.";
 }
@@ -263,6 +268,7 @@ export function whatItGets(k: Known, id: string, troubleOf: TroubleOf): Pick<Con
     ...(service?.hears === true && plan !== "alone" ? [{ title: "When it listens", text: voiceGoesTo(name) }] : []),
     ...(service?.speaks === true && plan !== "alone" ? [{ title: "When it speaks", text: speechGoesTo(name) }] : []),
     ...((service?.hears === true || service?.speaks === true) && plan !== "alone" && !view.settings.voice.enabled ? [{ title: "While Voice is off", text: VOICE_OFF }] : []),
+    { title: "When it does tasks", text: `The task and everything it reads go to ${name}.` },
     { title: "When it remembers", text: `The talks and facts Engine remembers go to ${name}.` },
     { title: "Who pays", text: whoPays(view, id, name) },
     ...(plan === "none" ? [] : [{ title: "Data terms of your plan", text: planTerms(name) }]),

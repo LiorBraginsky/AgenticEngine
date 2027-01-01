@@ -1,7 +1,7 @@
 import { button } from "../ui/index.js";
 import type { SettingsApiDeps } from "./api.js";
 import { h } from "./dom.js";
-import { change, type Edit, type ListChange } from "./my-models.js";
+import { change, restsInUse, type Edit, type ListChange } from "./my-models.js";
 import { isAsApplied, putBack, touchedBy, type Touched } from "./one-key.js";
 import type { EngineSettings, SettingsView } from "./types.js";
 
@@ -13,6 +13,7 @@ export const UNDONE: Done = { said: "Undone.", touched: [] };
 export interface Done {
   said: string;
   touched: readonly Touched[];
+  at?: string;
 }
 
 export async function press(api: SettingsApiDeps, edit: Edit, said: string, onDone: (done: Done | undefined) => void): Promise<ListChange> {
@@ -25,9 +26,16 @@ export async function press(api: SettingsApiDeps, edit: Edit, said: string, onDo
   return r;
 }
 
-export const undoing = ({ touched }: Done): Edit => (next, latest) => {
-  if (!isAsApplied(latest.settings, touched)) return CHANGED_ELSEWHERE;
-  putBack(next, touched);
+function canUndo(view: SettingsView, { touched }: Done): boolean {
+  if (!isAsApplied(view.settings, touched)) return false;
+  const back = structuredClone(view.settings);
+  putBack(back, touched);
+  return !restsInUse(view, back);
+}
+
+export const undoing = (done: Done): Edit => (next, latest) => {
+  if (!canUndo(latest, done)) return CHANGED_ELSEWHERE;
+  putBack(next, done.touched);
   return undefined;
 };
 
@@ -40,11 +48,11 @@ export function undoLine(onUndo: (done: Done) => void): UndoLine {
   const said = h("p", { className: "hint", attrs: { "data-note": "said", role: "status" } });
   const el = h("div", { className: "un-line" }, [said]);
   let last: Done | undefined;
-  const back = button("Undo", { kind: "plain", tight: true, onClick: () => { if (last !== undefined) onUndo(last); }, attrs: { name: UNDO } });
+  const back = button("Undo", { kind: "plain", tight: true, onClick: () => { if (last !== undefined) onUndo(last); }, attrs: { name: UNDO, "data-focus": UNDO } });
   return {
     el,
     show(view, done, isBusy) {
-      last = isBusy || done === undefined || !isAsApplied(view.settings, done.touched) ? undefined : done;
+      last = isBusy || done === undefined || !canUndo(view, done) ? undefined : done;
       const text = isBusy || (last === undefined && done?.touched.length !== 0) ? "" : done?.said ?? "";
       if (said.textContent !== text) said.textContent = text;
       if (last === undefined) back.remove();

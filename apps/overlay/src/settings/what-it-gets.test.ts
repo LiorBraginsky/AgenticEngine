@@ -77,7 +77,7 @@ test.each([["Voice on", true], ["Voice off", false]])("no fact of the consent is
   const all = [...seen].join(" ");
   for (const fact of [
     "With your messages go your rules, what Engine remembers about you and your past days, and what it reads to answer, even with Remembers off.",
-    "Tasks and rituals use the model that thinks, so what they read goes there too.", "People may read them.",
+    "Rituals use the model that thinks, and tasks can too, so what they read goes there.", "People may read them.",
     ...(enabled ? ["While Engine listens, words it hears from other people or a TV can go there as text too."] : []),
   ]) expect(all).toContain(fact);
 });

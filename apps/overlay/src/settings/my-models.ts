@@ -251,6 +251,11 @@ function marking(ref: string, mark: (model: MyModel) => MyModel): Edit {
 
 export const mustStayOn = (view: SettingsView, ref: string): boolean => [talkingRef(view), view.settings.models.brain, view.settings.models.memory].includes(ref);
 
+export function restsInUse(view: SettingsView, settings: EngineSettings): boolean {
+  const then = { ...view, settings };
+  return settings.myModels?.some((m) => m.paused === true && mustStayOn(then, m.ref)) === true;
+}
+
 export function pausing({ ref, name }: MyModel, on: boolean): Edit {
   const mark = marking(ref, (m) => (on ? { ...m, paused: true } : without(m, "paused")));
   return (next, latest) => {

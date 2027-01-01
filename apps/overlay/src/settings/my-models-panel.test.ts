@@ -315,3 +315,32 @@ test("a model that remembers says so and has no Pause", async () => {
   await mount(fakeEngine(v));
   expect([q(`${row(OURS)} .mm-now`).textContent, host.querySelector('[data-action="pause"]')]).toEqual(["Remembers", null]);
 });
+
+test("Undo of Resume is gone once the model answers, so nothing tries to pause it", async () => {
+  const v = two();
+  v.settings.myModels![1]!.paused = true;
+  const e = fakeEngine(v);
+  await mount(e);
+  await click('[data-action="resume"]');
+  expect(q('[name="models-back"]').textContent).toBe("Undo");
+  await click(row(OURS));
+  expect([inUse(), host.querySelector('[name="models-back"]') === null, q('[data-note="said"]').textContent]).toEqual([[OURS], true, ""]);
+});
+
+test("quick presses on two rows of Thinks both count, and after Undo the keyboard is on the row pressed last", async () => {
+  const v = two();
+  v.settings.myModels!.push({ ref: B, name: "Model B" });
+  const e = fakeEngine(v);
+  await mount(e);
+  const pause = (ref: string): string => `[data-focus="pause ${ref}"]`;
+  q(pause(OURS)).click();
+  q(pause(B)).focus();
+  q(pause(B)).click();
+  await flush();
+  expect(e.view.settings.myModels?.map((m) => m.paused)).toStrictEqual([undefined, true, true]);
+  expect((document.activeElement as HTMLElement).dataset["focus"]).toBe(`pause ${B}`);
+  q('[name="models-back"]').focus();
+  await click('[name="models-back"]');
+  expect(e.view.settings.myModels?.map((m) => m.paused)).toStrictEqual([undefined, true, undefined]);
+  expect((document.activeElement as HTMLElement).dataset["focus"]).toBe(`pause ${B}`);
+});

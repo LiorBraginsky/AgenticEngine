@@ -275,7 +275,7 @@ test("a download a press starts stands in the row before it, with its size, on a
 test("before the first key the page names what goes out, and that nothing changes until the press", () => {
   const k = known(viewWith({ enabled: false }));
   const { sent, facts, terms } = consentFor(k, offerOf(k), ["thinks"]);
-  expect([sent, ...facts.map((f) => f.text)].join(" ")).toBe("Your messages will go to Northwind. Any cost goes to your key. With your messages go your rules, what Engine remembers about you and your past days, and what it reads to answer, even with Remembers off. Tasks and rituals use the model that thinks, so what they read goes there too. Nothing changes until you press the button.");
+  expect([sent, ...facts.map((f) => f.text)].join(" ")).toBe("Your messages will go to Northwind. Any cost goes to your key. With your messages go your rules, what Engine remembers about you and your past days, and what it reads to answer, even with Remembers off. Rituals use the model that thinks, and tasks can too, so what they read goes there. Nothing changes until you press the button.");
   expect(terms).toEqual([{ label: "Northwind", text: "Northwind keeps recordings for 9 days.", at: "https://north.invalid/data" }]);
   const both = consentFor(known(viewWith()), offerOf(k), ["thinks", "remembers"]);
   expect(both.sent).toBe("Your messages and the talks and facts Engine remembers will go to Northwind. Any cost goes to your key.");

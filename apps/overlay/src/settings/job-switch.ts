@@ -45,6 +45,7 @@ export function takenBack(now: EngineSettings, { parts, touched }: Change): Engi
   if (!isAsApplied(now, touched)) return undefined;
   const back = structuredClone(now);
   putBack(back, touched);
+  if (back.myModels?.some((m) => m.paused === true && [back.models.brain, back.models.memory].includes(m.ref)) === true) return undefined;
   return VOICE_PARTS.every((p) => parts.includes(p) || same(voiceWork(now.voice, p), voiceWork(back.voice, p))) ? back : undefined;
 }
 

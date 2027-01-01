@@ -1,5 +1,4 @@
 import type { TaskRow } from "@agentic/contracts";
-import { background } from "../lifecycle/background.js";
 import { button } from "../ui/index.js";
 import type { SettingsApiDeps } from "./api.js";
 import { h, heading, refill, setting } from "./dom.js";
@@ -8,6 +7,7 @@ import { nameOf } from "./index-of-settings.js";
 import { brandOf, modelRows, serviceMark, serviceOf, type ModelRow } from "./model-service.js";
 import { doTasks, isWorking, stateText } from "./model-state.js";
 import { change, forTasks, mustStayOn, pausing, type Edit, type ListChange } from "./my-models.js";
+import { pressQueue } from "./press-queue.js";
 import type { SettingsView } from "./types.js";
 import { press, UNDO, undoing, undoLine, UNDONE, type Done } from "./undo-line.js";
 
@@ -33,6 +33,7 @@ export interface TaskModelsPanel {
 export function mountTaskModels({ api, tasks, onSaved, onAdd, schedule }: TaskModelsDeps): TaskModelsPanel {
   let view: SettingsView | undefined;
   let busy = false;
+  const queue = pressQueue("settings/task-models");
   let failed: string | undefined;
   let done: Done | undefined;
   let shown = "";
@@ -45,7 +46,7 @@ export function mountTaskModels({ api, tasks, onSaved, onAdd, schedule }: TaskMo
   const yoursCard = h("section", { className: "card" }, [heading("Yours"), yours]);
   const more = h("section", { className: "card" }, [heading("Get more")]);
   const problems = [0, 1].map(() => h("p", { className: "error", attrs: { role: "alert", "data-note": "failed" } }));
-  const lines = [0, 1].map(() => undoLine((d) => run(undoing(d))));
+  const lines = [0, 1].map(() => undoLine((d) => run(UNDO, undoing(d), undefined, d.at)));
   const offers = createGetModels({
     api, isForTasks: true, view: () => view,
     onChange: (r) => { take(r); draw(); },
@@ -61,27 +62,30 @@ export function mountTaskModels({ api, tasks, onSaved, onAdd, schedule }: TaskMo
     onSaved();
   }
 
-  function focusAfter(at: HTMLElement, from: string): void {
+  function focusOn(at: HTMLElement, names: readonly string[]): void {
     if (document.activeElement !== document.body && document.activeElement !== null) return;
     const all = [...at.querySelectorAll<HTMLElement>("button[name]")];
-    [from, UNDO].map((name) => all.find((n) => n.getAttribute("name") === name)).find((n) => n !== undefined)?.focus({ preventScroll: true });
+    (names.map((name) => all.find((n) => n.getAttribute("name") === name)).find((n) => n !== undefined) ?? all[0])?.focus({ preventScroll: true });
   }
 
-  function run(edit: Edit, said?: string): void {
-    if (busy) return;
+  const run = (key: string, edit: Edit, said?: string, back?: string): void => queue.add(key, async (isNext) => {
     const active = document.activeElement;
     const at = [page, add].find((p) => p.contains(active));
     const from = active?.getAttribute("name") ?? "";
+    const earlier = isNext ? failed : undefined;
     busy = true;
     draw();
-    const work = said === undefined ? change(api, edit) : press(api, edit, said, (d) => { done = d; });
-    background(work.then(take).finally(() => {
-      if (said === undefined && failed === undefined) done = UNDONE;
+    try {
+      const r = await (said === undefined ? change(api, edit) : press(api, edit, said, (d) => { done = d === undefined ? undefined : { ...d, at: key }; }));
+      take(r);
+      if (said === undefined && r.kind === "ok") done = UNDONE;
+      failed ??= earlier;
+    } finally {
       busy = false;
       draw();
-      if (at !== undefined) focusAfter(at, from);
-    }), "settings/task-models");
-  }
+      if (at !== undefined) focusOn(at, [from, ...(back === undefined ? [UNDO] : [back])]);
+    }
+  });
 
   const modelField = (m: ModelRow, state: string, controls: HTMLElement[]): HTMLElement =>
     h("div", { className: `field tm-row${m.paused === true ? " is-paused" : ""}`, attrs: { "data-model": m.ref, "data-item": m.ref } }, [
@@ -91,8 +95,10 @@ export function mountTaskModels({ api, tasks, onSaved, onAdd, schedule }: TaskMo
       ...controls,
     ]);
 
-  const link = (text: string, m: ModelRow, edit: Edit, said: string): HTMLElement =>
-    button(text, { kind: "link", tone: text === "Remove" ? "danger" : "quiet", className: "link", onClick: () => run(edit, said), attrs: { "aria-label": `${text} ${m.name}`, "data-action": text.toLowerCase(), name: `${text === "Remove" ? "remove" : "pause"} ${m.ref}` } });
+  const link = (text: string, m: ModelRow, edit: Edit, said: string): HTMLElement => {
+    const name = `${text === "Remove" ? "remove" : "pause"} ${m.ref}`;
+    return button(text, { kind: "link", tone: text === "Remove" ? "danger" : "quiet", className: "link", onClick: () => run(name, edit, said), attrs: { "aria-label": `${text} ${m.name}`, "data-action": text.toLowerCase(), name } });
+  };
 
   function allowed(v: SettingsView, m: ModelRow): HTMLElement {
     const rests = m.paused === true;
@@ -132,7 +138,7 @@ export function mountTaskModels({ api, tasks, onSaved, onAdd, schedule }: TaskMo
     workingCard.hidden = now.length === 0;
     refill(working, now.map((t) => taskField(v, t)));
     yoursCard.hidden = others.length === 0;
-    refill(yours, others.map((m) => modelField(m, stateText(v, m, tasks()), [button("Add", { onClick: () => run(forTasks(m, true), `${m.name} can do tasks now.`), attrs: { "aria-label": `Add ${m.name}`, "data-action": "add", name: `add ${m.ref}` } })])));
+    refill(yours, others.map((m) => modelField(m, stateText(v, m, tasks()), [button("Add", { onClick: () => run(`add ${m.ref}`, forTasks(m, true), m.paused === true ? `${m.name} is added, but it is paused. It does no tasks until you resume it.` : `${m.name} can do tasks now.`), attrs: { "aria-label": `Add ${m.name}`, "data-action": "add", name: `add ${m.ref}` } })])));
   }
 
   return {

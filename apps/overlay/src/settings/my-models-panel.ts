@@ -10,8 +10,9 @@ import { allowTools, asksForTools, change, listing, mustStayOn, pausing, switchM
 import { createGetModels, type GetModels, type OfferPlace } from "./get-models.js";
 import { nameOf } from "./index-of-settings.js";
 import { stateText, workingOn } from "./model-state.js";
+import { pressQueue } from "./press-queue.js";
 import type { SettingsView } from "./types.js";
-import { press, undoing, undoLine, UNDONE, type Done } from "./undo-line.js";
+import { press, UNDO, undoing, undoLine, UNDONE, type Done } from "./undo-line.js";
 
 export interface MyModelsDeps {
   api: SettingsApiDeps;
@@ -36,6 +37,7 @@ export function mountMyModels(el: HTMLElement, deps: MyModelsDeps): MyModelsPane
   let view: SettingsView | undefined;
   let isAdding = false;
   let busy = false;
+  const queue = pressQueue("settings/my-models");
   let seq = 0;
   let failed: string | undefined;
   let local: LocalProblem | undefined;
@@ -43,10 +45,10 @@ export function mountMyModels(el: HTMLElement, deps: MyModelsDeps): MyModelsPane
   let shown = "";
   let done: Done | undefined;
   const tasks = (): readonly TaskRow[] => deps.tasks?.() ?? [];
-  const line = undoLine((d) => guard(() => change(deps.api, undoing(d)).then((r) => {
+  const line = undoLine((d) => guard(UNDO, () => change(deps.api, undoing(d)).then((r) => {
     if (r.kind === "ok") done = UNDONE;
     return r;
-  }))());
+  }), d.at)());
   const more = setting("get-models", h("div", {}, [button(nameOf("get-models"), { onClick: deps.onMore, attrs: { name: "get-models", "data-item": "get-models", "data-action": "get-models" } })]));
   const part = setting("my-models", h("div", { className: "mm-part" }));
   const screen = createGetModels({
@@ -87,21 +89,23 @@ export function mountMyModels(el: HTMLElement, deps: MyModelsDeps): MyModelsPane
     return active instanceof HTMLElement && el.contains(active) ? active.dataset["focus"] : undefined;
   };
 
-  function run(task: Promise<ListChange>): void {
+  async function run(task: () => Promise<ListChange>, isNext: boolean, back: string | undefined): Promise<void> {
     const from = focused();
+    const earlier = isNext ? failed : undefined;
     busy = true;
     draw();
-    background(task.then((r) => take(r)).finally(() => {
+    try {
+      take(await task());
+      failed ??= earlier;
+    } finally {
       busy = false;
       const lost = document.activeElement === document.body || document.activeElement === null;
       draw();
-      if (from !== undefined && lost) focusOn(from);
-    }), "settings/my-models");
+      if (from !== undefined && (lost || document.activeElement === document.body)) focusOn(back ?? from);
+    }
   }
 
-  const guard = (task: () => Promise<ListChange>) => (): void => {
-    if (!busy) run(task());
-  };
+  const guard = (key: string, task: () => Promise<ListChange>, back?: string) => (): void => queue.add(key, (isNext) => run(task, isNext, back));
 
   function stateOf(v: SettingsView, m: ModelRow, now: AnswersNow): HTMLElement | null {
     if (m.problem !== undefined) return h("span", { className: "mm-problem", text: m.problem });
@@ -114,10 +118,10 @@ export function mountMyModels(el: HTMLElement, deps: MyModelsDeps): MyModelsPane
     const rests = m.paused === true;
     const link = (text: string, key: string, onClick: () => void): HTMLElement =>
       button(text, { kind: "link", tone: text === "Remove" ? "danger" : "quiet", className: "link", onClick, attrs: { "aria-label": `${text} ${m.name}`, "data-action": text.toLowerCase(), "data-focus": `${key} ${m.ref}` } });
-    const act = (edit: Parameters<typeof press>[1], said: string): (() => void) => guard(() => press(deps.api, edit, said, (d) => { done = d; }));
+    const act = (key: string, edit: Parameters<typeof press>[1], said: string): (() => void) => guard(`${key} ${m.ref}`, () => press(deps.api, edit, said, (d) => { done = d === undefined ? undefined : { ...d, at: `${key} ${m.ref}` }; }));
     return [
-      ...(rests || !mustStayOn(v, m.ref) ? [link(rests ? "Resume" : "Pause", "pause", act(pausing(m, !rests), rests ? `${m.name} works again.` : `${m.name} is paused.`))] : []),
-      ...(m.inUse || workingOn(tasks(), m.ref) > 0 ? [] : [link("Remove", "remove", act(listing(m, false), `${m.name} is off your list.`))]),
+      ...(rests || !mustStayOn(v, m.ref) ? [link(rests ? "Resume" : "Pause", "pause", act("pause", pausing(m, !rests), rests ? `${m.name} works again.` : `${m.name} is paused.`))] : []),
+      ...(m.inUse || workingOn(tasks(), m.ref) > 0 ? [] : [link("Remove", "remove", act("remove", listing(m, false), `${m.name} is off your list.`))]),
     ];
   }
 
@@ -135,7 +139,7 @@ export function mountMyModels(el: HTMLElement, deps: MyModelsDeps): MyModelsPane
     });
     pick.tabIndex = tabbable ? 0 : -1;
     if ((m.problem !== undefined || m.paused === true) && !m.inUse) pick.setAttribute("aria-disabled", "true");
-    else if (!m.inUse) pick.addEventListener("click", guard(() => switchModel(deps.api, m.ref)));
+    else if (!m.inUse) pick.addEventListener("click", guard(`use ${m.ref}`, () => switchModel(deps.api, m.ref)));
     return pressWith(pick, links(v, m), "mm-row");
   }
 
@@ -159,7 +163,7 @@ export function mountMyModels(el: HTMLElement, deps: MyModelsDeps): MyModelsPane
     const box = yesNo("my-model-tools", ask.on);
     box.dataset["focus"] = "tools";
     box.disabled = busy;
-    box.addEventListener("change", guard(() => allowTools(deps.api, now.ref, box.checked)));
+    box.addEventListener("change", guard("tools", () => allowTools(deps.api, now.ref, box.checked)));
     return [
       row("model-tools", box, undefined, `${now.name} can use Engine's tools`),
       ...(ask.on ? [h("p", { className: "warn", attrs: { "data-note": "tools-warning" }, text: TOOLS_WARNING })] : []),

@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import type { TaskRow } from "@agentic/contracts";
-import { A, B, fakeEngine, flush, OURS, routerView, type FakeEngine } from "./my-models.test-util.js";
+import { A, B, DEFAULT, fakeEngine, flush, OURS, routerView, type FakeEngine } from "./my-models.test-util.js";
 import { mountTaskModels, type TaskModelsPanel } from "./task-models-panel.js";
 
 let host: HTMLElement;
@@ -128,4 +128,69 @@ test("the offers of a service add a model for tasks, and never take one out of M
   offer(OURS)!.click();
   await flush();
   expect(marks(e)?.[1]).toStrictEqual([OURS, undefined, undefined]);
+});
+
+test("Add of a paused model says that it stays paused", async () => {
+  const v = three();
+  v.settings.myModels![2]!.paused = true;
+  const e = fakeEngine(v);
+  mount(e);
+  await press("Add Model B", panel.add);
+  expect([marks(e)?.[2], said()]).toStrictEqual([[B, undefined, true], "Model B is added, but it is paused. It does no tasks until you resume it."]);
+});
+
+test("after Undo the keyboard is back on the row that was pressed", async () => {
+  mount(fakeEngine(three()));
+  await press("Pause Ours");
+  await press("Undo");
+  expect(document.activeElement?.getAttribute("aria-label")).toBe("Pause Ours");
+  await press("Remove Ours");
+  await press("Undo");
+  expect(document.activeElement?.getAttribute("aria-label")).toBe("Remove Ours");
+  await press("Add Model B", panel.add);
+  await press("Undo", panel.add);
+  expect(document.activeElement?.getAttribute("aria-label")).toBe("Add Model B");
+});
+
+test("a quick press on a second row counts too; a double press on one row counts once and keeps its Undo", async () => {
+  const e = fakeEngine(three());
+  mount(e);
+  button("Pause Ours").click();
+  button("Pause Ours").click();
+  button("Remove Model A").click();
+  await flush();
+  expect(marks(e)).toStrictEqual([[A, false, undefined], [OURS, undefined, true], [B, false, undefined]]);
+  expect([e.puts.length, said()]).toStrictEqual([2, "Model A does no tasks now."]);
+  await press("Undo");
+  expect(marks(e)?.slice(0, 2)).toStrictEqual([[A, undefined, undefined], [OURS, undefined, true]]);
+});
+
+test("a quick second press that works does not hide that the first one was not saved", async () => {
+  const e = fakeEngine(three());
+  mount(e);
+  const real = e.api.fetchFn;
+  let puts = 0;
+  e.api.fetchFn = (u, i) => (i?.method === "PUT" && ++puts === 1 ? Promise.resolve(new Response("", { status: 500 })) : real(u, i));
+  button("Pause Ours").click();
+  button("Remove Model A").click();
+  await flush();
+  expect([marks(e)?.[0], marks(e)?.[1]]).toStrictEqual([[A, false, undefined], [OURS, undefined, undefined]]);
+  expect(panel.page.querySelector('[data-note="failed"]')?.textContent).toContain("Not saved.");
+});
+
+test("an offer ticked and unticked again leaves My models as it was", async () => {
+  const e = fakeEngine(three());
+  mount(e);
+  await panel.offers.open();
+  const offer = (): HTMLElement => panel.add.querySelector<HTMLElement>(`[role="checkbox"][data-model="${DEFAULT}"]`)!;
+  offer().click();
+  await flush();
+  expect(marks(e)?.at(-1)).toStrictEqual([DEFAULT, undefined, undefined]);
+  offer().click();
+  await flush();
+  expect([marks(e)?.map(([ref]) => ref), offer().getAttribute("aria-checked")]).toStrictEqual([[A, OURS, B], "false"]);
+  offer().click();
+  offer().click();
+  await flush();
+  expect(marks(e)?.map(([ref]) => ref)).toStrictEqual([A, OURS, B]);
 });

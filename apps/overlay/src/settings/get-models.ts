@@ -7,7 +7,7 @@ import { mountEngineModelsPanel } from "./engine-models-panel.js";
 import { findLocalModels } from "./local-servers.js";
 import { modelList, type ListModel, type ModelList } from "./model-list.js";
 import { serviceMark, serviceOf } from "./model-service.js";
-import { change, listModel, modelName, myModels, offering, talkingRef, type ListChange } from "./my-models.js";
+import { change, listModel, modelName, mustStayOn, myModels, offering, talkingRef, type ListChange } from "./my-models.js";
 import { buildRef } from "./refs.js";
 import { fetchRemoteModels } from "./remote-models.js";
 import { CUSTOM_ENDPOINT } from "./custom-server.js";
@@ -69,6 +69,7 @@ export function createGetModels({ api, view, onChange, isForTasks = false, sched
   const none = h("p", { className: "ml-none", attrs: { "data-note": "none", role: "status" }, text: "No model fits. Clear a filter or try another word." });
   const offers = h("div", { className: "mm-offers" }, []);
   const waiting = new Map<string, boolean>();
+  const fresh = new Set<string>();
   let tail: Promise<void> = Promise.resolve();
   let list: ModelList | undefined;
   let place: OfferPlace | undefined;
@@ -107,7 +108,11 @@ export function createGetModels({ api, view, onChange, isForTasks = false, sched
     waiting.set(model.ref, on);
     list?.refresh();
     tail = tail.then(async () => {
-      const r = await (isForTasks ? change(api, offering(model, on)) : listModel(api, model, on));
+      const had = view();
+      const isNew = on && had !== undefined && !myModels(had).some((m) => m.ref === model.ref);
+      const leaves = !on && fresh.has(model.ref) && had !== undefined && !mustStayOn(had, model.ref);
+      const r = await (isForTasks && !leaves ? change(api, offering(model, on)) : listModel(api, model, on));
+      if (r.kind === "ok" && isNew) fresh.add(model.ref);
       if (waiting.get(model.ref) === on) waiting.delete(model.ref);
       if (r.kind === "failed") {
         said.hidden = false;
@@ -157,6 +162,7 @@ export function createGetModels({ api, view, onChange, isForTasks = false, sched
         isOpen = true;
         list = undefined;
         shown = "";
+        fresh.clear();
         place = at;
         search.value = "";
         said.hidden = true;

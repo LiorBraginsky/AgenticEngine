@@ -125,7 +125,7 @@ const SENT: Readonly<Record<Part, string>> = { thinks: "your messages", listens:
 
 export const whenItThinks = (view: SettingsView, isMemoryApart: boolean): Fact[] => [
   { title: "When it thinks", text: `With your messages go your rules, what Engine remembers about you and your past days, and what it reads to answer${isMemoryApart ? ", even with Remembers off" : ""}.` },
-  { title: "Tasks and rituals", text: "Tasks and rituals use the model that thinks, so what they read goes there too." },
+  { title: "Tasks and rituals", text: "Rituals use the model that thinks, and tasks can too, so what they read goes there." },
   ...(view.settings.voice.enabled ? [{ title: "People or a TV nearby", text: "While Engine listens, words it hears from other people or a TV can go there as text too." }] : []),
 ];
 

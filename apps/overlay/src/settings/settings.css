@@ -33,6 +33,8 @@ main [hidden] { display: none !important; }
 main[data-tab="general"] [data-tab]:not([data-tab="general"]),
 main[data-tab="look"] [data-tab]:not([data-tab="look"]),
 main[data-tab="voice"] [data-tab]:not([data-tab="voice"]),
+main[data-tab="languages"] [data-tab]:not([data-tab="languages"]),
+main[data-tab="speaks-first"] [data-tab]:not([data-tab="speaks-first"]),
 main[data-tab="models"] [data-tab]:not([data-tab="models"]),
 main[data-tab="thinks"] [data-tab]:not([data-tab="thinks"]),
 main[data-tab="get-models"] [data-tab]:not([data-tab="get-models"]),

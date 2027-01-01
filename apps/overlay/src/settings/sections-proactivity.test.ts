@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { listOn } from "../ui/dropdown/dropdown.test-util.js";
 import { createSettingsController } from "./controller.js";
-import { proactivitySection } from "./sections-voice.js";
+import { listeningSection, proactivityPage } from "./sections-voice.js";
 import { revisioned, sampleView } from "./fixtures.test-util.js";
 import type { ProactiveStatus } from "../proactive/api.js";
 import type { EngineSettings } from "./types.js";
@@ -47,7 +47,7 @@ function mount(s: ProactiveStatus | null, proactive = true, saveOk = true, chang
   };
   host = document.createElement("div");
   document.body.appendChild(host);
-  host.append(proactivitySection(view, draft, cb));
+  host.append(...proactivityPage(view, draft, cb));
   return { edits, calls };
 }
 
@@ -165,4 +165,15 @@ test("the microphone goes off after two minutes until the person picks another t
   expect(c.undo()).toBe(true);
   await c.flush();
   expect([engine.get().voice.silenceMinutes, shown()]).toStrictEqual(["never", "Never"]);
+});
+
+test("the row on Voice says when Engine speaks first and its quiet hours, and opens the page with them", () => {
+  const { settings } = sampleView();
+  settings.proactivity = { ...settings.proactivity, speakFirst: "once", quietHours: { start: "22:00", end: "07:30" } };
+  const opened: string[] = [];
+  const card = listeningSection(settings, { edit: () => undefined, undo: () => undefined, discard: () => undefined, copy: () => undefined, open: (page) => { opened.push(page); } });
+  const row = card.querySelector<HTMLButtonElement>('[name="open speaks-first"]')!;
+  expect([".ds-press-title", ".ds-press-sub"].map((x) => row.querySelector(x)?.textContent)).toEqual(["When Engine speaks first", "Ask each time. Quiet 22:00–07:30"]);
+  row.click();
+  expect(opened).toEqual(["speaks-first"]);
 });

@@ -240,6 +240,36 @@ test("a key that stays is told as staying: the jobs stay given back and Disconne
   expect([p.note("not-disconnected"), p.note("disconnected")?.slice(0, 14)]).toStrictEqual([undefined, "✓ Disconnected"]);
 });
 
+test("the second press of a double click does not answer the question that opened under it, and opens no second one", async () => {
+  const p = await start();
+  const pressAt = async (el: HTMLElement, x: number, after = 0): Promise<void> => {
+    const e = new window.MouseEvent("click", { bubbles: true, cancelable: true, detail: 1, clientX: x, clientY: 40 });
+    if (after > 0) Object.defineProperty(e, "timeStamp", { value: performance.now() + after });
+    el.dispatchEvent(e);
+    await tick();
+  };
+  const yes = (): HTMLElement => document.querySelector<HTMLElement>('[name="ask-yes"]')!;
+  const opener = p.find("disconnect")!;
+  opener.click();
+  await pressAt(opener, 300);
+  expect(document.querySelectorAll("dialog[data-question]").length).toBe(1);
+  await pressAt(yes(), 302);
+  expect([p.sent, document.querySelectorAll("dialog[data-question]").length]).toEqual([[], 1]);
+  await pressAt(yes(), 302, 5000);
+  expect([p.sent.at(-1), p.note("disconnected") !== undefined]).toEqual([`delete {"provider":"${NORTH}"}`, true]);
+});
+
+test("a key that is gone but still in use is told, also when the page already shows the form for a new key", async () => {
+  const p = await start();
+  p.on.remove = () => {
+    p.setKey(NORTH, "missing");
+    return reply({ error: "still_in_use", detail: "The key is deleted. Restart Engine." }, 500);
+  };
+  await p.press("disconnect");
+  await p.say(YES);
+  expect([p.note("not-disconnected"), p.note("disconnected"), document.activeElement?.getAttribute("data-note")]).toStrictEqual(["The key is deleted. Restart Engine.", undefined, "not-disconnected"]);
+});
+
 test("an answer that was lost after the key was deleted counts as deleted", async () => {
   const p = await start();
   p.on.remove = () => {

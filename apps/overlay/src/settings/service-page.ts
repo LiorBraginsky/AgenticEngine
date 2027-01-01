@@ -17,6 +17,7 @@ import type { PageItem } from "./tabs.js";
 import { mountProviderSetup, optionFor, type ProviderSetup, type SetupWay } from "./provider-setup.js";
 import { parseRef } from "./refs.js";
 import type { KeyTrouble } from "./remote-models.js";
+import { ignoreSecondPress } from "./second-press.js";
 import { createServerCard, takeOut } from "./server-card.js";
 import { addressOf } from "./setup-servers.js";
 import { answersAfter, answersInstead, beforeKey, isVoicePage, planUse, serviceIn, whatItGets } from "./service-offer.js";
@@ -87,6 +88,7 @@ export function createServicePage({ api, oneKey, retention, macModels, open: ope
   let isSettingUpMac = false;
   let done: Done | undefined;
   let left: Left | undefined;
+  const secondPress = ignoreSecondPress(document.body);
   let visit = 0;
   const renamed = new Map<string, string>();
 
@@ -264,12 +266,18 @@ export function createServicePage({ api, oneKey, retention, macModels, open: ope
     ])));
   }
 
+  function question(words: ReturnType<typeof disconnectWords>, onYes: () => void): void {
+    if (document.querySelector("dialog[data-question]") !== null) return;
+    ask({ ...words, onYes });
+    secondPress.moved();
+  }
+
   function askToDisconnect(id: string): void {
     background((async () => {
       await flush();
       const seen = view;
       if (seen === undefined || at?.id !== id || left?.isBusy === true) return;
-      ask({ ...disconnectWords(oneKey.known(seen), id, oneKey.leaving(seen, id, true), tasks()), onYes: () => background(disconnect(seen, id), "settings/service-page") });
+      question(disconnectWords(oneKey.known(seen), id, oneKey.leaving(seen, id, true), tasks()), () => background(disconnect(seen, id), "settings/service-page"));
     })(), "settings/service-page");
   }
 
@@ -282,7 +290,7 @@ export function createServicePage({ api, oneKey, retention, macModels, open: ope
         left = { id, server, isBusy: false, isGone: false, problem: "Nothing is removed: your last change is not saved yet. Try again when it is." };
         return draw();
       }
-      ask({ ...removeWords(oneKey.known(seen), server, oneKey.leaving(seen, serverProvider(server), true), tasks()), onYes: () => background(removeServer(seen, id, server), "settings/service-page") });
+      question(removeWords(oneKey.known(seen), server, oneKey.leaving(seen, serverProvider(server), true), tasks()), () => background(removeServer(seen, id, server), "settings/service-page"));
     })(), "settings/service-page");
   }
 
@@ -358,8 +366,13 @@ export function createServicePage({ api, oneKey, retention, macModels, open: ope
     if (at?.id === id) openPage("models");
   }
 
-  const leftNote = (v: SettingsView, id: string): HTMLElement | null => (left?.id !== id || left.server !== undefined || !left.isGone || hasKey(v, id) ? null : once("left", id, () =>
-    h("p", { className: "vm-ok", attrs: { role: "status", tabindex: "-1", "data-note": "disconnected" }, text: `✓ Disconnected. Your ${serviceAt(v, id).name} key is gone from the Keychain on this Mac.` })));
+  function leftNote(v: SettingsView, id: string): HTMLElement | null {
+    if (left?.id !== id || left.server !== undefined || hasKey(v, id)) return null;
+    const { isGone, problem } = left;
+    if (problem !== undefined) return once("left", [id, problem], () => problemNote(problem));
+    return !isGone ? null : once("left", id, () =>
+      h("p", { className: "vm-ok", attrs: { role: "status", tabindex: "-1", "data-note": "disconnected" }, text: `✓ Disconnected. Your ${serviceAt(v, id).name} key is gone from the Keychain on this Mac.` }));
+  }
 
   const planOnly = (v: SettingsView, id: string): HTMLElement | null => (planUse(v, id) !== "alone" ? null : once("plan-only", id, () =>
     h("p", { className: "hint", attrs: { "data-note": "plan-only" }, text: "You use your plan, there is no key here." })));

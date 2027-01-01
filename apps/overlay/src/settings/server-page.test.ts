@@ -99,7 +99,7 @@ test("a new name is tidied like the name of an added server, and its fields stay
 
 test("a server online says what a new name and Remove do to its key, and after a rename takes the key for the new name", async () => {
   const servers = await openServer("compat:studio", viewWith({ studio: ONLINE, workshop: ON_MAC }));
-  expect(note("key-stays")).toBe("A new name or address asks for the key again. Remove deletes its key from this Mac.");
+  expect(note("key-stays")).toBe("A new name or address asks for the key again and leaves the old key in the Keychain. Remove deletes the key of the name and address shown here.");
   await write("endpoint-name-studio", "shed", "change");
   find("setup-key")!.value = "typed";
   find("setup-key")!.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter" }) as unknown as Event);

@@ -19,7 +19,7 @@ function renameEndpoint(d: EngineSettings, from: string, to: string): void {
   }
 }
 
-const KEY_NOTE = "A new name or address asks for the key again. Remove deletes its key from this Mac.";
+const KEY_NOTE = "A new name or address asks for the key again and leaves the old key in the Keychain. Remove deletes the key of the name and address shown here.";
 
 export interface ServerCardDeps {
   edit: Callbacks["edit"];

@@ -1,7 +1,7 @@
 import type { WindowKind } from "@agentic/contracts";
 import { mountPresence, type PresenceDeps, type PresenceHandle } from "../presence/render.js";
 import type { PresencePref } from "../presence/prefs.js";
-import { icon, iconButton } from "../ui/index.js";
+import { dimLine, icon, iconButton } from "../ui/index.js";
 import { DRAG_SLOP } from "../lifecycle/drag-window.js";
 import { EMPTY_CAPTIONS, reduceCaptions, type CaptionEvent, type Captions } from "./captions.js";
 import { bubbleText, DOUBLE_CLICK_MS, type TuckSide } from "./companion.js";
@@ -16,6 +16,7 @@ export interface CompanionViewOptions {
   onOrbDoubleClick?(): void;
   onMicOn?(): void;
   onClose?(): void;
+  onAnswer?(turnId: string): void;
   onMenu?(): void;
   timers?: { set(fn: () => void, ms: number): unknown; clear(id: unknown): void };
   onBubble?(shown: boolean): void;
@@ -84,6 +85,15 @@ export function createCompanionView(host: HTMLElement, pref: PresencePref, opts:
       opts.onClose?.();
     },
   });
+  const skipped = dimLine("Answer", () => {
+    dropPendingClick();
+    if (captions.skipped === undefined) return;
+    answering = true;
+    opts.onAnswer?.(captions.skipped.turnId);
+  });
+  const skippedLine = document.createElement("div");
+  skippedLine.className = "cp-skipped";
+  skippedLine.appendChild(skipped.el);
   let press: { x: number; y: number } | null = null;
   el.addEventListener("pointerdown", (e) => {
     const onOrb = e.button === 0 && e.target instanceof Node && orb.contains(e.target);
@@ -136,18 +146,22 @@ export function createCompanionView(host: HTMLElement, pref: PresencePref, opts:
     }, MIC_OFF_SHOWN_MS);
   };
   let wordsOn = true;
+  let answering = false;
 
   const render = (): void => {
     el.dataset["state"] = state;
-    const text = tucked || (state === "muted" && micOffOver) ? "" : (offer?.text ?? bubbleText(state, detail, captions, wordsOn));
-    const next = text !== "";
+    const text = tucked || (state === "muted" && micOffOver) ? "" : (offer?.text ?? bubbleText(answering ? "thinking" : state, detail, captions, wordsOn));
+    const phrase = tucked || offer !== null || !wordsOn ? undefined : captions.skipped;
+    const next = text !== "" || phrase !== undefined;
+    bubble.setAttribute("aria-live", phrase === undefined ? "polite" : "off");
+    if (phrase !== undefined) skipped.set(phrase.text);
     bubble.dataset["kind"] = offer !== null ? "offer" : state === "error" ? "error" : state === "muted" ? "muted" : state === "speaking" ? "engine" : "user";
-    const wanted = !next ? null : state === "muted" ? micOff : (offer?.button ?? null);
+    const wanted = !next ? null : state === "muted" ? micOff : (offer?.button ?? (phrase === undefined ? null : skippedLine));
     if (wanted !== action) {
       action?.remove();
       if (wanted !== null) bubble.appendChild(wanted);
       action = wanted;
-      if (wanted !== null && wanted !== micOff) bubble.appendChild(close);
+      if (wanted !== null && wanted === offer?.button) bubble.appendChild(close);
       else close.remove();
     }
     const last = captions.lines.at(-1);
@@ -178,6 +192,7 @@ export function createCompanionView(host: HTMLElement, pref: PresencePref, opts:
     },
     setState(next, d) {
       if (next !== "muted") micOffOver = false;
+      answering = false;
       state = next;
       detail = d;
       captions = reduceCaptions(captions, { type: "state", state: next });
@@ -189,6 +204,7 @@ export function createCompanionView(host: HTMLElement, pref: PresencePref, opts:
       render();
     },
     caption(ev) {
+      if (ev.type !== "user") answering = false;
       captions = reduceCaptions(captions, ev);
       render();
     },

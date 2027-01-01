@@ -32,12 +32,13 @@ export function tooltip(name: HTMLElement, { about, points }: TooltipOptions): H
   if (topLayer) panel.popover = "manual";
   const sign = el("span", "ds-tip-sign", [icon("info", 16)]);
   sign.tabIndex = 0;
-  for (const [key, value] of Object.entries({ role: "button", "aria-label": `About ${about}`, "aria-expanded": "false", "aria-describedby": panel.id })) sign.setAttribute(key, value);
+  for (const [key, value] of Object.entries({ role: "button", name: `about ${about}`, "aria-label": `About ${about}`, "aria-expanded": "false", "aria-describedby": panel.id })) sign.setAttribute(key, value);
   const tip = el("span", "ds-tip", [sign, panel]);
   const line = el("span", "ds-tip-line", [name, tip]);
 
   let listening: AbortController | null = null;
   let pinned = false;
+  let pointed = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const stay = (): void => { clearTimeout(timer); timer = undefined; };
   const later = (then: () => void, ms: number): void => { stay(); timer = setTimeout(then, ms); };
@@ -46,10 +47,12 @@ export function tooltip(name: HTMLElement, { about, points }: TooltipOptions): H
   function place(): void {
     if (listening === null) return;
     const at = sign.getBoundingClientRect();
-    if (!line.isConnected || at.bottom < 0 || at.top > window.innerHeight) return close();
+    if (sign.getClientRects().length === 0 || at.bottom < 0 || at.top > window.innerHeight) return close();
+    if (topLayer && !panel.matches(":popover-open")) panel.showPopover();
     const under = Math.max(at.bottom, block().getBoundingClientRect().bottom);
     const below = window.innerHeight - EDGE - under - GAP;
     const above = at.top - GAP - EDGE;
+    const scrolled = panel.scrollTop;
     panel.style.maxHeight = "none";
     const wanted = panel.offsetHeight;
     const down = wanted <= below || below >= above;
@@ -58,11 +61,12 @@ export function tooltip(name: HTMLElement, { about, points }: TooltipOptions): H
     const left = Math.max(EDGE, Math.min(middle - AHEAD, window.innerWidth - panel.offsetWidth - EDGE));
     panel.dataset["side"] = down ? "down" : "up";
     Object.assign(panel.style, { left: `${left}px`, top: `${down ? under + GAP : at.top - GAP - height}px`, maxHeight: `${height}px` });
+    panel.scrollTop = scrolled;
     panel.style.setProperty("--ds-tip-at", `${Math.max(CORNER, Math.min(middle - left, panel.offsetWidth - CORNER))}px`);
   }
 
   function pressed(e: KeyboardEvent): void {
-    if (e.isComposing) return;
+    if (e.isComposing || e.defaultPrevented || hasOpenList(document.body)) return;
     if (e.key === "Escape") close();
     else if (document.activeElement === sign && panel.scrollHeight > panel.clientHeight && (e.key === "ArrowDown" || e.key === "ArrowUp")) panel.scrollTop += e.key === "ArrowDown" ? LINE : -LINE;
     else return;
@@ -82,7 +86,9 @@ export function tooltip(name: HTMLElement, { about, points }: TooltipOptions): H
     document.addEventListener("keydown", pressed, { capture: true, signal });
     const redraws = new window.MutationObserver(place);
     redraws.observe(document, { childList: true, subtree: true });
-    signal.addEventListener("abort", () => redraws.disconnect());
+    const views = "IntersectionObserver" in window ? new window.IntersectionObserver((seen) => { if (seen.at(-1)?.isIntersecting === false) close(); }) : null;
+    views?.observe(sign);
+    signal.addEventListener("abort", () => { redraws.disconnect(); views?.disconnect(); });
   }
 
   function open(): void {
@@ -94,7 +100,6 @@ export function tooltip(name: HTMLElement, { about, points }: TooltipOptions): H
     listen(listening.signal);
     sign.setAttribute("aria-expanded", "true");
     panel.setAttribute("data-open", "");
-    if (topLayer) panel.showPopover();
     place();
   }
 
@@ -110,8 +115,12 @@ export function tooltip(name: HTMLElement, { about, points }: TooltipOptions): H
     if (topLayer && panel.isConnected) panel.hidePopover();
   }
 
-  sign.addEventListener("pointerenter", (e) => { if (listening === null && e.pointerType !== "touch" && !hasOpenList(document.body)) later(open, OPEN_MS); });
-  sign.addEventListener("pointerleave", () => { if (listening === null) stay(); });
+  sign.addEventListener("pointermove", (e) => {
+    if (pointed || listening !== null || e.pointerType === "touch" || hasOpenList(document.body)) return;
+    pointed = true;
+    later(open, OPEN_MS);
+  });
+  sign.addEventListener("pointerleave", () => { pointed = false; if (listening === null) stay(); });
   sign.addEventListener("focus", () => { if (sign.matches(":focus-visible")) open(); });
   sign.addEventListener("blur", () => { if (!pinned) later(close, BLUR_MS); });
   sign.addEventListener("keydown", (e) => {
@@ -120,6 +129,7 @@ export function tooltip(name: HTMLElement, { about, points }: TooltipOptions): H
     if (!e.repeat) sign.click();
   });
   sign.addEventListener("click", () => {
+    pointed = true;
     if (pinned) return close();
     open();
     pinned = listening !== null;

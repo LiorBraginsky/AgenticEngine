@@ -1,7 +1,7 @@
 import { afterAll, afterEach, expect, test } from "bun:test";
 import { join } from "node:path";
 import type { Page } from "playwright-core";
-import { CLEANUP_LIMIT_MS, closeBrowser, Engine, REPO_ROOT, settled } from "./harness.js";
+import { CLEANUP_LIMIT_MS, closeBrowser, Engine, REPO_ROOT, settled, waitFor } from "./harness.js";
 
 const T = 60_000;
 const ONBOARDED = `for (const key of ["engine.ui.onboarded", "engine.ui.memory-asked"]) localStorage.setItem(key, "1")`;
@@ -26,7 +26,7 @@ async function componentCode(): Promise<string> {
   return code.text();
 }
 
-const MOUNT = `(code) => import(URL.createObjectURL(new Blob([code], { type: "text/javascript" }))).then(({ tooltip, toggle }) => {
+const MOUNT = `(code) => import(URL.createObjectURL(new Blob([code], { type: "text/javascript" }))).then(({ tooltip, toggle, dropdown }) => {
   globalThis.mount = ({ at, points = 2, id = "sample" }) => {
     document.getElementById(id)?.remove();
     const row = document.createElement("label");
@@ -36,11 +36,19 @@ const MOUNT = `(code) => import(URL.createObjectURL(new Blob([code], { type: "te
     Object.assign(row.style, { position: "fixed", zIndex: "3", width: "360px", left: "240px", background: "var(--ds-win)", ...at });
     const words = document.createElement("span");
     words.className = "field-text";
-    const name = Object.assign(document.createElement("span"), { className: "field-label", textContent: "Summarise my days" });
+    const name = Object.assign(document.createElement("span"), { className: "field-label", id: id + "-name", textContent: "Summarise my days" });
     const hint = Object.assign(document.createElement("span"), { className: "hint", textContent: "Your AI reads your conversations" });
     words.append(tooltip(name, { about: "this", points: Array.from({ length: points }, (_, i) => ({ title: "Point " + i, text: "Words that explain one thing and take more than a single line of the panel." })) }), hint);
-    row.append(words, toggle({ checked: false, label: "Summarise my days" }));
+    const control = toggle({ checked: false });
+    control.setAttribute("aria-labelledby", name.id);
+    row.append(words, control);
     document.querySelector("main").append(row);
+  };
+  globalThis.mountList = () => {
+    const list = dropdown({ label: "List", value: "a", groups: [{ options: [{ value: "a", label: "A" }] }], onChange: () => undefined }).el;
+    list.id = "list";
+    Object.assign(list.style, { position: "fixed", zIndex: "3", top: "500px", left: "240px" });
+    document.querySelector("main").append(list);
   };
 })`;
 
@@ -177,4 +185,52 @@ test("the words are readable on the panel in light and in dark", async () => {
     })()`);
     expect(contrast).toBeGreaterThanOrEqual(4.5);
   }
+}, T);
+
+test("a page that goes out of sight takes its explanation along", async () => {
+  const page = await openSettings();
+  const { row, sign, panel } = partsOf(page);
+  await mount(page, { at: { top: "60px" } });
+  await sign.click();
+  await row.evaluate((node) => { node.style.display = "none"; });
+  await waitFor("the explanation to close", async () => (await sign.getAttribute("aria-expanded")) === "false" || undefined);
+  await row.evaluate((node) => { node.style.display = ""; });
+  expect(await panel.isVisible()).toBe(false);
+}, T);
+
+test("a redraw keeps the place read so far and the panel on top; a row drawn anew does not open by itself", async () => {
+  const page = await openSettings();
+  const { row, sign, panel } = partsOf(page);
+  await page.setViewportSize({ width: 640, height: 480 });
+  await mount(page, { at: { top: "200px" }, points: 6 });
+  await sign.click();
+  await panel.evaluate((node) => { node.scrollTop = 40; });
+  await row.evaluate((node) => { node.parentElement?.append(node); });
+  await waitFor("the panel on top again", async () => (await panel.evaluate((node) => node.matches(":popover-open"))) || undefined);
+  await panel.evaluate((node) => { node.scrollTop = 40; });
+  await page.evaluate("document.querySelector('main').append(Object.assign(document.createElement('i'), { id: 'saved' })); new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())))");
+  expect(await panel.evaluate((node) => node.scrollTop)).toBe(40);
+  await page.keyboard.press("Escape");
+  await mount(page, { at: { top: "200px" } });
+  await mount(page, { at: { top: "20px" }, id: "other" });
+  const other = partsOf(page, "other");
+  await other.sign.hover();
+  await other.panel.waitFor({ state: "visible" });
+  expect([await panel.isVisible(), await sign.getAttribute("name")]).toEqual([false, "about this"]);
+}, T);
+
+test("Esc closes an open list first and the pinned explanation second", async () => {
+  const page = await openSettings();
+  const { sign, panel } = partsOf(page);
+  await mount(page, { at: { top: "60px" } });
+  await page.evaluate("mountList()");
+  await sign.click();
+  const trigger = page.locator("#list .dd-trigger");
+  await trigger.focus();
+  await page.keyboard.press("Enter");
+  expect([await trigger.getAttribute("aria-expanded"), await panel.isVisible()]).toEqual(["true", true]);
+  await page.keyboard.press("Escape");
+  expect([await trigger.getAttribute("aria-expanded"), await panel.isVisible()]).toEqual(["false", true]);
+  await page.keyboard.press("Escape");
+  expect(await panel.isVisible()).toBe(false);
 }, T);

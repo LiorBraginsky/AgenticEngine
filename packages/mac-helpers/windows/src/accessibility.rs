@@ -99,7 +99,7 @@ impl Element {
         self.get("AXParent").and_then(as_element)
     }
 
-    fn pid(&self) -> Option<i32> {
+    pub fn pid(&self) -> Option<i32> {
         let mut pid = 0;
         let err = unsafe { self.0.pid(NonNull::from(&mut pid)) };
         (err == AXError::Success).then_some(pid)
@@ -126,6 +126,10 @@ impl Element {
         self.get(attribute).map_or_else(|| self.holds(attribute) == Holds::Silent, |v| v.downcast_ref::<CFBoolean>().is_some_and(CFBoolean::as_bool))
     }
 
+    pub fn blocks_its_app(&self) -> bool {
+        self.kind().role == "AXSheet" || self.may_be_on("AXModal")
+    }
+
     pub fn get_all(&self, attributes: &CFArray<CFString>) -> Option<Values> {
         let mut values: *const CFArray = null();
         let err = unsafe { self.0.copy_multiple_attribute_values(attributes.as_ref(), AXCopyMultipleAttributeOptions(0), NonNull::from(&mut values)) };
@@ -139,8 +143,16 @@ impl Element {
     }
 
     pub fn set(&self, attribute: &str, on: bool) -> bool {
+        self.write(attribute, on) == AXError::Success
+    }
+
+    pub fn has_answered_to(&self, attribute: &str) -> bool {
+        !matches!(self.write(attribute, true), AXError::CannotComplete | AXError::Failure)
+    }
+
+    fn write(&self, attribute: &str, on: bool) -> AXError {
         let value: &CFType = CFBoolean::new(on).as_ref();
-        unsafe { self.0.set_attribute_value(&CFString::from_str(attribute), value) == AXError::Success }
+        unsafe { self.0.set_attribute_value(&CFString::from_str(attribute), value) }
     }
 
     pub fn can(&self, action: &str) -> bool {
@@ -231,6 +243,15 @@ impl Values {
 
     pub fn rect(&self, position: usize, size: usize) -> Option<Rect> {
         rect_of(as_point(self.0.get(position)?)?, as_size(self.0.get(size)?)?)
+    }
+
+    pub fn count(&self, at: usize) -> Option<usize> {
+        let value = self.0.get(at)?;
+        if let Some(array) = value.downcast_ref::<CFArray>() {
+            return Some(array.len());
+        }
+        let mut why = AXError::Success;
+        (read(value, AXValueType::AXError, &mut why) && why == AXError::NoValue).then_some(0)
     }
 
     pub fn elements(&self, at: usize) -> Vec<Element> {

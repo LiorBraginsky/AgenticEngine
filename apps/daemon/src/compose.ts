@@ -277,6 +277,7 @@ export function startDaemon(
     settings: settingsStore,
     rules: ruleBook,
     changes: settingChanges,
+    logsDir: `${dataDir}/logs`,
     engineModels,
     whoAnswers: () => ({ agent: activeProvider.id, brain: providerModel.get(activeProvider) ?? null }),
     recentTurns: () => trace.recent(),

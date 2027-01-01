@@ -75,6 +75,7 @@ pub struct Hands {
     looked: RefCell<Option<(Element, Look)>>,
     asked_at: Instant,
     left: Option<planned::Left>,
+    unread: Option<String>,
 }
 
 #[derive(Default)]
@@ -85,6 +86,8 @@ struct ThisCall {
     holds: Option<String>,
     same_page: Option<bool>,
     went_out: bool,
+    stopped: Option<&'static str>,
+    unread: Option<String>,
     before: Option<Vec<Node>>,
     is_on_now: bool,
 }
@@ -99,6 +102,9 @@ enum Press {
 impl Field for Element {
     fn holds(&self) -> Holds {
         Element::holds(self, "AXValue")
+    }
+    fn value(&self) -> Option<String> {
+        self.text("AXValue")
     }
     fn is_gone(&self) -> bool {
         Element::holds(self, "AXRole") == Holds::Gone
@@ -135,11 +141,12 @@ impl Hands {
     pub fn new() -> Self {
         Element::whole_screen();
         let ignored = std::iter::successors(Some(std::process::id() as i32), |pid| parent_of(*pid)).collect();
-        Hands { ignored, readings: VecDeque::new(), last: 0, written: RefCell::new(Drafts::new()), looked: RefCell::default(), asked_at: Instant::now(), left: None }
+        Hands { ignored, readings: VecDeque::new(), last: 0, written: RefCell::new(Drafts::new()), looked: RefCell::default(), asked_at: Instant::now(), left: None, unread: None }
     }
 
     pub fn act(&mut self, call: Call, asked_at: Instant) -> Answered {
         self.asked_at = asked_at;
+        self.unread = None;
         let mut this = ThisCall::default();
         let result = if let Call::InPlan(step, order) = call {
             self.step(*step, order, &mut this)
@@ -147,8 +154,8 @@ impl Hands {
             self.left = None;
             self.done(call, &mut this)
         };
-        let ThisCall { on, look, lines, holds, same_page, went_out, .. } = this;
-        Answered { result, on, look, lines, holds, same_page, went_out }
+        let ThisCall { on, look, lines, holds, same_page, went_out, stopped, unread, .. } = this;
+        Answered { result, on, look, lines, holds, same_page, went_out, stopped, unread: unread.or_else(|| self.unread.take()) }
     }
 
     fn done(&mut self, call: Call, this: &mut ThisCall) -> Result<String, Failed> {
@@ -239,12 +246,13 @@ impl Hands {
     }
 
     fn see(&mut self) -> Result<(Reading, String), Failed> {
-        let Seen { sight, window, nodes, partial, blind } = look(&self.ignored, to_hands).map_err(|why| match why {
+        let Seen { sight, window, nodes, partial, blind, unread } = look(&self.ignored, to_hands).map_err(|why| match why {
             Unseen::NoPermission => Failed::new("no_permission", NOT_ALLOWED),
             Unseen::NoWindow => Failed::new("no_window", "No window is in front."),
             Unseen::Closed(app) => off_limits(app),
         })?;
         self.last += 1;
+        self.unread = unread;
         let names = names(&nodes);
         let text = listing(self.last, &nodes, &names);
         let limits = if blind || partial { "\nA part of this window could not be read. Do not guess what is there." } else { "" };

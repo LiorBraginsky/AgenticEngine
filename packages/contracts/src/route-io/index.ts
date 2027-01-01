@@ -50,6 +50,7 @@ import {
   ModelCatalogReply,
   type EngineSettings,
   type KeyRequest,
+  type OpenPlaceRequest,
   type LocalModelsQuery,
   type RemoteModelsQuery,
   type LocalModelsReply,
@@ -160,6 +161,7 @@ export interface RouteTypes {
   "settings.rules": { request: undefined; reply: RulesReply };
   "settings.rules-answer": { request: RuleAnswerRequest; reply: RulesReply };
   "settings.rules-edit": { request: RuleEditRequest; reply: RulesReply };
+  "settings.open": { request: OpenPlaceRequest; reply: undefined };
 
   "proactive.list": { request: OutboxQuery; reply: Outbox };
   "proactive.status": { request: undefined; reply: ProactiveStatus };
@@ -249,6 +251,7 @@ export const ROUTE_IO = Object.freeze({
   "settings.rules": settings({ 200: RulesReply }),
   "settings.rules-answer": settings({ 200: RulesReply }, "json"),
   "settings.rules-edit": settings({ 200: RulesReply }, "json"),
+  "settings.open": settings({ 204: null }, "json"),
 
   "proactive.list": proactive({ "2xx": Outbox }, "query"),
   "proactive.status": proactive({ "2xx": ProactiveStatus }, "none"),

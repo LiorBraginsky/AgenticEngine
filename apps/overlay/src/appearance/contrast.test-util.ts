@@ -60,3 +60,18 @@ export function lowestContrast(text: string, layers: readonly string[]): number 
     return (Math.max(ink, back) + 0.05) / (Math.min(ink, back) + 0.05);
   }));
 }
+
+function toOklab(rgb: Rgb): Rgb {
+  const [r, g, b] = rgb.map(toLinear) as unknown as Rgb;
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+  const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s];
+}
+
+const rgba = ({ rgb, alpha }: Paint): string => `rgba(${rgb.map((c) => (c * 255).toFixed(4)).join(", ")}, ${alpha.toFixed(4)})`;
+
+export const mixed = (one: string, other: string, percent: number): string =>
+  rgba({ rgb: fromOklab(blend(toOklab(flat(other).rgb), toOklab(flat(one).rgb), percent / 100)), alpha: 1 });
+
+export const sheer = (css: string, percent: number): string => rgba({ rgb: flat(css).rgb, alpha: (flat(css).alpha * percent) / 100 });

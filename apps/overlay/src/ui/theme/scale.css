@@ -28,6 +28,14 @@
   --ds-list-radius:   var(--ds-radius-group);
   --ds-list-inset:    12px;
 
+  --ds-btn-fade:      240ms;
+  --ds-btn-fade-main: 450ms;
+  --ds-btn-fall:      150ms;
+  --ds-btn-draw:      280ms;
+  --ds-btn-shake:     300ms;
+  --ds-btn-lift:      0 2px 10px;
+  --ds-btn-lift-main: 0 2px 12px;
+
   --ds-blur:          blur(30px) saturate(1.6);
   --ds-blur-light:    blur(20px);
 }

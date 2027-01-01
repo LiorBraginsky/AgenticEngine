@@ -11,8 +11,8 @@ import { finalCard, type CardFor } from "./final-card.js";
 import { approvalCardApp, STOP_WORK_TOOL } from "./approval-card.js";
 import type { CardWords } from "./catalog.js";
 import { appFromResource, boundAppToolResult, howItWent, isPlainObject, resultText, wrapResultText } from "./results.js";
-import { AT_ONCE, AT_WORK, NOT_ASKED, OVERTAKEN, SPEAKING, STOP_WORK, TURN_ON_TOOL, WAITS, turnOnTool, TurnOnInput } from "./work-tools.js";
-import { howItLeft, NOT_LOOKED_AT, REST_WAITS, runPlan } from "./plan.js";
+import { AT_ONCE, AT_WORK, NOT_ASKED, OVERTAKEN, STOPPED, SPEAKING, STOP_WORK, TURN_ON_TOOL, WAITS, turnOnTool, TurnOnInput } from "./work-tools.js";
+import { howItLeft, NOT_LOOKED_AT, REST_WAITS, runPlan, type StepWent } from "./plan.js";
 import type { Since } from "./interruptions.js";
 import { WORK_BUDGET_MS, WORK_CALLS_MAX, type Work } from "./work.js";
 
@@ -65,6 +65,13 @@ interface Entry {
   tool: ConnectorTool & { policy: Policy };
   wholeWork: CardWords | undefined;
 }
+
+interface Step {
+  inPlan: InPlan;
+  went: Omit<StepWent, "answer">;
+}
+
+type Cleared = Exclude<Judged, CardFor | { does: "stops" }>;
 
 export function askRefusal(toolName: string): string {
   return `the user has not allowed ${toolName} yet; ask them to allow it in Settings → Connectors`;
@@ -143,7 +150,6 @@ export class ConnectorTurn {
   private works: boolean;
   private begun: boolean;
   private started = false;
-  private step = { goesOn: false, wentOut: false, unknown: false };
   private finished: string | undefined;
   private readonly said: UserWords | undefined;
   private readonly wanted: Wanted;
@@ -237,19 +243,24 @@ export class ConnectorTurn {
 
   dispatch(name: string, input: unknown): Promise<string> {
     this.finished = undefined;
-    if (this.entries.get(name)?.wholeWork === undefined) return this.act(name, input);
-    const done = this.inLine.then(() => this.act(name, input));
+    const asked = this.port.approvals?.work.mark();
+    if (this.entries.get(name)?.wholeWork === undefined) return this.act(name, input, asked);
+    const done = this.inLine.then(() => this.act(name, input, asked));
     this.inLine = done.catch(() => undefined);
     return done;
   }
 
-  private async act(name: string, input: unknown, inPlan?: InPlan): Promise<string> {
+  private async act(name: string, input: unknown, asked: Since | undefined, step?: Step): Promise<string> {
     if (name === TURN_ON_TOOL) return this.offerToTurnOn(input);
     if (name === STOP_WORK_TOOL && this.stoppable) return this.stopWork();
     const e = this.entries.get(name);
     if (!e) return refusal("unknown tool");
-    if (e.tool.runsSteps) return this.doSteps(e, input);
+    return e.tool.runsSteps ? this.doSteps(e, input, asked) : this.decide(e, input, asked, step);
+  }
+
+  private async decide(e: Entry, input: unknown, asked: Since | undefined, step?: Step): Promise<string> {
     if (this.overtaken) return notRun(e, "overtaken", OVERTAKEN);
+    if (asked?.ended()) return notRun(e, "stopped", STOPPED);
     const gate = this.port.approvals;
     const whole = e.wholeWork !== undefined;
     let lookAsked = false;
@@ -257,20 +268,22 @@ export class ConnectorTurn {
     this.begun ||= whole;
     if (e.wholeWork && !this.covers(e)) {
       const wanted = this.wanted.work(e.connectorId, e.wholeWork.ask);
-      if (e.tool.readOnly ? !this.mayRead && (await wanted) : await wanted) {
+      if (!e.tool.readOnly || !this.mayRead) {
+        const wasAsked = await wanted;
         if (this.since?.saidMore()) return notRun(e, "overtaken", OVERTAKEN);
-        this.budget.extendTo(WORK_BUDGET_MS);
-        if (e.tool.readOnly) lookAsked = true;
-        else this.startWork(e);
+        if (asked?.ended()) return notRun(e, "stopped", STOPPED);
+        if (wasAsked) this.budget.extendTo(WORK_BUDGET_MS);
+        if (wasAsked && e.tool.readOnly) lookAsked = true;
+        else if (wasAsked) this.startWork(e);
       }
     }
     const allowed = whole && !e.tool.destructive && this.covers(e);
-    let cleared: Exclude<Judged, CardFor | { does: "stops" }> | undefined;
+    let cleared: Cleared | undefined;
     if (!allowed && (e.tool.policy === "ask" || (whole && e.tool.destructive))) {
       const since = gate?.work.mark();
-      const judged = await this.judged(e, input, inPlan);
+      const judged = await this.judged(e, input, step?.inPlan);
       if (since?.saidMore()) return notRun(e, "overtaken", OVERTAKEN);
-      if (inPlan && since?.beganToSpeak()) return notRun(e, "speaking", REST_WAITS);
+      if (step && since?.beganToSpeak()) return notRun(e, "speaking", REST_WAITS);
       if (judged.card) return this.askApproval(e, input, judged);
       if (judged.does === "stops") return this.notLookedAt(e, judged.told);
       if (since?.beganToSpeak()) return notRun(e, "speaking", SPEAKING);
@@ -286,15 +299,21 @@ export class ConnectorTurn {
     }
     const ms = Math.min(CALL_TIMEOUT_MS, this.budget.remaining());
     if (ms <= 0) return notRun(e, "no_time", budgetRefusal(e.connectorName));
+    return this.call(e, input, ms, cleared, step);
+  }
+
+  private async call(e: Entry, input: Record<string, unknown>, ms: number, cleared: Cleared | undefined, step: Step | undefined): Promise<string> {
+    const gate = this.port.approvals;
+    const whole = e.wholeWork !== undefined;
     this.calls++;
-    this.step.unknown = true;
+    if (step) step.went.unknown = true;
     this.working ||= whole;
     const started = performance.now();
     const took = (how: string): void => console.log(`[connectors] ${e.connectorId}/${e.tool.name} ${how} ${Math.round(performance.now() - started)} ms`);
     let result: unknown;
     try {
       if (whole && gate) {
-        const call = { threadId: this.threadId, connectorId: e.connectorId, connectorInstance: e.connectorInstance, toolName: e.tool.name, arguments: input, inPlan, ...(cleared?.does === "sends" ? { sends: true, seen: cleared.seen, ...(cleared.place ? { place: cleared.place } : {}) } : {}) };
+        const call = { threadId: this.threadId, connectorId: e.connectorId, connectorInstance: e.connectorInstance, toolName: e.tool.name, arguments: input, inPlan: step?.inPlan, ...(cleared?.does === "sends" ? { sends: true, seen: cleared.seen, ...(cleared.place ? { place: cleared.place } : {}) } : {}) };
         const done = await withTimeout(gate.run(call, ms), ms, "connector call");
         if (!done.ok) {
           took(`failed ${done.error}`);
@@ -316,21 +335,21 @@ export class ConnectorTurn {
     }
     if (!whole) this.mayRead = false;
     const left = howItLeft(result);
-    this.step = { ...left, wentOut: left.wentOut && cleared?.does === "sends", unknown: false };
+    if (step) step.went = { ...left, wentOut: left.wentOut && cleared?.does === "sends", unknown: false };
     const flat = resultText(result);
     took(howItWent(result, flat.isError));
     if (e.tool.appUri && !flat.isError) this.lastApp = { entry: e, input, result };
     return wrapResultText(e.connectorName, flat, whole ? AT_WORK : undefined);
   }
 
-  private async doSteps(e: Entry, input: unknown): Promise<string> {
+  private async doSteps(e: Entry, input: unknown, asked: Since | undefined): Promise<string> {
     const own = [...this.entries].filter(([, { connectorId }]) => connectorId === e.connectorId);
     const known = new Map(own.flatMap(([name, { tool }]) => [[name, { name, tool }] as const, [tool.name, { name, tool }] as const]));
     const since = this.port.approvals?.work.mark();
     const act = async (name: string, args: Record<string, unknown>, inPlan: InPlan) => {
-      this.step = { goesOn: false, wentOut: false, unknown: false };
-      const answer = await this.act(name, args, inPlan);
-      return { answer, ...this.step };
+      const step: Step = { inPlan, went: { goesOn: false, wentOut: false, unknown: false } };
+      const answer = await this.act(name, args, asked, step);
+      return { answer, ...step.went };
     };
     const plan = await runPlan(input, { known, act, speechBegan: () => since?.beganToSpeak() === true });
     this.finished = "say" in plan ? plan.say : undefined;

@@ -126,6 +126,10 @@ impl Element {
         self.get(attribute).map_or_else(|| self.holds(attribute) == Holds::Silent, |v| v.downcast_ref::<CFBoolean>().is_some_and(CFBoolean::as_bool))
     }
 
+    pub fn blocks_its_app(&self) -> bool {
+        self.kind().role == "AXSheet" || self.may_be_on("AXModal")
+    }
+
     pub fn get_all(&self, attributes: &CFArray<CFString>) -> Option<Values> {
         let mut values: *const CFArray = null();
         let err = unsafe { self.0.copy_multiple_attribute_values(attributes.as_ref(), AXCopyMultipleAttributeOptions(0), NonNull::from(&mut values)) };

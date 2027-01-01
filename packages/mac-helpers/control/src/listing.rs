@@ -71,7 +71,6 @@ pub fn listing(reading: u64, nodes: &[Node], names: &[Name]) -> String {
             None => stack.push((n, 0)),
         }
     }
-    stack.reverse();
     let mut lines: Vec<(usize, String)> = Vec::new();
     while let Some((n, depth)) = stack.pop() {
         let node = &nodes[n];
@@ -375,6 +374,15 @@ mod tests {
         }
         let text = listing(3, &nodes, &names(&nodes));
         assert!(text.contains("3-400 text area") && text.contains("3-401 button \"Send\""));
+    }
+
+    #[test]
+    fn a_small_window_over_a_long_page_comes_first_and_always_fits() {
+        let mut nodes = vec![node(0, None, "AXWindow", "Page", ""), node(1, None, "AXWindow", "Translate?", "")];
+        nodes.extend((2..400).map(|n| node(n, Some(0), "AXButton", &format!("item {n} {}", "word ".repeat(20)), "")));
+        nodes.push(node(400, Some(1), "AXButton", "No thanks", ""));
+        let text = listing(3, &nodes, &names(&nodes));
+        assert!(text.starts_with("3-1 window \"Translate?\"\n  3-400 button \"No thanks\"\n3-0 window \"Page\"\n"), "{}", &text[..120]);
     }
 
     #[test]

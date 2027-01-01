@@ -118,7 +118,7 @@ test("Grok's voice says the same about kept data as its chat, and starts with a 
   const kept = CHAT_CONNECTIONS.find((c) => c.id === "xai")?.rows[0]?.dataCondition;
   if (!kept) throw new Error("the chat says nothing about kept data");
   const grok = listed(connections(SPEECH_ADAPTERS), "xai");
-  expect(grok?.terms).toEqual({ text: `xAI keeps your requests and its replies for ${kept.keptDays} days, unless ${kept.setting} is on in ${kept.changeIn}.`, at: kept.changeAt, brief: expect.objectContaining({ badge: `Usually kept ${kept.keptDays} days`, line: "xAI asks: send no personal data" }) });
+  expect(grok?.terms).toEqual({ text: `xAI keeps your requests and its replies for ${kept.keptDays} days, unless ${kept.setting} is on in ${kept.changeIn}. It asks you not to send personal data unless that is on.`, at: kept.changeAt, brief: expect.objectContaining({ badge: `Usually kept ${kept.keptDays} days`, line: "xAI asks: send no personal data" }) });
   expect(grok?.starter).toMatchObject({ id: "eve", name: "Eve" });
   expect(grok?.starter?.languages).toContain("en");
   expect(grok?.starter?.languages).not.toContain("uk");

@@ -27,13 +27,13 @@ function languageOf(tag: string | null | undefined): string {
 }
 
 const termsOf = ({ company, keptDays, setting, changeIn, changeAt }: DataCondition): ServiceTerms => ({
-  text: `${company} keeps your requests and its replies for ${keptDays} days, unless ${setting} is on in ${changeIn}.`,
+  text: `${company} keeps your requests and its replies for ${keptDays} days, unless ${setting} is on in ${changeIn}. It asks you not to send personal data unless that is on.`,
   at: changeAt,
   brief: {
     badge: `Usually kept ${keptDays} days`,
     line: `${company} asks: send no personal data`,
     points: [
-      { title: "What is kept", text: `Your requests and its replies, for ${keptDays} days. ${company} asks you to leave personal data out.` },
+      { title: "What is kept", text: `Your requests and its replies, for ${keptDays} days. ${company} asks you to leave personal data out unless ${setting} is on.` },
       { title: `With ${setting} on`, text: `${company} doesn't save what you send. The setting is in ${changeIn}.` },
     ],
   },

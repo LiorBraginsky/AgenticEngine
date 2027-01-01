@@ -144,6 +144,19 @@ pub fn real_window(shown: &[Rect], windows: impl FnOnce() -> Vec<Rect>) -> usize
     shown.iter().position(|r| windows.iter().any(|w| w.close_to(r, SAME_WINDOW))).unwrap_or(0)
 }
 
+pub fn lies_over(small: &Rect, large: &Rect) -> bool {
+    let (x, y) = (small.x + small.w / 2.0, small.y + small.h / 2.0);
+    small.area() < large.area() && (large.x..large.x + large.w).contains(&x) && (large.y..large.y + large.h).contains(&y)
+}
+
+pub fn main_under(shown: &[Rect], top: usize, main: impl FnOnce() -> Option<Rect>) -> usize {
+    if top + 1 >= shown.len() {
+        return top;
+    }
+    let Some(main) = main().filter(|m| !m.close_to(&shown[top], SAME_WINDOW)) else { return top };
+    (top + 1..shown.len()).find(|i| shown[*i].close_to(&main, SAME_WINDOW) && lies_over(&shown[top], &shown[*i])).unwrap_or(top)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -248,5 +261,19 @@ mod tests {
         assert_eq!(real_window(&[sheet, small], || vec![sheet, small]), 0);
         assert_eq!(real_window(&[list, safari], Vec::new), 0);
         assert_eq!(real_window(&[safari], || panic!("one window needs no question")), 0);
+    }
+
+    #[test]
+    fn a_bubble_over_the_main_window_gives_way_to_it() {
+        let (bubble, page, other) = (r(900.0, 90.0, 380.0, 150.0), r(100.0, 25.0, 1200.0, 800.0), r(50.0, 50.0, 900.0, 700.0));
+        assert_eq!(main_under(&[bubble, page, other], 0, || Some(page)), 1);
+        assert_eq!(main_under(&[bubble, other, page], 0, || Some(page)), 2);
+        assert_eq!(main_under(&[page, other], 0, || Some(page)), 0);
+        assert_eq!(main_under(&[other, page], 0, || Some(other)), 0);
+        assert_eq!(main_under(&[page, bubble], 0, || Some(bubble)), 0);
+        let beside = r(1400.0, 90.0, 380.0, 150.0);
+        assert_eq!(main_under(&[beside, page], 0, || Some(page)), 0);
+        assert_eq!(main_under(&[bubble, page], 0, || None), 0);
+        assert_eq!(main_under(&[page], 0, || panic!("one window needs no question")), 0);
     }
 }

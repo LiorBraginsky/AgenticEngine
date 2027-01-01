@@ -1,5 +1,5 @@
 import { DEFAULT_LIMIT_ACTION, HELD_GROUPS, heldBy, type HeldGroup, heldText, holdsWork, LIMIT_CHOICES, LIMIT_KEYS, type LimitAction, type LimitKey, limitText, type MonthLimits, monthName, monthStart, reachedLimits, SPEND_GROUPS, spendOf, type Spend, type SpendGroup, type UsageReply, withMark } from "@agentic/contracts";
-import { button, dropdown, el, segments, type Dropdown, type DropdownOption, type Segment } from "../ui/index.js";
+import { button, dropdown, el, segments, tooltip, type Dropdown, type DropdownOption, type Segment } from "../ui/index.js";
 import { loadUsage, type SettingsApiDeps, type UsageResult } from "./api.js";
 import { row, setting } from "./dom.js";
 import { nameOf } from "./index-of-settings.js";
@@ -12,6 +12,11 @@ const ABOUT: Readonly<Record<SpendGroup, string>> = {
   conversation: "What you ask and hear",
   memory: "Facts and summaries",
 };
+
+const COUNTED = [
+  { title: "Not counted", text: "Models on this Mac and subscriptions." },
+  { title: "Amounts", text: "Estimates from public prices." },
+];
 
 const ACTIONS: readonly Segment<LimitAction>[] = [
   { value: "tell", label: "Only tell me" },
@@ -94,7 +99,7 @@ export interface MonthLimit {
 
 function kindsText(limits: MonthLimits, spent: Spend["usd"] | undefined, month: string, paid: readonly HeldGroup[]): string {
   const own = SPEND_GROUPS.flatMap((key) => (limits.usd[key] === undefined ? [] : [{ key, limit: limits.usd[key] }]));
-  if (own.length === 0) return "Tasks, conversation and memory have no limits of their own";
+  if (own.length === 0) return "No limits for tasks, conversation, memory";
   const reached = spent === undefined ? [] : reachedLimits(limits, spent).map((r) => r.key);
   const waiting = paid.filter((g) => own.some(({ key, limit }) => key === g && reached.includes(key) && holdsWork(limits, month, key, limit)));
   const each = own.map(({ key, limit }) => `${WORK_NAMES[key]} ${limitText(limit)}${reached.includes(key) ? ", reached" : ""}`).join(" · ");
@@ -105,10 +110,12 @@ export function mountMonthLimit(host: HTMLElement, kinds: HTMLElement, { edit, n
   let read: Parameters<MonthLimit["count"]>[0] | undefined;
   let limits: MonthLimits | undefined;
   const total = el("div", "lm-total");
-  const who = el("div", "lm-when", ["Paid by your keys. Models on this Mac are free"]);
+  const who = el("div", "lm-when", ["Paid by your keys"]);
   const part = limitPart("total", edit);
+  const text = el("div", "lm-band-text", [tooltip(total, { about: "this month", points: [{ title: "On this Mac", text: "Models on this Mac are free." }] }), who]);
+  text.dataset["tipRow"] = "";
   host.replaceChildren(setting("limit-total", el("div", "lm-band", [
-    el("div", "lm-band-row", [el("div", "lm-band-text", [total, who]), el("div", "lm-band-pick", [el("span", undefined, [nameOf("limit-total")]), part.pick.el])]),
+    el("div", "lm-band-row", [text, el("div", "lm-band-pick", [el("span", undefined, [nameOf("limit-total")]), part.pick.el])]),
     part.bar,
     part.held,
   ])));
@@ -165,8 +172,8 @@ export function mountLimitsPanel(host: HTMLElement, { api, edit, now = () => new
   const unknown = el("span");
   host.replaceChildren(
     problem,
-    el("div", undefined, [...rows, row("limit-reached", actions.el, "Tasks and memory can pause. Talking never stops by itself")]),
-    el("p", "lm-foot", ["Only models you pay for by key are counted. Models on this Mac and subscriptions are not. Amounts are estimates from public prices.", unknown]),
+    el("div", undefined, [...rows, row("limit-reached", actions.el, "Talking never stops by itself", nameOf("limit-reached"), [{ title: "What can pause", text: "Tasks and memory can pause. Talking never stops by itself." }])]),
+    el("p", "lm-foot", [tooltip(el("span", undefined, ["Counts only models paid by key."]), { about: "what is counted", points: COUNTED }), unknown]),
   );
   problem.hidden = true;
 

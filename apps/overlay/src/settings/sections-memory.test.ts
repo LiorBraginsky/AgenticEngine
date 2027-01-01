@@ -32,7 +32,8 @@ test("two switches, off without an answer, and the model that writes the notes",
 test("each switch says what it does", () => {
   const { el } = mount({ facts: null, summaries: null });
   const help = [...el.querySelectorAll(".ds-switch")].map((s) => el.querySelector(`#${s.getAttribute("aria-describedby")}`)?.textContent);
-  expect(help).toEqual([expect.stringContaining("your name or your plans"), expect.stringContaining("Your AI gets your conversations")]);
+  expect(help).toEqual([expect.stringContaining("your name or your plans"), "Your AI reads your conversations"]);
+  expect(mount({ facts: null, summaries: "on" }).el.textContent).toContain("Turning off erases the current page");
 });
 
 test("a switch changes only its own answer", () => {

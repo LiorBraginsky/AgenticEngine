@@ -25,6 +25,7 @@ const REASONS: Readonly<Record<string, string>> = {
 function whyQuiet({ level, checks }: ProactiveStatus): string | undefined {
   const check = checks.find((c) => c.state === "blocked") ?? checks.find((c) => c.state === "unknown");
   if (check === undefined) return undefined;
+  if (check.state === "unknown" && check.id === "private_audio") return "Can't tell if headphones are on.";
   if (check.state === "unknown") return `Can't check on this Mac yet: ${check.label}.`;
   if (check.id === "level") return level === "once" ? "It is set to ask each time." : "Speak first is set to Never.";
   return REASONS[check.id] ?? "One of the checks says not now.";

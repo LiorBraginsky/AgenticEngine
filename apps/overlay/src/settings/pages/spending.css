@@ -23,5 +23,6 @@
 .us-name small { display: block; margin-top: 2px; font-size: var(--ds-text-caption); line-height: 1.4; color: var(--ds-text-2); }
 .us-share { color: var(--ds-text-2); }
 .us-line strong { min-width: 60px; font-weight: 600; text-align: right; }
-.us-foot { max-width: 72ch; margin-top: 14px; font-size: var(--ds-text-caption); line-height: 1.45; color: var(--ds-text-2); }
+.us-about { margin-top: 14px; }
+.us-foot { max-width: 72ch; font-size: var(--ds-text-caption); line-height: 1.45; color: var(--ds-text-2); }
 .us-note { color: var(--ds-text-2); }

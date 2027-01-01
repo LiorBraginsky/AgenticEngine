@@ -205,7 +205,7 @@ test("a time without calls says so and keeps the choice", async () => {
   await p.panel.refresh();
   expect(p.words(".us-body, .us-foot")).toStrictEqual([
     "Nothing in this time.",
-    "Amounts are estimates from public prices, so your bill may differ. Cloud voice has no known price and is not in the sum. Counted on this Mac since November 3, 2026.",
+    "Amounts are estimates. Counted on this Mac since November 3, 2026.",
   ]);
   expect([...p.body.querySelectorAll<HTMLInputElement>("input:checked")].map((n) => n.value)).toContain("month");
   p.pick("year");

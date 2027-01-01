@@ -1,0 +1,5 @@
+{
+  "content": [{ "type": "text", "text": "Typed." }],
+  "isError": false,
+  "_meta": { "engine": { "code": null, "on": "AXTextArea in page", "same_page": false, "stopped": "unread", "unread": "AXGroup/AXApplicationLog 46% holds 3 in page" } }
+}

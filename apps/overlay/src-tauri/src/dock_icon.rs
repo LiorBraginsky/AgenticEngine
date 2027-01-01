@@ -66,4 +66,20 @@ mod tests {
             assert!((0.33..0.40).contains(&edge), "{edge}");
         }
     }
+
+    fn kinds(icns: &[u8]) -> Vec<&str> {
+        let mut kinds = Vec::new();
+        let mut at = 8;
+        while at < icns.len() {
+            kinds.push(std::str::from_utf8(&icns[at..at + 4]).unwrap());
+            at += u32::from_be_bytes(icns[at + 4..at + 8].try_into().unwrap()) as usize;
+        }
+        kinds
+    }
+
+    #[test]
+    fn the_bundle_icon_starts_at_64_pixels_because_macos_puts_smaller_ones_on_a_grey_plate() {
+        let icns = include_bytes!("../icons/icon.icns");
+        assert_eq!(kinds(icns), ["ic12", "ic07", "ic13", "ic08", "ic14", "ic09", "ic10"]);
+    }
 }

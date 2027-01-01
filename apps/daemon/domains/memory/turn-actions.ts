@@ -16,7 +16,7 @@ export class ReplyActionLog {
     const replies = this.threads.get(threadId) ?? new Map<string, readonly TurnAction[]>();
     this.threads.delete(threadId);
     this.threads.set(threadId, replies);
-    replies.set(messageId, actions.map((a) => ({ tool: a.tool, outcome: a.outcome })));
+    replies.set(messageId, actions.map((a) => ({ tool: a.tool, outcome: a.outcome, ...(a.label?.kind === "connector" ? { label: a.label } : {}) })));
     while (replies.size > MAX_REPLIES_PER_THREAD) replies.delete(replies.keys().next().value!);
     while (this.threads.size > MAX_THREADS) this.threads.delete(this.threads.keys().next().value!);
   }

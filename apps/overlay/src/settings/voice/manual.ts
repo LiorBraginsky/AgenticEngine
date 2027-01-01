@@ -1,27 +1,23 @@
 import { betterListening, offered, rankFor, unheard } from "../../onboarding/model-rank.js";
 import { hearsFirst, listensWith, modelKnows } from "@agentic/contracts";
-import { button, iconButton } from "../../ui/index.js";
-import { block, h, setting } from "../dom.js";
+import { button } from "../../ui/index.js";
+import { h } from "../dom.js";
 import { nameOf } from "../index-of-settings.js";
 import type { VoiceLanguage, VoiceModel } from "../types.js";
-import { addLanguageRow } from "./add-language.js";
-import { listed, pickListening, removeLanguage, speaksWith, tableLanguages, type VoiceSettings } from "./choices.js";
+import { listed, pickListening, speaksWith, tableLanguages } from "./choices.js";
 import type { Screen } from "./live.js";
 import { type LoadQuery } from "./load.js";
 import { loadControl, modelNote } from "./load-control.js";
 import { inUse, tile } from "./menu.js";
 import { languageName, modelOf } from "./models-text.js";
 import { speakerPicker } from "./speaker.js";
+import { keepMode } from "./setup.js";
 import { helperIds } from "./stage.js";
 
 export const DOWNLOADS_NOTE = "A model you pick here downloads right away. To delete the one in use, pick another first.";
 
 type Side = "listen" | "speak";
-const SIDE_NAMES: Readonly<Record<Side, "listens-with" | "speaks-with">> = { listen: "listens-with", speak: "speaks-with" };
-
-export function pin(voice: VoiceSettings): void {
-  voice.mode ??= "manual";
-}
+const SIDE_NAMES: Readonly<Record<Side, string>> = { listen: "Listens with", speak: "Speaks with" };
 
 function optionsFor(s: Screen, side: Side, row: VoiceLanguage, current: string): VoiceModel[] {
   const models = s.view.catalog.voiceModels;
@@ -33,12 +29,12 @@ function modelTile(s: Screen, side: Side, row: VoiceLanguage): HTMLElement {
   const key = `${side} ${row}`;
   const current = side === "listen" ? listensWith(s.voice, row) : speaksWith(s.voice, row);
   const model = modelOf(s, current);
-  const label = `${languageName(row)}, ${nameOf(SIDE_NAMES[side]).toLowerCase()}`;
+  const label = `${languageName(row)}, ${SIDE_NAMES[side].toLowerCase()}`;
   const query: LoadQuery = { ids: [current], ...(side === "listen" && row === "en" ? { helpers: helperIds(s) } : {}) };
   const options = optionsFor(s, side, row, current);
   const choose = (id: string): void => {
     s.edit((voice) => {
-      pin(voice);
+      keepMode(voice);
       if (side === "listen") pickListening(voice, [row], id);
       else voice.tts.languages[row] = id;
     }, `menu ${key}`);
@@ -60,28 +56,24 @@ function modelTile(s: Screen, side: Side, row: VoiceLanguage): HTMLElement {
         ...(i === 0 && m.id !== current ? { aside: "Recommended" } : {}),
         pick: () => choose(m.id),
       })) }],
-      pinned: [{ id: "all-models", label: `${nameOf("voice-models")}…`, pick: () => s.openLibrary(side === "listen" ? "stt" : "tts") }],
+      pinned: [{ id: "all-models", label: `${nameOf("voice-models")}…`, pick: () => s.openLibrary(side === "listen" ? "stt" : "tts", `menu ${key}`) }],
     }),
   });
 }
 
-function tableRow(s: Screen, row: VoiceLanguage): HTMLElement {
+function tableRow(s: Screen, row: VoiceLanguage, remove: HTMLElement | null): HTMLElement {
   const name = languageName(row);
-  const remove = row === "en" ? null : iconButton("x", `Remove ${name}`, {
-    onClick: () => s.edit((voice) => { pin(voice); removeLanguage(voice, row); }, "add-language"),
-    attrs: { "data-remove-voice": row },
-  });
   return h("div", { className: "v-table-row", attrs: { role: "row", "data-language": row } }, [
     h("div", { className: "v-cell-name", attrs: { role: "rowheader" } }, [
       h("span", { className: "field-label", text: name }),
     ]),
     ...(["listen", "speak"] as const).map((side) =>
-      setting(SIDE_NAMES[side], h("div", { className: "v-cell", attrs: { role: "cell" } }, [h("span", { className: "v-cap hint", text: nameOf(SIDE_NAMES[side]) }), modelTile(s, side, row)]))),
+      h("div", { className: "v-cell", attrs: { role: "cell" } }, [h("span", { className: "v-cap hint", text: SIDE_NAMES[side] }), modelTile(s, side, row)])),
     h("div", { className: "v-cell-end", attrs: { role: "cell" } }, [remove]),
   ]);
 }
 
-function hearingNotes(s: Screen, languages: readonly VoiceLanguage[]): (HTMLElement | null)[] {
+export function hearingNotes(s: Screen, languages: readonly VoiceLanguage[]): (HTMLElement | null)[] {
   const first = hearsFirst(s.voice);
   const ears = modelOf(s, first);
   const deaf = ears === undefined ? [] : unheard(ears, languages);
@@ -93,7 +85,7 @@ function hearingNotes(s: Screen, languages: readonly VoiceLanguage[]): (HTMLElem
   const them = deaf.length === 1 ? "it" : "them";
   const swap = better === undefined ? null : button(`Use ${better.label}`, {
     onClick: () => {
-      s.edit((voice) => { pin(voice); pickListening(voice, languages.filter((l) => deaf.includes(l) || !others.includes(l)), better.id); }, "menu listen en");
+      s.edit((voice) => { keepMode(voice); pickListening(voice, languages.filter((l) => deaf.includes(l) || !others.includes(l)), better.id); }, "menu listen en");
       s.fetch([better.id]);
     },
   });
@@ -113,18 +105,11 @@ function hearingNotes(s: Screen, languages: readonly VoiceLanguage[]): (HTMLElem
   ];
 }
 
-export function manual(s: Screen): HTMLElement {
-  const languages = tableLanguages(s.voice);
+export function languageTable(s: Screen, languages: readonly VoiceLanguage[], removeOf: (s: Screen, l: VoiceLanguage) => HTMLElement | null): HTMLElement {
   const head = h("div", { className: "v-table-row v-table-head", attrs: { role: "row" } }, [
     h("span", { className: "v-hidden", text: "Language", attrs: { role: "columnheader" } }),
-    h("span", { className: "hint", text: nameOf("listens-with"), attrs: { role: "columnheader" } }),
-    h("span", { className: "hint", text: nameOf("speaks-with"), attrs: { role: "columnheader" } }),
+    h("span", { className: "hint", text: SIDE_NAMES.listen, attrs: { role: "columnheader" } }),
+    h("span", { className: "hint", text: SIDE_NAMES.speak, attrs: { role: "columnheader" } }),
   ]);
-  return block("Languages", [
-    h("div", { className: "v-table", attrs: { role: "table", "aria-label": "Languages" } }, [head, ...languages.map((row) => tableRow(s, row))]),
-    addLanguageRow(s, languages),
-    h("p", { className: "hint", attrs: { "data-note": "other-languages" }, text: "If an answer is in another language, the voice you are talking with says it when it can. Otherwise the macOS voice does." }),
-    ...hearingNotes(s, languages),
-    h("p", { className: "hint", attrs: { "data-note": "downloads" }, text: DOWNLOADS_NOTE }),
-  ]);
+  return h("div", { className: "v-table", attrs: { role: "table", "aria-label": nameOf("spoken-languages") } }, [head, ...languages.map((row) => tableRow(s, row, removeOf(s, row)))]);
 }

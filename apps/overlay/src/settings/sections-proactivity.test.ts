@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { listOn } from "../ui/dropdown/dropdown.test-util.js";
 import { createSettingsController } from "./controller.js";
-import { proactivitySection } from "./sections-voice.js";
+import { proactivityPage } from "./sections-voice.js";
 import { revisioned, sampleView } from "./fixtures.test-util.js";
 import type { ProactiveStatus } from "../proactive/api.js";
 import type { EngineSettings } from "./types.js";
@@ -47,7 +47,7 @@ function mount(s: ProactiveStatus | null, proactive = true, saveOk = true, chang
   };
   host = document.createElement("div");
   document.body.appendChild(host);
-  host.append(proactivitySection(view, draft, cb));
+  host.append(...proactivityPage(view, draft, cb));
   return { edits, calls };
 }
 

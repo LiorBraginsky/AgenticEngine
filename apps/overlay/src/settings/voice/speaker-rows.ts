@@ -67,8 +67,8 @@ function rowsOf(s: Screen, model: VoiceModel & { voices: readonly Speaker[] }, w
       content: () => ({ groups: [{ rows: here.map((v) => ({ id: v.id, label: voiceName(v), ...inUse(v.id === now.id), side: listen(v, "list"), pick: () => save(v, voiceMenu) })) }] }),
     });
   return [
-    ...(language === null ? [] : [setting("speaks-with", field("Voice language", language, hint("The language this voice speaks best.")))]),
-    setting("speaks-with", field("Voice", voice, hint(alsoSpeaks(now.lang, spoken)))),
+    ...(language === null ? [] : [setting("voice-sound", field("Voice language", language, hint("The language this voice speaks best.")))]),
+    setting("voice-sound", field("Voice", voice, hint(alsoSpeaks(now.lang, spoken)))),
   ];
 }
 

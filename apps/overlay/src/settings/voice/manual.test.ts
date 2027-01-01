@@ -1,18 +1,20 @@
 import { afterEach, expect, test } from "bun:test";
 import { VOICE_LANGUAGES, VOICE_MODELS } from "@agentic/contracts";
+import { pointsIn } from "../../ui/tooltip/tooltip.test-util.js";
 import { neededModels } from "./choices.js";
 import { closePages, openVoice, picks, type VoicePageUnderTest } from "./voice-page.test-util.js";
 
 afterEach(closePages);
 
-const rows = (p: VoicePageUnderTest) => [...p.main().querySelectorAll<HTMLElement>("[data-language]")].map((r) => r.dataset["language"]);
-const tile = (p: VoicePageUnderTest, key: string) => p.main().querySelector(`[data-tile="${key}"] .dd-value`)?.textContent;
-const recommended = (p: VoicePageUnderTest) => [...p.main().querySelectorAll<HTMLElement>("[data-pick]")].filter((x) => x.textContent?.includes("Recommended")).map((x) => x.dataset["pick"]);
+const rows = (p: VoicePageUnderTest) => [...p.languages().querySelectorAll<HTMLElement>("[data-language]")].map((r) => r.dataset["language"]);
+const notes = (p: VoicePageUnderTest) => pointsIn(p.languages().querySelector('[data-note="languages"]')).map((x) => x.text);
+const tile = (p: VoicePageUnderTest, key: string) => p.languages().querySelector(`[data-tile="${key}"] .dd-value`)?.textContent;
+const recommended = (p: VoicePageUnderTest) => [...p.languages().querySelectorAll<HTMLElement>("[data-pick]")].filter((x) => x.textContent?.includes("Recommended")).map((x) => x.dataset["pick"]);
 
 test("English stands alone and cannot be removed until the user adds a language", async () => {
   const p = await openVoice({ voice: { mode: "manual" } });
   expect(rows(p)).toEqual(["en"]);
-  expect(p.main().querySelector("[data-remove-voice]")).toBeNull();
+  expect(p.languages().querySelector("[data-remove-voice]")).toBeNull();
   await p.click("add-language");
   expect(document.activeElement?.getAttribute("aria-label")).toBe("Find a language");
   expect([...picks(p)].sort()).toEqual(VOICE_LANGUAGES.filter((l) => l !== "en").sort());
@@ -40,7 +42,7 @@ test("a language is found by its English or its own name, added with its voice, 
 test("removing a language takes its voice and its listening model, and nothing else", async () => {
   const p = await openVoice({ voice: { mode: "manual", listen: { uk: "parakeet-tdt-0.6b-v3-uk", en: "parakeet-tdt-0.6b-v3" }, tts: { default: "macos-say", languages: { en: "kokoro-en", uk: "holos-uk", pl: "macos-say" } } } });
   expect(rows(p)).toEqual(["en", "pl", "uk"]);
-  p.main().querySelector<HTMLElement>('[data-remove-voice="uk"]')!.click();
+  p.languages().querySelector<HTMLElement>('[data-remove-voice="uk"]')!.click();
   await p.c.flush();
   expect(p.voice()).toMatchObject({ listen: { en: "parakeet-tdt-0.6b-v3" }, tts: { default: "macos-say", languages: { en: "kokoro-en", pl: "macos-say" } } });
   expect(p.voice().tts.languages).not.toHaveProperty("uk");
@@ -57,7 +59,7 @@ test("a tile offers only voices that speak its language, and picking one sets th
   expect(p.voice().tts).toEqual({ default: "macos-say", languages: { en: "kokoro-en", uk: "zonos3-mini" } });
   expect(p.posts).toEqual([{ path: "/settings/voice-models/download", body: { model: "zonos3-mini" } }]);
   expect(document.activeElement).toBe(p.named("menu speak uk"));
-  expect(p.main().querySelector('[data-note="downloads"]')?.textContent).toBe("A model you pick here downloads right away. To delete the one in use, pick another first.");
+  expect(notes(p)).toContain("A model you pick here downloads right away. To delete the one in use, pick another first.");
 });
 
 test("a language's own listening model is saved for it, and the model that hears first means no entry", async () => {
@@ -65,7 +67,7 @@ test("a language's own listening model is saved for it, and the model that hears
   expect(p.voice()).not.toHaveProperty("listen");
   await p.choose("listen uk", "parakeet-tdt-0.6b-v3-uk");
   expect(p.voice()).toMatchObject({ stt: "whisper-large-v3-turbo", listen: { uk: "parakeet-tdt-0.6b-v3-uk" } });
-  expect(p.main().querySelector('[data-note="heard-twice"]')?.textContent).toStartWith("Ukrainian has a different listening model.");
+  expect(p.languages().querySelector('[data-note="heard-twice"]')?.textContent).toStartWith("Ukrainian has a different listening model.");
   await p.choose("listen uk", "whisper-large-v3-turbo");
   expect(p.voice()).not.toHaveProperty("listen");
   await p.choose("listen uk", "parakeet-tdt-0.6b-v3-uk");
@@ -98,9 +100,9 @@ test("the fine-tune for one language is offered only to that language", async ()
 test("a language the first model does not know is named, with the model that does", async () => {
   const voice = { mode: "manual" as const, stt: "parakeet-tdt-0.6b-v3" };
   const heard = await openVoice({ voice: { ...voice, tts: { default: "macos-say", languages: { en: "kokoro-en", de: "macos-say" } } } });
-  expect(heard.main().querySelector('[data-note="unheard"]')).toBeNull();
+  expect(heard.languages().querySelector('[data-note="unheard"]')).toBeNull();
   const p = await openVoice({ voice: { ...voice, tts: { default: "macos-say", languages: { en: "kokoro-en", ja: "macos-say" } } } });
-  const note = p.main().querySelector<HTMLElement>('[data-note="unheard"]')!;
+  const note = p.languages().querySelector<HTMLElement>('[data-note="unheard"]')!;
   expect(note.textContent).toContain("hears you first and does not know Japanese, so Engine may not notice when you speak it.");
   note.querySelector("button")!.click();
   await p.c.flush();
@@ -114,15 +116,15 @@ test("an added language is heard by a chosen model that knows it, never by one t
   const add = async (name: string): Promise<void> => { await p.click("add-language"); await p.find(name); p.pickRow(picks(p)[0]!).click(); await p.c.flush(); };
   await add("Japanese");
   expect(p.voice()).toMatchObject({ stt: "whisper-large-v3-turbo", listen: { de: "parakeet-tdt-0.6b-v3" } });
-  p.main().querySelector<HTMLElement>('[data-remove-voice="de"]')!.click();
+  p.languages().querySelector<HTMLElement>('[data-remove-voice="de"]')!.click();
   await p.c.flush();
   expect(p.voice()).not.toHaveProperty("listen");
 });
 
 test("a saved model that does not know its language is named, with the one that hears instead", async () => {
   const p = await openVoice({ voice: { mode: "manual", stt: "parakeet-tdt-0.6b-v3", listen: { en: "whisper-large-v3-turbo" }, tts: { default: "macos-say", languages: { en: "pokka", ja: "macos-say" } } } });
-  expect(p.main().querySelector('[data-note="unfit"]')?.textContent).toMatch(/^The listening model of Japanese does not know that language, so Whisper/);
-  expect(p.main().querySelector('[data-note="heard-twice"]')).toBeNull();
+  expect(p.languages().querySelector('[data-note="unfit"]')?.textContent).toMatch(/^The listening model of Japanese does not know that language, so Whisper/);
+  expect(p.languages().querySelector('[data-note="heard-twice"]')).toBeNull();
   expect(neededModels(p.voice(), "manual").hear).toEqual(["whisper-large-v3-turbo"]);
 });
 
@@ -130,8 +132,8 @@ test("a saved Automatic choice shows as the model of every language it served, a
   const p = await openVoice({ voice: { mode: "manual", stt: "parakeet-tdt-0.6b-v3", listen: { uk: "parakeet-tdt-0.6b-v3-uk" }, tts: { default: "zonos3-mini", languages: { en: "pokka", uk: "pokka", pl: "macos-say" } } } });
   const label = (id: string) => VOICE_MODELS.find((m) => m.id === id)?.label;
   expect(["en", "pl", "uk"].map((l) => tile(p, `listen ${l}`))).toEqual([label("parakeet-tdt-0.6b-v3"), label("parakeet-tdt-0.6b-v3"), label("parakeet-tdt-0.6b-v3-uk")]);
-  expect(p.main().querySelector(".v-table")?.textContent).not.toMatch(/Automatic|ZONOS/);
-  expect(p.main().querySelector('[data-note="other-languages"]')?.textContent).toContain("the voice you are talking with says it when it can");
+  expect(p.languages().querySelector(".v-table")?.textContent).not.toMatch(/Automatic|ZONOS/);
+  expect(notes(p).join(" ")).toContain("the voice you are talking with says it when it can");
 });
 
 test("a menu closes on Escape and on a press outside, and its last item opens Get more voice models", async () => {
@@ -167,7 +169,7 @@ test("only one list is open at a time, and removing its language closes it", asy
   await p.click("menu listen uk");
   await p.click("menu speak uk");
   expect(p.host.querySelectorAll(".dd-panel[data-open]")).toHaveLength(1);
-  p.main().querySelector<HTMLElement>('[data-remove-voice="uk"]')!.click();
+  p.languages().querySelector<HTMLElement>('[data-remove-voice="uk"]')!.click();
   await p.c.flush();
   expect(p.openList()).toBeNull();
   await p.click("add-language");

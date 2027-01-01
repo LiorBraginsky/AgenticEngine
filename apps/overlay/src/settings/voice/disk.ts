@@ -5,7 +5,7 @@ import type { Screen } from "./live.js";
 import type { VoiceModelsView } from "../types.js";
 import { keptModels, listed, type VoiceSettings } from "./choices.js";
 import { loadControl, refusalOf } from "./load-control.js";
-import { labelOf } from "./models-text.js";
+import { labelOf, shortLabel } from "./models-text.js";
 
 export function modelsProblem(s: Screen, rows: () => readonly string[] = () => []): HTMLElement {
   const read = (): string => (rows().some((id) => s.models.failed(id) === s.models.note()) ? "" : s.models.note());
@@ -29,7 +29,7 @@ export function unused(s: Screen): HTMLElement {
     () => {
       const now = ids();
       const what = listed(now.map((id) => labelOf(s, id)));
-      const row = setting("voice-unused", field(nameOf("voice-unused"), loadControl(s, { key: "unused", look: "row", what, ids: now }), `${what}. Nothing you chose uses ${now.length === 1 ? "it" : "them"}.`));
+      const row = setting("voice-unused", field(nameOf("voice-unused"), loadControl(s, { key: "unused", look: "row", what, ids: now }), now.length === 1 ? shortLabel(s, now[0]!) : `${now.length} models`, false, [{ title: what, text: `Nothing you chose uses ${now.length === 1 ? "it" : "them"}.` }]));
       row.append(...now.map((id) => refusalOf(s, id, `${labelOf(s, id)}: `)));
       row.hidden = now.length === 0;
       return row;

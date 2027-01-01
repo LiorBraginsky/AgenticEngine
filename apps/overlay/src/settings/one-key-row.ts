@@ -298,7 +298,7 @@ export function createOneKey({ api, onSaved, onModels, openThinks, openSpeaks, t
     }), "settings/one-key");
   }
 
-  const wayBackNow = (k: Known, at: string): WayBack | undefined => wayBack(k, at, steps.get(at) ?? [], contextOf(at));
+  const wayBackNow = (k: Known, at: string): WayBack | undefined => wayBack(k, steps.get(at) ?? [], troubleOf);
 
   function goBack(at: string): void {
     if (busy) return;

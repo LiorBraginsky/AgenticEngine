@@ -4,6 +4,7 @@ import { revisioned } from "./fixtures.test-util.js";
 import { modelsView, NORTH, service, TALKING, viewWith } from "./one-key.test-util.js";
 import { openModels, tick, type ModelsHarness } from "./service-page.test-util.js";
 import type { EngineSettings, ModelState, SettingsView } from "./types.js";
+import { useModel } from "./voice/pick.js";
 
 const SOUTH = "model:south";
 const SOUTHERN = service({ id: "south", label: "Southwind", keyProvider: SOUTH, starter: { id: "s1", name: "Sol", languages: ["en"] } });
@@ -190,4 +191,44 @@ test("the way back is there after the key is gone, and a press after a change el
   expect(p.find("one-key listens")).toBeNull();
   await p.press(BACK);
   expect(plain(p.engine.get())).toEqual(plain(before));
+});
+
+const KOKORO = { id: "kokoro-en", stage: "tts", languages: ["en"] } as const;
+const OLD_TABLE = { default: "macos-say", languages: { en: "pokka", uk: "holos-uk" } } as const;
+
+test("from Easy, a voice picked since on the page Speaks stays, no other voice is touched, and the page says Easy does not come back", async () => {
+  for (const job of ["listens", "speaks"]) {
+    const p = await start(two({ tts: structuredClone(OLD_TABLE) }));
+    await p.press(...p.job(job, "remembers"));
+    await p.elsewhere((s) => useModel(s.voice, KOKORO));
+    expect(p.sight()).toContain("Voice setup will be Manual, not Easy, so the models you picked since stay.");
+    expect(p.facts()).toContain("Voice setup moves from Cloud to Manual.");
+    await p.press(BACK);
+    const { voice } = p.engine.get();
+    expect([voice.tts.languages, voice.mode, voice.cloud?.hear, voice.cloud?.speak, p.find(BACK)]).toStrictEqual([{ en: "kokoro-en", uk: "holos-uk" }, "manual", undefined, undefined, null]);
+    open?.close();
+  }
+});
+
+test("a job is not given back to a model that lost its key: it stays where it works, and the page says why", async () => {
+  const view = two({}, { models: { brain: "south:big", fast: "south:big", memory: null }, myModels: [{ ref: "south:big", name: "South Big" }, { ref: TALKING, name: "Sonnet" }] });
+  const p = await start(view);
+  await p.press(...p.job("listens", "remembers"));
+  view.status.keys.find((k) => k.provider === SOUTH)!.state = "missing";
+  await p.elsewhere(() => undefined);
+  expect([p.short(), p.sight().includes("Remembers can't go back: South Big can't do it, it has no key.")]).toEqual(["Listens goes back", true]);
+  await p.press(BACK);
+  expect([p.engine.get().models.memory, p.engine.get().voice.mode, p.said()]).toEqual(["north:big", "easy", "Listens is back."]);
+});
+
+test("a language kept on this Mac here keeps the voice picked for it since on the page Speaks", async () => {
+  const cloud = { services: ["south"], speak: { service: "south", voice: "s1", name: "Sol" } };
+  const p = await start(two({ mode: "cloud", cloud }));
+  await p.press(...p.job("speaks"), "one-key uk");
+  [...document.querySelectorAll<HTMLElement>('.dd-panel[data-open] [role="option"]')].find((n) => n.textContent.includes("Pokka"))!.click();
+  await tick();
+  await p.elsewhere((s) => useModel(s.voice, { id: "holos-uk", stage: "tts", languages: ["uk"] }));
+  await p.press(BACK);
+  const { voice } = p.engine.get();
+  expect([voice.cloud, voice.tts.languages]).toEqual([{ ...cloud, localLanguages: ["uk"] }, { en: "pokka", uk: "holos-uk" }]);
 });

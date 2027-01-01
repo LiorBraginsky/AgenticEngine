@@ -195,8 +195,9 @@ mod tests {
             judged(nodes)
         };
         assert_eq!(layered(|_| {}), None);
+        assert_eq!(layered(|n| n[4].0.rect.h = 862.0), None);
         let unread: [(&str, fn(&mut Vec<(Node, Told)>)); 10] = [
-            ("larger than the page", |n| n[4].0.rect.h = 900.0),
+            ("larger than the page", |n| n[4].0.rect.h = 864.0),
             ("smaller than the page", |n| n[4].0.rect.h = 800.0),
             ("beside the page", |n| n[4].0.rect.y = 140.0),
             ("holds something", |n| n[4].1.children = Some(2)),

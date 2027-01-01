@@ -72,6 +72,7 @@ pub struct Front {
 
 struct Part {
     element: Element,
+    over: Option<Element>,
     range: Option<(usize, usize)>,
     viewport: Option<Element>,
     page: Option<Rc<Page>>,
@@ -183,7 +184,7 @@ fn lying_over(app: &Element, front: &Front) -> Vec<(Element, Rect)> {
         return Vec::new();
     }
     let known = known_windows(app);
-    shown.iter().filter_map(|rect| Some((known.iter().find(|w| is_at(w, Some(rect)))?.clone(), rect.meet(&front.rect)?))).collect()
+    shown.iter().filter_map(|rect| Some((known.iter().find(|w| is_at(w, Some(rect)))?.clone(), *rect))).collect()
 }
 
 fn engine_window(engine: &[i32]) -> Option<Front> {
@@ -284,6 +285,7 @@ struct Reading {
 
 struct Next {
     element: Element,
+    over: Option<Element>,
     parent: Option<usize>,
     clip: Rect,
     viewport: Option<Element>,
@@ -295,8 +297,8 @@ impl Reading {
         let mut read = Reading { window: front.rect, nodes: Vec::new(), parts: Vec::new(), partial: false };
         let attributes = names(&ATTRIBUTES);
         let until = Instant::now() + READ_FOR;
-        let mut queue = VecDeque::from([Next { element: window.clone(), parent: None, clip: front.rect, viewport: None, page: None }]);
-        queue.extend(over.iter().map(|(element, clip)| Next { element: element.clone(), parent: None, clip: *clip, viewport: None, page: None }));
+        let mut queue = VecDeque::from([Next { element: window.clone(), over: None, parent: None, clip: front.rect, viewport: None, page: None }]);
+        queue.extend(over.iter().map(|(element, clip)| Next { element: element.clone(), over: Some(element.clone()), parent: None, clip: *clip, viewport: None, page: None }));
         while let Some(next) = queue.pop_front() {
             if read.nodes.len() >= MAX_NODES || Instant::now() > until {
                 read.partial = true;
@@ -333,7 +335,7 @@ impl Reading {
                     rect,
                     marks: marks.iter().filter(|(_, on)| *on).map(|(name, _)| *name).collect(),
                 });
-                read.parts.push(Part { element: next.element.clone(), range: None, viewport: next.viewport.clone(), page: page.clone() });
+                read.parts.push(Part { element: next.element.clone(), over: next.over.clone(), range: None, viewport: next.viewport.clone(), page: page.clone() });
                 if !secret && WITH_VALUE.contains(&role.as_str()) {
                     read.text_of(at, &role, &next.clip);
                 }
@@ -345,13 +347,14 @@ impl Reading {
             let rows = v.elements(7);
             let children = if rows.is_empty() { v.elements(6) } else { rows };
             read.partial |= children.len() > MAX_CHILDREN;
-            queue.extend(children.into_iter().take(MAX_CHILDREN).map(|element| Next { element, parent, clip, viewport: viewport.clone(), page: page.clone() }));
+            queue.extend(children.into_iter().take(MAX_CHILDREN).map(|element| Next { element, over: next.over.clone(), parent, clip, viewport: viewport.clone(), page: page.clone() }));
         }
         read
     }
 
     fn text_of(&mut self, at: usize, role: &str, clip: &Rect) {
         let element = self.parts[at].element.clone();
+        let over = self.parts[at].over.clone();
         let viewport = self.parts[at].viewport.clone();
         let page = self.parts[at].page.clone();
         let seen = if role == "AXTextArea" { element.visible_text() } else { None };
@@ -363,7 +366,7 @@ impl Reading {
                 let Some(whole) = element.rect_of_text(p.start, p.len) else { break };
                 let Some(rect) = whole.meet(clip) else { continue };
                 self.nodes.push(Node { n: self.nodes.len(), parent: Some(at), role: "paragraph".into(), label: String::new(), value: shortened(&p.text, MAX_TEXT), rect, marks: vec![] });
-                self.parts.push(Part { element: element.clone(), range: Some((p.start, p.len)), viewport: viewport.clone(), page: page.clone() });
+                self.parts.push(Part { element: element.clone(), over: over.clone(), range: Some((p.start, p.len)), viewport: viewport.clone(), page: page.clone() });
             }
             self.partial |= found.len() > MAX_PARAGRAPHS;
             if self.nodes.len() > before {
@@ -440,7 +443,7 @@ impl Part {
             Some((start, len)) => self.element.rect_of_text(start, len),
             None => self.element.rect(),
         }?;
-        let seen = whole.meet(window)?;
+        let seen = whole.meet(&self.over.as_ref().and_then(Element::rect).unwrap_or(*window))?;
         match self.viewport.as_ref().and_then(Element::rect) {
             Some(viewport) => seen.meet(&viewport),
             None => Some(seen),

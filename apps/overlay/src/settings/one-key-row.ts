@@ -4,7 +4,7 @@ import type { TroubleOf } from "./answers-now.js";
 import { loadSettings, type SettingsApiDeps } from "./api.js";
 import { field, h, heading, keeper, put, setting, yesNo } from "./dom.js";
 import { BY_SERVICE, easyNote, HERE, jobRows, saidAfter, type JobRow } from "./job-rows.js";
-import { downloadsFor, pressJob, sawOff, seeView, thinksInstead, type Context, type Earlier, type JobPress } from "./job-switch.js";
+import { downloadsFor, pressJob, sawOff, seeView, takenBack, thinksInstead, type Context, type Earlier, type JobPress } from "./job-switch.js";
 import { change, type ListChange } from "./my-models.js";
 import { isAsApplied, labelOf, missingNow, PARTS, putBack, touchedBy, type Known, type Offer, type Part, type Touched } from "./one-key.js";
 import { named, offerOf, partsOf, payerLine } from "./service-offer.js";
@@ -19,7 +19,6 @@ import { isInUse, whatStops } from "./voice/what-stops.js";
 const CHANGED_ELSEWHERE = "These settings changed meanwhile. Look at the list again.";
 const JOB_ICONS: Readonly<Record<string, IconName>> = { thinks: "brain", listens: "mic", speaks: "wave", remembers: "book" };
 const USED_ICON = 16;
-const FRESH_MS = 6000;
 const UNDO = "one-key-back";
 const isVoicePart = (part: Part): boolean => part === "listens" || part === "speaks";
 
@@ -79,7 +78,7 @@ export function createOneKey({ api, onSaved, onModels, openThinks, troubleOf, on
   let undone = "";
   let running: Waiting | undefined;
   let busy = false;
-  let fresh: ReturnType<typeof setTimeout> | undefined;
+  let width = 0;
   let seen = "";
   let isLate = false;
   let isSettled = false;
@@ -125,17 +124,6 @@ export function createOneKey({ api, onSaved, onModels, openThinks, troubleOf, on
     view = next;
   }
 
-  function keepInSight(): void {
-    clearTimeout(fresh);
-    said.parentElement?.classList.add("is-fresh");
-    fresh = setTimeout(() => said.parentElement?.classList.remove("is-fresh"), FRESH_MS);
-  }
-
-  function uncover(pressed: string | undefined): void {
-    const row = [...list.querySelectorAll<HTMLElement>("[name]")].find((n) => n.getAttribute("name") === pressed)?.closest(".sp-row");
-    for (const el of [[...box.querySelectorAll("[data-missing]")].at(-1), row]) el?.scrollIntoView({ block: "nearest" });
-  }
-
   async function saveEdit({ at, part, change: edit, done, focus }: Edit): Promise<void> {
     const shown = view;
     if (shown === undefined) return;
@@ -143,7 +131,6 @@ export function createOneKey({ api, onSaved, onModels, openThinks, troubleOf, on
     failed.delete(`${at} ${part}`);
     redraw();
     let wanted: Touched[] = [];
-    let isSaved = false;
     let before = shown.settings;
     const tracked = (next: EngineSettings, latest: SettingsView): string | undefined => {
       before = latest.settings;
@@ -159,10 +146,8 @@ export function createOneKey({ api, onSaved, onModels, openThinks, troubleOf, on
       const r: ListChange = await change(api, tracked);
       const saved = r.kind === "ok" ? r.view : await savedAnyway();
       if (saved !== undefined) {
-        isSaved = true;
         see(saved);
         done(saved, before, r.kind === "ok" ? undefined : wanted);
-        if (at === provider) keepInSight();
       } else if (r.kind === "failed") failed.set(`${at} ${part}`, `Not saved. ${r.text}`);
       running = undefined;
       redraw();
@@ -173,7 +158,6 @@ export function createOneKey({ api, onSaved, onModels, openThinks, troubleOf, on
       const isLost = document.activeElement === document.body || document.activeElement === null;
       redraw();
       if (isLost && at === provider) focusOn(...focus);
-      if (isSaved && at === provider) uncover(focus[0]);
       next();
     }
   }
@@ -244,12 +228,13 @@ export function createOneKey({ api, onSaved, onModels, openThinks, troubleOf, on
     }), "settings/one-key");
   }
 
-  function undo(at: string, { touched, part }: Applied): void {
+  function undo(at: string, { touched, part, press }: Applied): void {
     if (busy) return;
     background(saveEdit({
       at, part, focus: [`one-key ${part}`, ...PARTS.map((p) => `one-key ${p}`)],
-      change: (settings, latest) => (isAsApplied(latest.settings, touched) ? void putBack(settings, touched) : CHANGED_ELSEWHERE),
-      done: () => {
+      change: (settings, latest) => (takenBack(latest.settings, { part, touched }) !== undefined ? void putBack(settings, touched) : CHANGED_ELSEWHERE),
+      done: (saved, before) => {
+        if (press?.on === true) sawOff(earlier, saved, part, before);
         applied.delete(at);
         if (at === provider) undone = "Undone.";
       },
@@ -265,7 +250,7 @@ export function createOneKey({ api, onSaved, onModels, openThinks, troubleOf, on
     if (pick !== undefined) {
       return dropdown({
         ...(browse === undefined ? {} : { action: { label: "Browse more models", onSelect: () => browse?.("tts") } }),
-        label: `Speaks ${title}`, name: `one-key ${id}`, value: pick.value, groups: [{ options: pick.options }], disabled: busy,
+        label: title, name: `one-key ${id}`, value: pick.value, groups: [{ options: pick.options }], disabled: busy,
         onChange: (value) => { const l = view === undefined ? undefined : tableLanguages(view.settings.voice).find((x) => x === id); if (l !== undefined) speakIn(l, value); }, onClose: () => queueMicrotask(catchUp),
       }).el;
     }
@@ -291,9 +276,9 @@ export function createOneKey({ api, onSaved, onModels, openThinks, troubleOf, on
 
   function makeRow(row: JobRow, wanted: boolean | undefined, why: string | undefined): HTMLElement {
     const control = controlFor(row);
-    const el = field(row.title, control, row.short, false, row.facts);
-    if (row.aside !== undefined && wanted === undefined) control.before(h("span", { className: row.isOn === true ? "sp-now is-next" : "sp-now", text: row.aside }));
-    if (why !== undefined) el.querySelector(".field-text")?.append(h("span", { className: "error", attrs: { role: "alert", "data-note": "one-key-failed" }, text: why }));
+    const el = field(row.title, control, why === undefined ? row.short : "Not saved", false, row.facts);
+    if (why !== undefined) el.querySelector(".field-text > .hint")?.classList.add("is-bad");
+    if (row.aside !== undefined) control.before(h("span", { className: wanted === undefined ? "sp-now" : "sp-now is-waiting", text: row.aside }));
     const job = JOB_ICONS[row.id];
     el.dataset["part"] = row.id;
     el.classList.add("sp-row");
@@ -318,34 +303,38 @@ export function createOneKey({ api, onSaved, onModels, openThinks, troubleOf, on
     return missingNow(k, { uses: new Set([...offer.uses, ...left]) }).map((m) => h("div", { className: "field", attrs: { "data-missing": m.key } }, [h("p", { className: "hint field-text", text: m.text }), loadControl(loads, { ...m, look: "row" })]));
   }
 
+  function keepHeight(): void {
+    const isSameWidth = box.offsetWidth === width;
+    width = box.offsetWidth;
+    box.style.minHeight = isSameWidth && width > 0 ? `${box.getBoundingClientRect().height}px` : "";
+  }
+
   function fill(): void {
     if (view === undefined) return;
+    keepHeight();
     const k = known(view);
     const offer = isSettled ? offerOf(k, provider) : undefined;
     const found = applied.get(provider);
-    const last = found !== undefined && isAsApplied(k.view.settings, found.touched) ? found : undefined;
+    const last = found !== undefined && takenBack(k.view.settings, found) !== undefined ? found : undefined;
     const isPressed = [running, ...waiting].some((w) => w?.at === provider);
     const back = last === undefined || isPressed ? null : button("Undo", { kind: "plain", tight: true, onClick: () => undo(provider, last), attrs: { name: UNDO } });
     const text = isPressed ? "" : last?.said ?? undone;
     const rows = offer === undefined ? [] : rowsOf(k, offer);
-    const isLost = (part: string): boolean => offer === undefined || !rows.some((r) => r.id === part);
-    const problems = PARTS.flatMap((p) => { const why = failed.get(`${provider} ${p}`); return why !== undefined && isLost(p) ? [h("p", { className: "error", attrs: { role: "alert", "data-note": "one-key-failed" }, text: why })] : []; });
+    const problems = PARTS.flatMap((p) => { const why = failed.get(`${provider} ${p}`); return why !== undefined ? [h("p", { className: "error", attrs: { role: "alert", "data-note": "one-key-failed" }, text: why })] : []; });
     const title = `What ${offer?.service.label ?? ""} does for you`;
     list.setAttribute("aria-label", title);
     put(list, rows.map(rowOf));
-    const above = offer === undefined ? [] : [
-      once("title", title, () => heading(title)),
-      list,
+    const row = said.parentElement ?? h("div", { className: "sp-said" }, [said]);
+    const above = offer === undefined ? [] : [once("title", title, () => heading(title)), list];
+    const below = offer === undefined ? [] : [
       ...missingFor(k, offer, last),
       ...beforePress(k, rows),
       h("p", { className: "hint sp-before", text: payerLine(k.view, provider, offer.service.label) }),
     ];
-    const row = said.parentElement ?? h("div", { className: "sp-said" }, [said]);
-    put(box, [...above, ...problems, row]);
+    put(box, [...above, row, ...problems, ...below]);
     for (const n of [...row.childNodes]) if (n !== said) n.remove();
     if (back !== null) said.after(back);
     if (said.textContent !== text) said.textContent = text;
-    row.classList.toggle("is-empty", back === null && text === "");
     box.hidden = offer === undefined && back === null && problems.length === 0;
   }
 
@@ -376,7 +365,6 @@ export function createOneKey({ api, onSaved, onModels, openThinks, troubleOf, on
     },
     recheck: () => background(models.refresh(), "settings/one-key"),
     destroy() {
-      clearTimeout(fresh);
       models.destroy();
       services.destroy();
     },

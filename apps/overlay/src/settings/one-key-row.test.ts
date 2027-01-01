@@ -114,7 +114,7 @@ test("before a press each row says what goes out, who does it now and all that w
   }
   const now = "claude-sonnet-4-6";
   expect(["thinks", "listens", "speaks", "remembers"].map((id) => [p.short(id), p.aside(id)])).toEqual([
-    ["Sends messages, rules and memory", now], ["Sends your voice", "Whisper large-v3-turbo"], ["Sends Engine's answers. Ukrainian not listed", "Pokka"], ["Sends talks and facts", now],
+    ["Sends messages, rules and memory", now], ["Sends your voice", "Whisper large-v3-turbo"], ["Sends answers. Ukrainian not listed", "Pokka"], ["Sends talks and facts", now],
   ]);
   expect(p.points("thinks")).toEqual([`North Big instead of ${now}.`, `Memory stays with ${now}. Its setting changes from Same as talking to ${now}.`, "North Big joins My models."]);
   expect(p.points("listens")).toContain("Voice setup moves from Easy to Cloud.");
@@ -215,17 +215,17 @@ test("two switches pressed one after the other are both saved, and the focus sta
   expect(document.activeElement).toBe(p.find("one-key speaks")!);
 });
 
-test("a refused save puts the switch back and says so in its row; the next press works", async () => {
+test("a refused save puts the switch back and says so in its row, with the reason under the switches; the next press works", async () => {
   const p = await openRow();
   p.answers.put = () => json(400, { issues: ["voice.cloud: refused"] });
   const before = structuredClone(p.engine.get());
   await p.press("one-key listens");
   expect([p.engine.get(), p.isOn("listens")]).toEqual([before, false]);
-  expect(p.part("listens")?.querySelector('[role="alert"]')?.textContent).toBe("Not saved. voice.cloud: refused");
+  expect([p.short("listens"), p.box().querySelector('[role="alert"]')?.textContent]).toEqual(["Not saved", "Not saved. voice.cloud: refused"]);
   expect(document.activeElement).toBe(p.find("one-key listens")!);
   delete p.answers.put;
   await p.press("one-key listens");
-  expect([p.isOn("listens"), p.why()]).toStrictEqual([true, undefined]);
+  expect([p.isOn("listens"), p.why(), p.short("listens")]).toStrictEqual([true, undefined, "Sends your voice"]);
 });
 
 test("settings that changed meanwhile elsewhere are left alone, and the row says to look again", async () => {
@@ -488,4 +488,37 @@ test("with no model chosen, Thinks says before the press that Remembers goes on 
   expect(p.said()).toBe("Northwind thinks and remembers now.");
   closers.splice(0).forEach((close) => close());
   expect((await openRow()).sight().join()).not.toContain("Remembers");
+});
+
+test.each(["easy", "manual"] as const)("a job taken back never takes another one given since: %s with an older choice, by the switch and by Undo", async (mode) => {
+  const start = () => withSouth({ mode, cloud: { services: ["north", "south"], hear: { service: "north" } } });
+  const p = await openRow({ view: start(), services: [service(), southern] });
+  await flip(p, NORTH, "listens");
+  await flip(p, SOUTH, "speaks");
+  p.m.open(NORTH);
+  await tick();
+  expect([p.isOn("listens"), p.find("one-key-back") === undefined]).toEqual([true, true]);
+  expect(p.full("listens")).toBe("Whisper large-v3-turbo on this Mac instead of Northwind.");
+  await p.press("one-key listens");
+  expect(p.engine.get().voice).toMatchObject({ mode: "cloud", cloud: { speak: { service: "south" } } });
+  expect([p.engine.get().voice.cloud?.hear, p.said()]).toStrictEqual([undefined, "Whisper large-v3-turbo listens now."]);
+});
+
+test("a job taken back with Undo does not return to that service later", async () => {
+  const p = await openRow({ view: withSouth({ ...HEARS_NORTH, cloud: { ...HEARS_NORTH.cloud, services: ["north", "south"] } }), services: [service(), southern] });
+  await flip(p, SOUTH, "listens");
+  await p.press("one-key-back");
+  expect(p.engine.get().voice.cloud?.hear?.service).toBe("north");
+  await flip(p, NORTH, "listens");
+  expect(p.engine.get().voice.cloud?.hear).toBeUndefined();
+});
+
+test("new rows and lines come under the switches, so a second press lands on the same switch", async () => {
+  const p = await openRow();
+  const switches = () => [...p.box().querySelectorAll<HTMLElement>("[data-part]")].map((n) => n.dataset["part"]);
+  const before = switches();
+  await p.press("one-key speaks");
+  expect(switches()).toEqual([...before, "uk"]);
+  const under = [...p.box().children].map((n) => n.querySelector("[data-part]") !== null ? "switches" : n.querySelector('[data-note="said"]') !== null ? "said" : "");
+  expect(under.indexOf("said")).toBe(under.indexOf("switches") + 1);
 });

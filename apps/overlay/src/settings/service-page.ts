@@ -115,7 +115,10 @@ export function createServicePage({ api, oneKey, retention, macModels, open: ope
     const { choice, isChange, isUnchecked } = done;
     const note = once("done", [id, choice, isChange, isUnchecked], () => h("p", { className: isUnchecked ? "warn" : "vm-ok", attrs: { role: "status", tabindex: "-1", "data-note": "connected" } }));
     const text = doneText(v, done);
-    if (note.textContent !== text) note.textContent = text;
+    if (note.textContent !== text) {
+      note.style.minHeight = `${note.getBoundingClientRect().height}px`;
+      note.textContent = text;
+    }
     return note;
   }
 

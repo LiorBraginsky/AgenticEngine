@@ -49,7 +49,7 @@ function unlistedIn(k: Known, { service }: Offer): string {
   const lacking = tableLanguages(voice).filter((l) => isUnlisted(service, l) && !isKeptLocal(voice, l));
   if (lacking.length === 0) return "";
   const named = `${lacking.map((l) => LANGUAGE_PACKS[l].english).join(" and ")} not listed`;
-  return [`${SENDS.speaks}. ${named}`, `${SENDS_SHORT.speaks}. ${named}`, `${SENDS_SHORT.speaks}. ${lacking.length} languages not listed`].find((t) => t.split(" ").length <= MOST_WORDS) ?? named;
+  return [`${SENDS_SHORT.speaks}. ${named}`, `${SENDS_SHORT.speaks}. ${lacking.length} languages not listed`].find((t) => t.split(" ").length <= MOST_WORDS) ?? named;
 }
 
 function downloadText(part: Part, { size, isGoing }: ReturnType<typeof downloadsFor>, doer: string, canDownload: boolean): string | undefined {
@@ -117,7 +117,7 @@ function languageRow(k: Known, l: VoiceLanguage, speaker: VoiceServiceView): Job
   const own = { value: BY_SERVICE, label: `${speaker.label}'s voice ${by}`.trim(), note: speechGoesTo(speaker.label) };
   const note = isUnlisted(speaker, l) ? `${unlistedNote(speaker.label)}. ` : "";
   return {
-    id: l, title: LANGUAGE_PACKS[l].english, isUsed: false,
+    id: l, title: `Speaks ${LANGUAGE_PACKS[l].english}`, isUsed: false,
     short: `${note === "" ? "" : "Not listed. "}${model === undefined ? "Its voice speaks it" : "This speaks it"}`,
     facts: [{ title: "Now", text: `${note}${model === undefined ? `Its voice speaks it${note === "" ? "" : " anyway"}` : `${labelOf(view, model)} speaks it`}.` }, { title: "Manual", text: "In Voice, Manual will use the voice you pick here too." }],
     pick: { value: model === undefined ? BY_SERVICE : HERE + model, options: [own, ...locals.map((m) => ({ value: HERE + m.id, label: labelOf(view, m.id), note: noteOf(k, m.id) }))] },
@@ -127,10 +127,10 @@ function languageRow(k: Known, l: VoiceLanguage, speaker: VoiceServiceView): Job
 export function jobRows(k: Known, offer: Offer, parts: readonly Part[], simulate: Simulate): JobRow[] {
   const { voice } = k.view.settings;
   const speaker = offer.uses.has("speaks") ? serviceNow(voice, k.services, "speaks") : undefined;
-  return PARTS.filter((part) => parts.includes(part)).flatMap((part) => [
-    rowFor(k, offer, part, simulate),
-    ...(part === "speaks" && speaker !== undefined ? ownRowLanguages(voice, speaker).map((l) => languageRow(k, l, speaker)) : []),
-  ]);
+  return [
+    ...PARTS.filter((part) => parts.includes(part)).map((part) => rowFor(k, offer, part, simulate)),
+    ...(speaker === undefined ? [] : ownRowLanguages(voice, speaker).map((l) => languageRow(k, l, speaker))),
+  ];
 }
 
 export function easyNote(k: Known, rows: readonly JobRow[]): string {

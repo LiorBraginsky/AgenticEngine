@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
 import type { VoiceServiceView } from "@agentic/contracts";
 import { easyNote, jobRows, saidAfter, type JobRow } from "./job-rows.js";
-import { movesOf, pressJob, seeView, thinksInstead, type Context, type JobPress } from "./job-switch.js";
-import { consentFor, isAsApplied, missingNow, offerFor, PARTS, putBack, touchedBy, type Known, type Offer, type Part } from "./one-key.js";
+import { movesOf, pressJob, sawOff, seeView, takenBack, thinksInstead, type Change, type Context, type JobPress } from "./job-switch.js";
+import { consentFor, doerOf, followsThinking, isAsApplied, missingNow, offerFor, PARTS, putBack, touchedBy, type Known, type Offer, type Part } from "./one-key.js";
 import { BIG, EARS_ONLY, LARK, modelsView, NORTH, service, TALKING, uses, viewWith } from "./one-key.test-util.js";
 import type { EngineSettings, SettingsView } from "./types.js";
 import { speakHere } from "./voice/choices.js";
@@ -156,10 +156,10 @@ test("a part switched on keeps the models a person picked in Manual for the othe
 
 test("a language the service does not list is named before the press, and then has its own row with a list", () => {
   const k = known(viewWith({ tts: { default: "macos-say", languages: { en: "pokka", uk: "macos-say", pl: "macos-say" } } }));
-  expect(row(k, "speaks")?.short).toBe("Sends Engine's answers. Ukrainian not listed");
+  expect(row(k, "speaks")?.short).toBe("Sends answers. Ukrainian not listed");
   const on = turnOn(k, "speaks");
-  expect(rows(on).map((r) => r.id)).toEqual(["thinks", "listens", "speaks", "uk", "remembers"]);
-  expect(row(on, "uk")).toMatchObject({ title: "Ukrainian", short: "Not listed. Its voice speaks it", pick: { value: "service" } });
+  expect(rows(on).map((r) => r.id)).toEqual(["thinks", "listens", "speaks", "remembers", "uk"]);
+  expect(row(on, "uk")).toMatchObject({ title: "Speaks Ukrainian", short: "Not listed. Its voice speaks it", pick: { value: "service" } });
   expect(row(on, "uk")?.pick?.options.slice(0, 3).map((o) => o.value)).toEqual(["service", "here pokka", "here holos-uk"]);
   speakHere(on.view.settings.voice, "uk", "holos-uk");
   expect(row(on, "uk")).toMatchObject({ short: "Not listed. This speaks it", pick: { value: "here holos-uk" } });
@@ -324,3 +324,47 @@ test("put back restores exactly what was there, and is offered only while nothin
   putBack(after, touched);
   expect(JSON.parse(JSON.stringify(after))).toEqual(JSON.parse(JSON.stringify(before)));
 });
+
+test.each(["easy", "manual"] as const)("whatever is pressed and taken back from %s with older choices, only the named job changes", (mode) => {
+  const SOUTH = "model:south";
+  const OF = [[NORTH, "north"], [SOUTH, "south"]] as const;
+  const start = (older: NonNullable<EngineSettings["voice"]["cloud"]>): Known => {
+    const view = viewWith({ mode, cloud: older, tts: { default: "macos-say", languages: mode === "easy" ? { en: "kokoro-en", uk: "pokka", pl: "pokka" } : { en: "pokka", uk: "holos-uk", pl: "pokka" } } });
+    view.catalog.providers.push({ vendor: "south", label: "Southwind", name: "Southwind", connection: "api-key", keyProvider: SOUTH, suggestedModels: ["big"], modelNames: { big: "South Big" } });
+    view.status.keys.push({ name: "SOUTH", label: "Southwind", provider: SOUTH, setCommand: "", state: "present" });
+    return known(view, [service(), service({ id: "south", label: "Southwind", keyProvider: SOUTH })]);
+  };
+  const speak = { service: "south", voice: "v1", name: "Ada" };
+  const olders = [{ hear: { service: "north" } }, { speak }, { hear: { service: "north" }, speak }, { hear: { service: "south" }, speak: { ...speak, service: "north" } }, {}];
+  const moves = OF.flatMap(([provider, id]) => [...PARTS, "undo" as const].map((what) => ({ provider, id, what })));
+  const doers = (k: Known): (string | undefined)[] => PARTS.map((part) => doerOf(k, part));
+  let pressed = 0;
+  const walk = (k: Known, context: Context, last: Readonly<Record<string, (Change & { press: JobPress }) | undefined>>, path: string[]): void => {
+    if (path.length === 4) return;
+    for (const { provider, id, what } of moves) {
+      if (path.length > 1 && (what === "thinks" || what === "remembers")) continue;
+      const before = k.view.settings;
+      const own = last[provider];
+      const offer = offerFor(k, provider)!;
+      if (what === "remembers" && followsThinking(k.view, offer)) continue;
+      const press = what === "undo" ? { part: own?.part ?? "thinks", on: own?.press.on === false } : { part: what, on: !offer.uses.has(what) };
+      let next: EngineSettings | undefined = structuredClone(before);
+      if (what === "undo") next = own === undefined ? undefined : takenBack(before, own);
+      else if (pressJob(next, k, provider, press, { ...context, last: own }) !== undefined) next = undefined;
+      if (next === undefined) continue;
+      const { part } = press;
+      const after = { ...k, view: { ...k.view, settings: next } };
+      const at = [...path, `${id} ${what}`];
+      const [was, is] = [doers(k), doers(after)];
+      expect([at, PARTS.filter((p, i) => was[i] !== is[i] && p !== part)]).toEqual([at, []]);
+      if (part !== "remembers") expect([at, offerFor(after, provider)!.uses.has(part)]).toEqual([at, press.on]);
+      const earlier = structuredClone(context.earlier);
+      seeView(earlier, k.view, after.view);
+      if (!press.on) sawOff(earlier, after.view, part, before);
+      pressed++;
+      walk(after, { ...context, earlier }, { ...last, [provider]: what === "undo" ? undefined : { part, press, touched: touchedBy(before, next) } }, at);
+    }
+  };
+  for (const older of olders) walk(start({ services: ["north", "south"], ...older }), NEW, {}, []);
+  expect(pressed).toBeGreaterThan(5000);
+}, 60_000);

@@ -6,13 +6,15 @@ import { DOES, helpersOf, isAsApplied, labelOf, PARTS, putBack, rememberingNow, 
 import { nameIn, offerOf, whyMute } from "./service-offer.js";
 import { addServer, SERVER_TAKEN, serverOf } from "./setup-servers.js";
 import type { EngineSettings, SettingsView } from "./types.js";
-import { listed, neededModels, pickListening, resumedBy, speaksWith, tableLanguages, type VoiceSettings } from "./voice/choices.js";
+import { isSpokenByService, listed, modelHere, neededModels, pickListening, resumedBy, speaksWith, tableLanguages, type VoiceSettings } from "./voice/choices.js";
 import { cloudOf, connect, hearWith, isConnected, speakWith } from "./voice/cloud-choice.js";
 import { cutShortIn, loadOf } from "./voice/load.js";
 import { SETUPS } from "./voice/setup.js";
 
 const NOT_READ = "Engine can't read this key now.";
 const NO_ONE = "No other model can answer you. Choose one on the page Thinks first.";
+
+const VOICE_PARTS = ["listens", "speaks"] as const;
 
 export interface JobPress {
   part: Part;
@@ -21,10 +23,29 @@ export interface JobPress {
 
 export type Earlier = Partial<Record<Part, readonly EngineSettings[]>> & { off?: Partial<Record<Part, readonly string[]>>; setup?: VoiceMode };
 
+export interface Change {
+  part: Part;
+  touched: readonly Touched[];
+}
+
 export interface Context {
   earlier: Earlier;
   last: { press: JobPress; touched: readonly Touched[] } | undefined;
   troubleOf: TroubleOf;
+}
+
+function voiceWork(voice: VoiceSettings, part: VoicePart): unknown {
+  const languages = tableLanguages(voice);
+  if (part === "speaks") return languages.map((l) => (isSpokenByService(voice, l) ? voice.cloud?.speak : modelHere(voice, "tts", l)));
+  const service = voiceMode(voice) === "cloud" ? cloudOf(voice).hear : undefined;
+  return service ?? [neededModels(voice, voiceMode(voice)).hear, languages.map((l) => modelHere(voice, "stt", l))];
+}
+
+export function takenBack(now: EngineSettings, { part, touched }: Change): EngineSettings | undefined {
+  if (!isAsApplied(now, touched)) return undefined;
+  const back = structuredClone(now);
+  putBack(back, touched);
+  return VOICE_PARTS.every((p) => p === part || same(voiceWork(now.voice, p), voiceWork(back.voice, p))) ? back : undefined;
 }
 
 function hearHere(voice: VoiceSettings, model: string): void {
@@ -146,10 +167,9 @@ export function pressJob(next: EngineSettings, k: Known, provider: string, press
   if (offer === undefined) return NOT_READ;
   if (on) return switchOn(next, ready, offer, part);
   const { last } = context;
-  const exact = last?.press.part === part && last.press.on && isAsApplied(next, last.touched) ? structuredClone(next) : undefined;
+  const exact = last?.press.part === part && last.press.on ? takenBack(next, { part, touched: last.touched }) : undefined;
   const refused = switchOff(next, ready, provider, part, context);
-  if (refused !== undefined || exact === undefined || last === undefined) return refused;
-  putBack(exact, last.touched);
+  if (refused !== undefined || exact === undefined) return refused;
   if (doerId(k.view, part, exact) === doerId(k.view, part, next)) Object.assign(next, exact);
   return undefined;
 }

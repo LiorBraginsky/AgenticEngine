@@ -106,11 +106,11 @@ if (server !== null) {
 mkdirSync(out.macHelpersDir, { recursive: true });
 if (triple.endsWith("apple-darwin") && process.platform === "darwin") {
   const built = join(srcTauri, "target", "mac-helpers");
-  console.log(`[build-sidecar] compiling ${MAC_HELPERS.join(", ")}`);
+  console.log(`[build-sidecar] compiling ${MAC_HELPERS.map((h) => h.crate).join(", ")}`);
   run(["cargo", "build", "--release", "--locked", "--target-dir", built], resolve(daemonDir, "../../packages/mac-helpers"));
-  for (const helper of MAC_HELPERS) {
-    copyFileSync(join(built, "release", helper), join(out.macHelpersDir, helper));
-    run(["codesign", "--force", "--sign", "-", join(out.macHelpersDir, helper)]);
+  for (const { crate, file } of MAC_HELPERS) {
+    copyFileSync(join(built, "release", crate), join(out.macHelpersDir, file));
+    run(["codesign", "--force", "--sign", "-", join(out.macHelpersDir, file)]);
   }
 }
 

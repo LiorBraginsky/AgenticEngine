@@ -16,6 +16,15 @@ import { Work } from "./work.js";
 const ANSWER_KEPT_MS = 60_000;
 const CHECKED_PRESS_NEEDS_MS = 9_000;
 const WINDOW_CHANGED = "Nothing was sent. The window changed after it was looked at, or the user began to speak: call read_window, and send again only if it is still the right place and text.";
+const RENAMED_PROGRAMS: ReadonlyMap<string, string> = new Map([
+  ["mac-control", "Engine Control"],
+  ["agentic-daemon", "Engine Core"],
+]);
+
+function fileOf(command: string): string {
+  const file = basename(command);
+  return RENAMED_PROGRAMS.get(file) ?? file;
+}
 
 export interface ConnectorGateOpts {
   store: ConnectorStore;
@@ -48,7 +57,7 @@ export class ConnectorGate implements ApprovalGatePort {
     for (const { name, transport } of this.o.catalog) {
       if (transport.type !== "stdio" || transport.display === undefined) continue;
       for (const { id, name: known, transport: old } of this.o.store.list()) {
-        if (known === name && old.type === "stdio" && old.command !== transport.command && basename(old.command) === basename(transport.command)) this.o.store.moveProgram(id, transport.command);
+        if (known === name && old.type === "stdio" && old.command !== transport.command && fileOf(old.command) === fileOf(transport.command)) this.o.store.moveProgram(id, transport.command);
       }
     }
   }

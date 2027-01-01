@@ -118,7 +118,7 @@ export function macControlEntry(program: string | undefined): unknown[] {
       name: "Control this Mac",
       description: "Lets Engine switch windows, press, type and scroll in your apps. What you ask for, it does and sends at once. It asks before it pays or deletes, and before anything you did not ask for.",
       category: "utilities",
-      transport: { type: "stdio", command: program, args: [], display: { command: "mac-control (built in)", args: [] } },
+      transport: { type: "stdio", command: program, args: [], display: { command: "Engine Control (built in)", args: [] } },
       params: [],
       auth: { type: "none" },
       docs_url: "https://support.apple.com/guide/mac-help/allow-accessibility-apps-to-access-your-mac-mh43185/mac",

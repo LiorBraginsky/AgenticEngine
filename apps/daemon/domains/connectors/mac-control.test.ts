@@ -333,6 +333,14 @@ test("when the app was moved, control starts from its new place; another program
   expect(commandNow()).toBe("/Applications/Engine.app/mac-control");
 });
 
+test.each([["mac-control", "Engine Control"], ["agentic-daemon", "Engine Core"]])("a connector added when its program was called %s starts from %s, and stays on", async (before, after) => {
+  const { id } = only();
+  store.moveProgram(id, `/Applications/Engine.app/${before}`);
+  const command = `/Applications/Engine.app/${after}`;
+  await startAnew(command).closeAll();
+  expect(store.list()).toMatchObject([{ id, enabled: true, transport: { command } }]);
+});
+
 test("control that does not start stays off, so it is offered again", async () => {
   store.update(only().id, { enabled: false });
   const broken = startAnew(join(dir, "gone", "mac-control"));

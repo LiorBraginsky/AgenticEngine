@@ -1,5 +1,7 @@
 import { test, expect } from "bun:test";
-import { bunTargetFor, parseRustHostTriple, sidecarPaths } from "./build-sidecar-lib.js";
+import { readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { MAC_HELPERS, SIDECAR_NAME, bunTargetFor, parseRustHostTriple, sidecarPaths } from "./build-sidecar-lib.js";
 
 test("parseRustHostTriple reads the host line of rustc -vV", () => {
   const out = "rustc 1.92.0 (abc 2026-01-01)\nbinary: rustc\nhost: aarch64-apple-darwin\nrelease: 1.92.0\n";
@@ -15,7 +17,7 @@ test("bunTargetFor maps both Mac triples and refuses an unknown one", () => {
 
 test("sidecarPaths names the binary the way Tauri externalBin expects", () => {
   const p = sidecarPaths("/r/apps/overlay/src-tauri", "aarch64-apple-darwin");
-  expect(p.binary).toBe("/r/apps/overlay/src-tauri/target/sidecar/agentic-daemon-aarch64-apple-darwin");
+  expect(p.binary).toBe("/r/apps/overlay/src-tauri/target/sidecar/Engine Core-aarch64-apple-darwin");
   expect(p.ortDir).toBe("/r/apps/overlay/src-tauri/target/sidecar/ort-wasm");
   expect(p.voiceDir).toBe("/r/apps/overlay/src-tauri/target/sidecar/voice-worker");
 });
@@ -44,4 +46,18 @@ test("the model server is pinned for Apple Silicon only, and only the server's o
     "LICENSE", "libggml-metal.1.dylib", "libggml.1.dylib", "libllama-common.1.dylib", "libllama-server-impl.dylib", "libmtmd.1.dylib", "llama-server",
   ]);
   expect(sidecarPaths("/s", "aarch64-apple-darwin").modelServerDir).toBe("/s/target/sidecar/model-server");
+});
+
+test("every program of ours in the app has a name that starts with Engine, and the shell starts it by that name", () => {
+  const tauri = resolve(import.meta.dir, "../../../apps/overlay/src-tauri");
+  const read = (file: string): string => readFileSync(join(tauri, file), "utf8");
+  const conf = JSON.parse(read("tauri.conf.json")) as { mainBinaryName?: string };
+  const bundle = JSON.parse(read("tauri.bundle.conf.json")) as { bundle: { externalBin: string[] } };
+  expect(conf.mainBinaryName).toBe("Engine");
+  expect(bundle.bundle.externalBin).toEqual([`target/sidecar/${SIDECAR_NAME}`]);
+  const started = [SIDECAR_NAME, ...MAC_HELPERS.map((h) => h.file)];
+  for (const name of started) {
+    expect(name).toMatch(/^Engine [A-Z]/);
+    expect(read("src/sidecar.rs")).toContain(`"${name}"`);
+  }
 });

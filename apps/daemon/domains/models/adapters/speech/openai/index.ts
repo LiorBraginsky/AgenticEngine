@@ -22,7 +22,7 @@ async function hear(pcm: Int16Array, { model, languages }: { model: string; lang
 // Hearing only: its speech models shut down on 2027-01-06 (https://developers.openai.com/api/docs/deprecations)
 export const openaiSpeech: SpeechAdapter = {
   id: "openai",
-  label: "OpenAI",
+  label: "ChatGPT",
   note: "Needs an API key; a ChatGPT plan does not cover it.",
   keyPage: "https://platform.openai.com/api-keys",
   terms: {

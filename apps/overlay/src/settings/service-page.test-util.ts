@@ -50,9 +50,9 @@ export async function openModels(api: SettingsApiDeps, { browse, voice, proactiv
 
   function go(to: PageId, item?: PageItem): void {
     went.push(item === undefined ? to : `${to} ${item.id}${to === "service" ? "" : ` ${item.label}`}`);
-    for (const part of ["service", "service-key"] as const) if (part !== to) page.leave(part);
+    for (const part of ["service", "service-key", "service-data"] as const) if (part !== to) page.leave(part);
     at = to;
-    if (to === "service" || to === "service-key") page.open(to, item);
+    if (to === "service" || to === "service-key" || to === "service-data") page.open(to, item);
   }
 
   const controller = createSettingsController({

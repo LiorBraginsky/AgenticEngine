@@ -1,29 +1,28 @@
-import { openLink } from "../connectors/connectors-api.js";
-import { background } from "../lifecycle/background.js";
 import { button, status } from "../ui/index.js";
 import type { SettingsApiDeps } from "./api.js";
 import { CUSTOM_ENDPOINT } from "./custom-server.js";
-import { accountOf, badgeOf, dataConditionOf, dataNotice, termsNote, TROUBLE_NAMES, typedNotice } from "./data-notice.js";
+import { dataLine } from "./data-line.js";
+import { accountOf, dataConditionOf, dataNotice, termsNote, TROUBLE_NAMES, typedNotice } from "./data-notice.js";
 import type { RetentionWatch } from "./data-retention.js";
-import { block, h, refill, setting } from "./dom.js";
-import { KEY_PROBLEMS, keyItem, LOCAL, serviceAt, serviceItem, usesLocal } from "./model-service.js";
+import { block, h, keeper, refill, setting } from "./dom.js";
+import { KEY_PROBLEMS, keyItem, LOCAL, sentItem, serviceAt, serviceItem, usesLocal } from "./model-service.js";
 import type { OneKey } from "./one-key-row.js";
 import type { PageId } from "./page-list.js";
 import type { PageItem } from "./tabs.js";
 import { mountProviderSetup, optionFor, type ProviderSetup, type SetupWay } from "./provider-setup.js";
 import type { KeyTrouble } from "./remote-models.js";
-import { answersAfter, answersInstead, beforeKey, sentNow, termsOf } from "./service-offer.js";
+import { answersAfter, answersInstead, beforeKey, planUse, termsOf, whatItGets } from "./service-offer.js";
 import type { KeyStatus, SettingsView } from "./types.js";
 import type { Callbacks } from "./ui-types.js";
 
-export type ServicePart = "service" | "service-key";
+export type ServicePart = "service" | "service-key" | "service-data";
 
 const TERMINAL = "Keys are stored in the macOS Keychain, never in files. Run the command in Terminal to add one, then restart the engine.";
 const SWITCHES: readonly string[] = ["local", "custom", "sign-in", "remote"];
 
 export interface ServicePageDeps {
   api: SettingsApiDeps;
-  oneKey: Pick<OneKey, "draw" | "known">;
+  oneKey: Pick<OneKey, "draw" | "known" | "hasServices" | "choiceFor">;
   retention: RetentionWatch;
   macModels: HTMLElement;
   open(page: PageId, item?: PageItem): void;
@@ -53,9 +52,9 @@ interface Done {
 }
 
 export function createServicePage({ api, oneKey, retention, macModels, open: openPage, onKeys, onSaved }: ServicePageDeps): ServicePage {
-  const bodies: Readonly<Record<ServicePart, HTMLElement>> = { service: h("div", { className: "st-page" }), "service-key": h("div", { className: "st-page" }) };
+  const bodies: Readonly<Record<ServicePart, HTMLElement>> = { service: h("div", { className: "st-page" }), "service-key": h("div", { className: "st-page" }), "service-data": h("div", { className: "st-page" }) };
   const form = h("section", { className: "card sp-form" });
-  const made = new Map<string, { key: string; el: HTMLElement }>();
+  const once = keeper();
   let onStep = (): void => undefined;
   let view: SettingsView | undefined;
   let cb: Pick<Callbacks, "copy" | "voice"> | undefined;
@@ -64,21 +63,12 @@ export function createServicePage({ api, oneKey, retention, macModels, open: ope
   let isSettingUpMac = false;
   let done: Done | undefined;
 
-  function once(name: string, state: unknown, make: () => HTMLElement): HTMLElement {
-    const key = JSON.stringify(state);
-    const had = made.get(name);
-    if (had?.key === key) return had.el;
-    const el = make();
-    made.set(name, { key, el });
-    return el;
-  }
-
   const troubleOf = (provider: string): KeyTrouble["kind"] | undefined => retention.stateOf(provider).trouble?.kind;
   const isRunning = (): boolean => setup.busy() || setup.screen() === "working";
   const keyFor = (v: SettingsView, id: string): KeyStatus | undefined => v.status.keys.find((k) => k.provider === id);
   const hasKey = (v: SettingsView, id: string): boolean => (keyFor(v, id)?.state ?? "missing") !== "missing";
   const hasForm = (v: SettingsView, { part, id }: At): boolean =>
-    id === LOCAL ? isSettingUpMac : id === CUSTOM_ENDPOINT || (v.keyEntry === true && (part === "service-key" || !hasKey(v, id)));
+    part === "service-data" ? false : id === LOCAL ? isSettingUpMac : id === CUSTOM_ENDPOINT || (v.keyEntry === true && (part === "service-key" || !hasKey(v, id)));
 
   function start(): void {
     if (view === undefined || at === undefined) return;
@@ -137,8 +127,40 @@ export function createServicePage({ api, oneKey, retention, macModels, open: ope
   });
 
   function before(v: SettingsView, id: string): HTMLElement {
-    const { lines, terms } = beforeKey(oneKey.known(v), id, troubleOf);
-    return once("before", [id, lines, terms], () => h("div", { className: "sp-changes hint", attrs: { "data-note": "changes" } }, [...lines.map((text) => h("p", { text })), ...terms.map((t) => termsNote(t, api))]));
+    const { lines } = beforeKey(oneKey.known(v), id, troubleOf);
+    return once("before", [id, lines], () => h("div", { className: "sp-changes hint", attrs: { "data-note": "changes" } }, lines.map((text) => h("p", { text }))));
+  }
+
+  const isKnown = (v: SettingsView, id: string): boolean => v.catalog.providers.some((p) => p.keyProvider === id);
+
+  function dataRow(v: SettingsView, id: string): HTMLElement | null {
+    if (!isKnown(v, id)) return null;
+    const of = { id, label: serviceAt(v, id).name, terms: termsOf(oneKey.known(v), id), condition: dataConditionOf(v, id), state: retention.stateOf(id), plan: planUse(v, id), isRead: oneKey.hasServices() };
+    return once("data", of, () => setting("services", dataLine({ ...of, api, onSent: () => openPage("service-data", sentItem(v, id)) })));
+  }
+
+  const said = (title: string, text: Node): HTMLElement =>
+    h("div", { className: "field" }, [h("div", { className: "field-text" }, [h("span", { className: "field-label", text: title }), text])]);
+
+  function sentParts(v: SettingsView, id: string): HTMLElement[] {
+    const { facts, terms } = whatItGets(oneKey.known(v), id, { choice: oneKey.choiceFor(id), troubleOf });
+    const plan = planUse(v, id);
+    const [condition, state] = [plan === "alone" ? undefined : dataConditionOf(v, id), retention.stateOf(id)];
+    const ofKey = (label: string): string => (plan === "with key" && label === serviceAt(v, id).name ? " with your key" : "");
+    return [once("sent", [id, facts, terms, condition, state, plan, hasKey(v, id)], () => {
+      const rule = dataNotice({ condition, account: undefined }, api);
+      rule.show(state, !hasKey(v, id));
+      const note = (of: (typeof terms)[number]): HTMLElement => {
+        const el = termsNote(of, api);
+        el.classList.add("hint");
+        return el;
+      };
+      return setting("services", h("div", { attrs: { "data-sent": id } }, [
+        ...facts.map((f) => said(f.title, h("span", { className: "hint", text: f.text }))),
+        condition === undefined ? null : said("Your setting", rule.line),
+        ...terms.map((t) => said(`Data terms of ${t.label}${ofKey(t.label)}`, note(t))),
+      ]));
+    })];
   }
 
   function plan(v: SettingsView, id: string): HTMLElement | null {
@@ -147,7 +169,7 @@ export function createServicePage({ api, oneKey, retention, macModels, open: ope
   }
 
   const command = (v: SettingsView, key: KeyStatus): HTMLElement => once("command", key, () => {
-    const copy = button("Copy", { onClick: () => cb?.copy(key.setCommand), attrs: { name: "copy-command", "aria-label": `Copy the command for ${key.label}` } });
+    const copy = button("Copy", { onClick: () => cb?.copy(key.setCommand), attrs: { name: "copy-command", "aria-label": `Copy the command for ${serviceAt(v, key.provider).name}` } });
     return setting("services", h("section", { className: "card sp-form" }, [h("p", { className: "hint", text: TERMINAL }), h("div", { className: "key-fix" }, [h("code", { text: key.setCommand }), copy]), key.state === "missing" ? typedNotice(v, key.provider, api) : null]));
   });
 
@@ -175,29 +197,16 @@ export function createServicePage({ api, oneKey, retention, macModels, open: ope
     return h("div", { className: "field", attrs: { "data-key": key.name } }, [h("span", { className: "field-text" }, [h("span", { className: "field-label", text: "API key" }), said]), press]);
   }
 
-  function noticeLine(v: SettingsView, id: string, about: "condition" | "account"): HTMLElement | null {
-    const state = retention.stateOf(id);
-    const notice = dataNotice({ condition: about === "condition" ? dataConditionOf(v, id) : undefined, account: about === "account" ? accountOf(v, id) : undefined }, api);
-    notice.show(state, false);
+  function accountLine(v: SettingsView, id: string): HTMLElement | null {
+    const notice = dataNotice({ condition: undefined, account: accountOf(v, id) }, api);
+    notice.show(retention.stateOf(id), false);
     return notice.line.hidden ? null : notice.line;
   }
 
   function keyBlock(v: SettingsView, id: string): HTMLElement | null {
     const key = keyFor(v, id);
     if (key === undefined) return null;
-    const k = oneKey.known(v);
-    const [sent, terms, state] = [sentNow(k, id), termsOf(k, id), retention.stateOf(id)];
-    return once("key", [id, key, v.keyEntry, sent, terms, state, dataConditionOf(v, id), accountOf(v, id)], () => {
-      const kept = badgeOf({ condition: dataConditionOf(v, id), account: undefined }, state);
-      return setting("services", block("Key and data", [keyRow(v, key), noticeLine(v, id, "account"), h("div", { className: "field", attrs: { "data-sent": id } }, [
-        h("span", { className: "field-text" }, [
-          h("span", { className: "field-label", text: "What is sent" }),
-          h("span", { className: "hint", text: kept === "" ? sent : `${sent} ${kept}.` }),
-          noticeLine(v, id, "condition"),
-        ]),
-        terms === undefined ? null : button("Data terms", { onClick: () => background(openLink(api, terms.at), "settings/service-page"), attrs: { name: "data-terms" } }),
-      ])]));
-    });
+    return once("key", [id, key, v.keyEntry, retention.stateOf(id), accountOf(v, id)], () => setting("services", block("Key", [keyRow(v, key), accountLine(v, id)])));
   }
 
   function connectedParts(v: SettingsView, id: string): (HTMLElement | null)[] {
@@ -210,9 +219,11 @@ export function createServicePage({ api, oneKey, retention, macModels, open: ope
     const { id, part } = now;
     const screen = setup.screen();
     const isEditing = hasForm(v, now) || (screen !== "choose" && screen !== "done");
+    if (part === "service-data") return sentParts(v, id);
     if (id === LOCAL && !isSettingUpMac) return [macModels];
-    if (part === "service-key" || isEditing) return formParts(v, now);
-    return [doneNote(v, id), ...(hasKey(v, id) ? connectedParts(v, id) : formParts(v, now))];
+    if (part === "service-key") return formParts(v, now);
+    if (isEditing) return [dataRow(v, id), ...formParts(v, now)];
+    return [doneNote(v, id), dataRow(v, id), ...(hasKey(v, id) ? connectedParts(v, id) : formParts(v, now))];
   }
 
   const isUntouched = (): boolean => setup.screen() === "key" && form.querySelector('[data-note="key"]') === null && form.querySelector("input")?.value === "";

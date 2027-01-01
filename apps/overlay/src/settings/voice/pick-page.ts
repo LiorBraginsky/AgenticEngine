@@ -1,6 +1,7 @@
 import { VOICE_LIBRARIES, voiceMode, type VoiceServiceView } from "@agentic/contracts";
-import { button, pressRow } from "../../ui/index.js";
-import { termsNote } from "../data-notice.js";
+import { button, pressRow, tooltip, type TooltipPoint } from "../../ui/index.js";
+import { dataLine } from "../data-line.js";
+import { dataConditionOf } from "../data-notice.js";
 import { block, h, setting } from "../dom.js";
 import { nameOf } from "../index-of-settings.js";
 import { formatSize } from "../../onboarding/language.js";
@@ -14,11 +15,11 @@ import { modelsProblem } from "./disk.js";
 import { GET_VOICE, type Screen } from "./live.js";
 import { cutShortIn, isReady } from "./load.js";
 import { loadControl, loadFor, refusalOf } from "./load-control.js";
-import { labelOf, languageName, languagesLine, modelOf, NOT_LISTED, shortLabel } from "./models-text.js";
+import { labelOf, languageName, languagesLine, modelOf, NOT_LISTED, shortLabel, shortLanguages } from "./models-text.js";
 import { afterPress, hasKey, hearingService, isChosen, knownOf, movesOf, speakingService, speakingServices, usedFor, useModel, useService, type Move, type Press } from "./pick.js";
 import { REASON_WORDS } from "./player.js";
 import type { CloudVoiceRow } from "./services-store.js";
-import { keyProblem, NOT_IN_ENGINE } from "./services.js";
+import { keyProblem } from "./services.js";
 import { listenButton } from "./speaker.js";
 import { helperIds } from "./stage.js";
 
@@ -26,13 +27,12 @@ type Stage = VoiceModel["stage"];
 
 interface Side {
   setting: "listen-choice" | "speak-choice";
-  lead: string;
   empty: string;
 }
 
 const SIDES: Readonly<Record<Stage, Side>> = {
-  stt: { setting: "listen-choice", lead: "Which model hears you.", empty: "No listening model on this Mac yet." },
-  tts: { setting: "speak-choice", lead: "Which voice speaks to you.", empty: "No voice on this Mac yet." },
+  stt: { setting: "listen-choice", empty: "No listening model on this Mac yet." },
+  tts: { setting: "speak-choice", empty: "No voice on this Mac yet." },
 };
 
 const working = (s: Screen): VoiceSettings => s.view.settings.voice;
@@ -50,7 +50,7 @@ function modelRow(s: Screen, m: VoiceModel): HTMLElement {
   const state = s.models.view()?.states[m.id];
   const word = works.length === tableLanguages(working(s)).length || (m.stage === "stt" && works.length === knownOf(working(s), m).length) ? "In use" : `In use for ${listed(works.map(languageName))}`;
   return choiceRow(s, {
-    key: `voice ${m.id}`, title: m.label, sub: languagesLine(m.languages, mine), isUsed: isChosen(s.voice, m), canUse: knownOf(s.voice, m).length > 0,
+    key: `voice ${m.id}`, title: m.label, sub: shortLanguages(m.languages, mine), isUsed: isChosen(s.voice, m), canUse: knownOf(s.voice, m).length > 0,
     press: () => s.edit((voice) => useModel(voice, m), `use voice ${m.id}`),
     end: works.length > 0 ? used(word) : uses.length > 0 ? null : loadControl(s, { key: `pick ${m.id}`, look: "row", what: m.label, ids: [m.id], ...(state?.state === "installed" ? { here: sizeOf(state.bytes) } : {}) }),
     note: refusalOf(s, m.id),
@@ -91,15 +91,20 @@ function missing(s: Screen, stage: Stage): HTMLElement {
   );
 }
 
-function termsOf(s: Screen, { terms, label }: VoiceServiceView): HTMLElement[] {
-  if (terms === undefined) return [];
-  const note = termsNote({ ...terms, label }, s.api);
-  note.classList.add("hint");
-  return [note];
+function aboutData(s: Screen, x: VoiceServiceView, more: readonly TooltipPoint[]): HTMLElement | null {
+  if (x.custom === true) return null;
+  const { keyProvider = "" } = x;
+  return s.island(
+    () => JSON.stringify(s.stateOf(keyProvider)),
+    () => dataLine({
+      id: x.id, label: x.label, terms: x.terms, condition: dataConditionOf(s.view, keyProvider), state: s.stateOf(keyProvider), more, api: s.api,
+      onSent: hasChat(s.view, x) ? () => s.openSent(keyProvider) : undefined,
+    }),
+  );
 }
 
 function lostRow(s: Screen, id: string, key: string, title: string): HTMLElement {
-  const problem = s.services.loaded() ? NOT_IN_ENGINE : "Engine has not read its list of services yet.";
+  const problem = s.services.loaded() ? "Not in this Engine version" : "Services not read yet";
   return choiceRow(s, { key, title, sub: chosenBut(problem), isUsed: true, press: () => undefined, end: button("Open Voice and language", { onClick: () => s.openVoice(), attrs: { name: `fix ${id}`, "data-item": `fix ${id}` } }) });
 }
 
@@ -110,7 +115,15 @@ function toFix(s: Screen, x: VoiceServiceView): HTMLElement {
   return button(page === undefined ? "Open Voice and language" : `Open ${x.label}`, { onClick: () => s.openService(x), attrs: { name: `fix ${x.id}`, "data-item": page ?? `fix ${x.id}` } });
 }
 
+const KEY_TROUBLES: Readonly<Record<VoiceServiceView["key"], string>> = { present: "", missing: "Its key is missing", denied: "macOS won't share its key", unavailable: "Can't read the Keychain" };
+const troubleOf = (s: Screen, x: VoiceServiceView): string => (keyProblem(s.voice, x) === "" ? "" : KEY_TROUBLES[x.key] || "It is not connected");
+
 const chosenBut = (problem: string): string => `Chosen. ${problem}`;
+
+const inSight = (note: string): string => note.split(/(?<=\.)\s/)[0] ?? note;
+
+const ownNote = (x: VoiceServiceView): HTMLElement | null =>
+  x.starter !== undefined && x.custom !== true ? null : h("p", { className: "hint", attrs: { "data-note": `about ${x.id}` }, text: inSight(x.note ?? `${NOT_LISTED}.`) });
 
 const hearingAble = (s: Screen): VoiceServiceView[] => s.services.list().filter((x) => hasKey(s.voice, x) && canHear(s.voice, x));
 
@@ -119,17 +132,16 @@ function hearingServices(s: Screen): HTMLElement[] {
   const ready = hearingAble(s);
   const able = s.services.list().filter((x) => x.id === now || ready.includes(x));
   if (able.length === 0 && now === undefined) return [];
-  const brokenOf = (x: VoiceServiceView): string => (x.id === now ? keyProblem(s.voice, x) : "");
+  const brokenOf = (x: VoiceServiceView): string => (x.id === now ? troubleOf(s, x) : "");
   return [block("Your services", [
-    h("div", { className: "v-picks" }, [...(isLost(s, now) ? [lostRow(s, now, `service ${now}`, now)] : []), ...able.map((x) => choiceRow(s, {
-      key: `service ${x.id}`, title: x.label, sub: brokenOf(x) !== "" ? chosenBut(brokenOf(x)) : `${voiceGoesTo(x.label)} ${(x.starter === undefined ? x.note : undefined) ?? `${NOT_LISTED}.`}`, isUsed: x.id === now,
+    h("div", { className: "v-picks" }, [...(isLost(s, now) ? [lostRow(s, now, `service ${now}`, now)] : []), ...able.flatMap((x) => [choiceRow(s, {
+      key: `service ${x.id}`, title: x.label, sub: brokenOf(x) !== "" ? chosenBut(brokenOf(x)) : voiceGoesTo(x.label).replace(/\.$/, ""), isUsed: x.id === now,
       press: () => {
         s.edit((voice) => useService(voice, x.id), `use service ${x.id}`);
         s.fetch(helperIds(s));
       },
       end: brokenOf(x) !== "" ? toFix(s, x) : x.id === works ? used("In use") : null,
-    }))]),
-    ...able.flatMap((x) => termsOf(s, x)),
+    }), ownNote(x), aboutData(s, x, [{ title: "When it listens", text: `${voiceGoesTo(x.label)} ${x.starter === undefined && x.note !== undefined ? x.note : `${NOT_LISTED}.`}` }])])]),
   ])];
 }
 
@@ -158,7 +170,7 @@ function serviceVoices(s: Screen, x: VoiceServiceView): HTMLElement {
           const isUsed = now?.service === x.id && now.voice === v.id;
           const key = `service ${x.id} ${v.id}`;
           return choiceRow(s, {
-            key, title: v.name, sub: isUsed && !speaksAny(s.voice) ? "Chosen, but every language of yours speaks with a voice on this Mac." : (v.note ?? ""), isUsed,
+            key, title: v.name, sub: isUsed && !speaksAny(s.voice) ? "Chosen. This Mac speaks your languages" : (v.note ?? ""), isUsed,
             press: () => s.edit((voice) => useService(voice, x.id, { voice: v.id, name: v.name }), `use ${key}`),
             end: h("div", { className: "v-pick-end" }, [works?.service === x.id && works.voice === v.id && speaksAny(working(s)) ? used("In use") : null, v.sample ? listenButton(s, { service: x.id, voice: v.id }, v.name, "row") : null]),
           });
@@ -175,14 +187,17 @@ function voiceServices(s: Screen): HTMLElement[] {
   const able = speakingServices(s.voice, s.services.list());
   const lost = now !== undefined && isLost(s, now.service) ? [block(now.service, [h("div", { className: "v-picks" }, [lostRow(s, now.service, `service ${now.service} ${now.voice}`, now.name)])])] : [];
   return [...lost, ...s.services.list().filter((x) => x.id === now?.service || able.includes(x)).map((x) => {
-    const problem = x.id === now?.service ? keyProblem(s.voice, x) : "";
+    const problem = x.id === now?.service ? troubleOf(s, x) : "";
+    const mine = tableLanguages(s.voice);
+    const unlisted = x.starter === undefined ? [] : mine.filter((l) => x.starter?.languages.includes(l) === false);
+    const known = x.starter === undefined ? (x.note ?? `${NOT_LISTED}.`) : `${languagesLine(x.starter.languages, mine)}.`;
+    const data = aboutData(s, x, [{ title: "When it speaks", text: `${textGoesTo(x.label)} ${known}` }]);
     if (now !== undefined && problem !== "") {
       const chosen = choiceRow(s, { key: `service ${x.id} ${now.voice}`, title: now.name, sub: chosenBut(problem), isUsed: true, press: () => undefined, end: toFix(s, x) });
-      return block(x.label, [h("div", { className: "v-picks" }, [chosen]), ...cloudLanguages(s, "speak-choice"), ...termsOf(s, x)]);
+      return block(x.label, [h("div", { className: "v-picks" }, [chosen]), ...cloudLanguages(s, "speak-choice"), data]);
     }
-    const mine = tableLanguages(s.voice);
-    const known = x.starter === undefined ? (x.note ?? `${NOT_LISTED}.`) : `${languagesLine(x.starter.languages, mine)}.`;
-    return block(x.label, [h("p", { className: "hint", attrs: { "data-note": `about ${x.id}` }, text: `${textGoesTo(x.label)} ${known}` }), serviceVoices(s, x), ...(x.id === now?.service ? cloudLanguages(s, "speak-choice") : []), ...termsOf(s, x)]);
+    const sends = unlisted.length === 0 ? "Sends Engine's answers" : unlisted.length === 1 ? `Sends Engine's answers. ${unlisted.map(languageName).join("")} not listed` : `Sends answers. ${unlisted.length} languages not listed`;
+    return block(x.label, [h("p", { className: "hint", attrs: { "data-note": `sends ${x.id}` }, text: sends }), x.starter === undefined ? ownNote(x) : null, serviceVoices(s, x), ...(x.id === now?.service ? cloudLanguages(s, "speak-choice") : []), data]);
   })];
 }
 
@@ -259,37 +274,59 @@ function helpersToo(s: Screen, stage: Stage, { models, services }: ReturnType<ty
   return [`Choosing here can also download what Engine needs for voice to work, ${formatSize(load.mb)}.`];
 }
 
-function moves(s: Screen, stage: Stage): string[] {
+interface Told extends TooltipPoint {
+  inSight: boolean;
+}
+
+function moves(s: Screen, stage: Stage): Told[] {
   const mode = voiceMode(s.voice);
   const { other, it } = JOBS[stage];
   const { models, services } = pressesOf(s, stage);
   const after = (job: Stage, presses: readonly Press[]): Move[] => movesOf(s.voice, job, presses, (voice) => Object.values(startedBy(s, voice)).flat());
-  const backAfter = (presses: readonly Press[]): string => grouped(after(other, presses).filter((m) => !m.isSame)).map((g) => elsewhere(s, other, g)).join(" ");
+  const waits = (groups: readonly Group[]): boolean => groups.some((g) => isMissing(s, g.model));
+  const backAfter = (presses: readonly Press[]): { text: string; inSight: boolean } => {
+    const groups = grouped(after(other, presses).filter((m) => !m.isSame));
+    return { text: groups.map((g) => elsewhere(s, other, g)).join(" "), inSight: waits(groups) };
+  };
   const [byModel, byService] = [backAfter(models), backAfter(services)];
-  const isOneWay = models.length === 0 || services.length === 0 || byModel === byService;
+  const isOneWay = models.length === 0 || services.length === 0 || byModel.text === byService.text;
   const unknown = after(stage, models).filter((m) => stage === "stt" || !m.isSame);
   const kept = after(stage, services).filter((m) => !m.isSame || speakingService(s.voice) === undefined);
   const toCloud = services.length > 0 && mode !== "cloud";
   const dropped = cloudOf(s.voice)[other === "stt" ? "hear" : "speak"];
   const stays = listed([...new Set(tableLanguages(s.voice).map((l) => modelHere(s.voice, other, l)))].map((id) => shortLabel(s, id)));
+  const setup = (text: string): Told => ({ title: "Voice setup", text, inSight: false });
+  const job = JOBS[other].name;
   return [
-    ...(mode === "easy" ? ["Voice is on Easy, so Engine picks the models. Choose another one here and Voice moves to Manual."] : []),
-    ...grouped(unknown).map((g) => ifUnknown(s, stage, g)),
-    ...(toCloud ? ["Choose a service and Voice moves to Cloud."] : []),
-    ...(isOneWay ? [byModel || byService] : [byModel && `After you choose a ${it} on this Mac: ${byModel}`, byService && `After you choose a service: ${byService}`]),
-    ...(toCloud && byService === "" ? [`${JOBS[other].name} stays with ${stays} on this Mac.`] : []),
-    ...(toCloud && dropped !== undefined ? [`Choosing a service drops your older choice for ${JOBS[other].name}, ${"name" in dropped ? `${dropped.name} from ` : ""}${serviceLabel(s, dropped.service)}.`] : []),
-    ...grouped(kept).map((g) => withService(s, g)),
-    ...helpersToo(s, stage, { models, services }),
-  ].filter((x) => x !== "");
+    ...(mode === "easy" ? [setup("Voice is on Easy, so Engine picks the models. Choose another one here and Voice moves to Manual.")] : []),
+    ...grouped(unknown).map((g) => ({ title: names(g), text: ifUnknown(s, stage, g), inSight: waits([g]) })),
+    ...(toCloud ? [setup("Choose a service and Voice moves to Cloud.")] : []),
+    ...(isOneWay ? [{ title: job, ...(byModel.text === "" ? byService : byModel) }] : [
+      { title: job, text: byModel.text && `After you choose a ${it} on this Mac: ${byModel.text}`, inSight: byModel.inSight },
+      { title: job, text: byService.text && `After you choose a service: ${byService.text}`, inSight: byService.inSight },
+    ]),
+    ...(toCloud && byService.text === "" ? [{ title: job, text: `${job} stays with ${stays} on this Mac.`, inSight: false }] : []),
+    ...(toCloud && dropped !== undefined ? [{ title: job, text: `Choosing a service drops your older choice for ${job}, ${"name" in dropped ? `${dropped.name} from ` : ""}${serviceLabel(s, dropped.service)}.`, inSight: true }] : []),
+    ...grouped(kept).map((g) => ({ title: names(g), text: withService(s, g), inSight: waits([g]) })),
+    ...helpersToo(s, stage, { models, services }).map((text) => ({ title: "Downloads", text, inSight: true })),
+  ].filter((x) => x.text !== "");
 }
 
+const MOST_NAMED = 3;
+
 function beforePress(s: Screen, stage: Stage): HTMLElement {
-  const read = (): string => moves(s, stage).join(" ");
-  return s.island(read, () => {
-    const p = h("p", { className: "hint", attrs: { "data-note": "moves" }, text: read() });
-    p.hidden = read() === "";
-    return p;
+  const mine = tableLanguages(s.voice).map(languageName);
+  return s.island(() => JSON.stringify(moves(s, stage)), () => {
+    const told = moves(s, stage);
+    const isEasy = voiceMode(s.voice) === "easy";
+    const points = [...(mine.length > MOST_NAMED ? [{ title: "You speak", text: `${listed(mine)}.` }] : []), ...(isEasy ? [] : told)];
+    const lead = h("span", { className: "v-mine", text: `You speak ${mine.length > MOST_NAMED ? `${mine.length} languages` : listed(mine)}` });
+    const easy = h("span", { text: "Choosing here turns Easy off" });
+    return h("div", { className: "v-before" }, [
+      h("div", { className: "st-lead", attrs: { "data-tip-row": "", ...(isEasy ? {} : { "data-note": "moves" }) } }, [points.length === 0 ? lead : tooltip(lead, { about: "your languages and a choice here", points })]),
+      isEasy ? h("div", { className: "hint", attrs: { "data-note": "moves", "data-tip-row": "" } }, [tooltip(easy, { about: "what a choice here changes", points: told })]) : null,
+      ...told.filter((x) => x.inSight).map((x) => h("p", { className: "hint", attrs: { "data-note": "in-sight" }, text: x.text })),
+    ]);
   });
 }
 
@@ -306,13 +343,11 @@ export const getMore = (s: Screen, stage: Stage): HTMLElement => button(nameOf("
 
 export function pickPage(stage: Stage): (s: Screen) => (Node | null)[] {
   return (s) => {
-    const mine = tableLanguages(s.voice).map(languageName);
     const services = stage === "stt" ? hearingServices(s) : voiceServices(s);
     return [
-      h("p", { className: "st-lead", text: `${SIDES[stage].lead} ${listed(mine)} ${mine.length === 1 ? "is your language" : "are your languages"}.` }),
+      beforePress(s, stage),
       setting(SIDES[stage].setting, h("div", { className: "v-page" }, [
         voiceOff(s),
-        beforePress(s, stage),
         modelsProblem(s, () => modelsHere(s, stage).map((m) => m.id)),
         block("On this Mac", [onThisMac(s, stage), missing(s, stage), h("div", { className: "v-more" }, [getMore(s, stage)])]),
         ...services,

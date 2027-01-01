@@ -71,7 +71,7 @@ function soundOf({ data, mime_type, sample_rate }: NonNullable<SpokenEvent["delt
 // https://ai.google.dev/api/interactions-api
 export const googleSpeech: SpeechAdapter = {
   id: "google",
-  label: "Google",
+  label: "Gemini",
   note: "It does not list Ukrainian, Finnish, Lithuanian, Slovenian, Swedish or Thai for its voices. Its voice speaks those too; how well differs.",
   keyPage: "https://aistudio.google.com/api-keys",
   starter: { id: "Kore", name: "Kore" },

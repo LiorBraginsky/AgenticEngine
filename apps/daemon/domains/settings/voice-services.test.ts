@@ -141,7 +141,7 @@ test("Google's saved key alone makes it neither hear nor speak; only a connected
   settings.voice.cloud = { services: [], ...chosen };
   expect(uses()).toStrictEqual([undefined, undefined]);
   settings.voice.cloud = { services: ["google"], ...chosen };
-  expect(uses()).toStrictEqual(["Google", "Google"]);
+  expect(uses()).toStrictEqual(["Gemini", "Gemini"]);
   settings.voice.mode = "easy";
   expect(uses()).toStrictEqual([undefined, undefined]);
 });

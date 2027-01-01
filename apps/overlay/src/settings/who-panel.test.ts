@@ -62,7 +62,7 @@ test("the last turns: who heard, answered and spoke, and a stand-in voice is fla
   const lines = [...host.querySelectorAll("[data-who-log] li")].map((li) => li.textContent ?? "");
   expect(lines[0]).toContain("Spoken by macOS voice instead of ZONOS3-Mini");
   expect(host.querySelector("[data-who-log] li")?.classList.contains("who-bad")).toBe(true);
-  expect(lines[1]).toContain("Answered by claude-sonnet-5-5 (Anthropic) in 2.4 s");
+  expect(lines[1]).toContain("Answered by claude-sonnet-5-5 (Claude) in 2.4 s");
   expect(lines[2]).toContain("Heard by Parakeet (UK) (uk)");
   expect(timers.length).toBe(1);
 });
@@ -98,7 +98,7 @@ test("a service this window has no name for is called what the catalogue calls i
     { vendor: "plain", label: "Plain AI", connection: "api-key" as const, suggestedModels: [] },
     { vendor: "google", label: "Google (Gemini)", name: "Gemini", connection: "api-key" as const, suggestedModels: [] },
   ];
-  expect(["xai:grok-4.7", "plain:p", "google:g", "other:o"].map((ref) => brainLabel(ref, providers))).toEqual(["grok-4.7 (Grok)", "p (Plain AI)", "g (Google)", "o (other)"]);
+  expect(["xai:grok-4.7", "plain:p", "google:g", "other:o"].map((ref) => brainLabel(ref, providers))).toEqual(["grok-4.7 (Grok)", "p (Plain AI)", "g (Gemini)", "o (other)"]);
   expect(answererText({ agent: "llm", brain: "xai:grok-4.7" }, providers).text).toBe("grok-4.7 (Grok)");
   expect(entryText({ at: "", kind: "answered", agent: "llm", model: "xai:grok-4.7", ok: true, ms: 1000 }, (i) => i, providers).text).toBe("Answered by grok-4.7 (Grok) in 1.0 s");
 });

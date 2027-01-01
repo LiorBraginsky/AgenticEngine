@@ -114,6 +114,7 @@ export function serviceItem(view: SettingsView, id: string): PageItem {
   return { id, label: service.name, mark: () => serviceMark(service, TITLE_MARK) };
 }
 
+export const sentItem = (view: SettingsView, id: string): PageItem => ({ ...serviceItem(view, id), label: `What ${serviceAt(view, id).name} gets` });
 export const keyItem = (view: SettingsView, id: string): PageItem => ({ ...serviceItem(view, id), label: pageInfo("service-key").label });
 
 export function serviceRows(view: SettingsView): ServiceRow[] {

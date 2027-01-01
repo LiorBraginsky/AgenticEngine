@@ -1,4 +1,4 @@
-import { controlOf, dropdown, segments, textField, toggle, type DropdownOption, type DropdownOptions, type Segment } from "../ui/index.js";
+import { controlOf, dropdown, segments, textField, toggle, tooltip, type DropdownOption, type DropdownOptions, type Segment, type TooltipPoint } from "../ui/index.js";
 import { nameOf, type SettingId } from "./index-of-settings.js";
 
 export function h<K extends keyof HTMLElementTagNameMap>(
@@ -25,6 +25,20 @@ export function refill(host: HTMLElement, nodes: readonly Node[]): void {
   const name = active !== null && host.contains(active) ? active.getAttribute("name") : null;
   put(host, nodes);
   if (name !== null && !host.contains(document.activeElement)) [...host.querySelectorAll<HTMLElement>("[name]")].find((n) => n.getAttribute("name") === name)?.focus({ preventScroll: true });
+}
+
+export type Keep = (name: string, state: unknown, make: () => HTMLElement) => HTMLElement;
+
+export function keeper(): Keep {
+  const made = new Map<string, { key: string; el: HTMLElement }>();
+  return (name, state, make) => {
+    const key = JSON.stringify(state);
+    const had = made.get(name);
+    if (had?.key === key) return had.el;
+    const el = make();
+    made.set(name, { key, el });
+    return el;
+  };
 }
 
 export interface SelectOptions<T extends string> extends Omit<DropdownOptions<T>, "groups" | "action"> {
@@ -57,13 +71,14 @@ function nameControl(control: HTMLElement, name: string, help: string | undefine
   if (help !== undefined) for (const t of targets) t.setAttribute("aria-describedby", help);
 }
 
-export function field(label: string, control: HTMLElement, hint?: string, wide = false): HTMLElement {
+export function field(label: string, control: HTMLElement, hint?: string, wide = false, tips: readonly TooltipPoint[] = []): HTMLElement {
   const id = `st-row-${++rows}`;
   const help = hint === undefined ? undefined : `${id}-help`;
   nameControl(control, id, help);
-  return h(control.matches("input, textarea") ? "label" : "div", { className: wide ? "field wide" : "field" }, [
+  const name = h("span", { className: "field-label", text: label, attrs: { id } });
+  return h(control.matches("input, textarea") ? "label" : "div", { className: wide ? "field wide" : "field", ...(tips.length === 0 ? {} : { attrs: { "data-tip-row": "" } }) }, [
     h("span", { className: "field-text" }, [
-      h("span", { className: "field-label", text: label, attrs: { id } }),
+      tips.length === 0 ? name : tooltip(name, { about: label, points: tips }),
       help === undefined ? null : h("span", { className: "hint", text: hint ?? "", attrs: { id: help } }),
     ]),
     control,

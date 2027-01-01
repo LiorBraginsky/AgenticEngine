@@ -1,7 +1,7 @@
 import { LANGUAGE_PACKS, parseVoiceLanguage } from "../../onboarding/language.js";
 import { fetchProactiveStatus, restoreTrigger, unmuteToday } from "../../proactive/api.js";
 import { createFallbackSlots } from "../../voice/fallback.js";
-import { serviceItem } from "../model-service.js";
+import { sentItem, serviceItem } from "../model-service.js";
 import { pageInfo } from "../page-list.js";
 import { listeningSection, proactivitySection } from "../sections-voice.js";
 import { hasChat } from "../service-offer.js";
@@ -31,6 +31,7 @@ export const voice: SettingsPage = {
         if (hasChat(view, service) && service.keyProvider !== undefined) ctx.open("service", serviceItem(view, service.keyProvider));
         else ctx.open("voice");
       },
+      openSent: (view, id) => ctx.open("service-data", sentItem(view, id)),
       flush: async () => {
         await ctx.controller().flush();
         return !ctx.controller().unsaved();

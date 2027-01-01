@@ -22,7 +22,7 @@ mod tests {
     fn the_tray_icon_is_a_square_black_template_with_a_clear_background() {
         for status in ["connected", CONNECTING, "disconnected"] {
             let (icon, _) = look(status);
-            assert_eq!((icon.width(), icon.height()), (36, 36), "{status}");
+            assert_eq!((icon.width(), icon.height()), (44, 44), "{status}");
             assert!(icon.rgba().chunks(4).all(|pixel| pixel[..3] == [0, 0, 0]), "{status}");
             assert!(icon.rgba().chunks(4).any(|pixel| pixel[3] == 0), "{status}");
         }

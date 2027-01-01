@@ -558,8 +558,9 @@ test("where the scroll bar takes a column of its own, the coloured band of every
   };
   const bands = [["general", ".hotkey-stage"], ["look", ".lk-desk"], ["voice", ".v-stage"], ["models", ".ds-band"]] as const;
   await settings.locator("#settings-main[data-bar]").waitFor();
+  const tooWide = (): Promise<number> => page.evaluate((n) => { const el = n as unknown as { scrollWidth: number; clientWidth: number }; return el.scrollWidth - el.clientWidth; });
   const bar = await page.evaluate((n) => { const el = n as unknown as { offsetWidth: number; clientWidth: number }; return el.offsetWidth - el.clientWidth; });
-  for (const [tab, band] of bands) expect([tab, ...await edges(tab, band)]).toEqual([tab, 16, bar, 32]);
+  for (const [tab, band] of bands) expect([tab, ...await edges(tab, band), await tooWide()]).toEqual([tab, 16, bar, 32, 0]);
   await settings.addStyleTag({ content: "#settings-main { scrollbar-width: none; }" });
   await settings.locator("#settings-main:not([data-bar])").waitFor();
   for (const [tab, band] of bands) expect([tab, ...await edges(tab, band)]).toEqual([tab, 0, 0, 32]);

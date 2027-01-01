@@ -1059,6 +1059,32 @@ describe("speak first, with permission (ADR-0022)", () => {
     await widget.locator(".proactive-card", { hasText: "call the bank" }).waitFor();
     expect(cards()).toBe(1);
   }, T);
+
+  test("a card says how many more wait behind it, and the last one says nothing", async () => {
+    const e = await start({ settings: { proactivity: { speakFirst: "once" } } });
+    oneMonitor(e);
+    await e.context.addInitScript(() => { (globalThis as unknown as { localStorage: Storage }).localStorage.setItem("engine.ui.onboarded", "1"); });
+    for (const [id, text] of [["c-4", "Call the bank."], ["c-5", "Water the plants."]]) {
+      const offered = await fetch(`http://127.0.0.1:${e.port}/proactive/offer`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${e.token}`, "content-type": "application/json" },
+        body: JSON.stringify({ trigger: { kind: "reminder", id, label: `Call the bank about ${"mortgage".repeat(9)}` }, text }),
+      });
+      expect(offered.status).toBe(202);
+    }
+    const widget = await e.open("widget", "widget.html");
+    await e.open("main", "index.html");
+    const card = widget.locator(".proactive-card");
+    await card.filter({ hasText: "Call the bank." }).getByText("1 more", { exact: true }).waitFor();
+    await widget.setViewportSize({ width: 384, height: 260 });
+    const [sign, close] = await Promise.all([card.getByText("1 more", { exact: true }).boundingBox(), card.getByRole("button", { name: "Close" }).boundingBox()]);
+    expect(sign!.x + sign!.width).toBeLessThanOrEqual(close!.x);
+    expect(close!.x + close!.width).toBeLessThanOrEqual(384);
+    await e.shot(widget, "card-with-one-more");
+    await card.getByRole("button", { name: "Close" }).click();
+    await card.filter({ hasText: "Water the plants." }).waitFor();
+    await waitFor("no sign on the last card", async () => ((await card.getByText(/ more$/).count()) === 0 ? true : undefined));
+  }, T);
 });
 
 describe("one conversation: the palette, the answer card and Memory read the daemon's feed", () => {

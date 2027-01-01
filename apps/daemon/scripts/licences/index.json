@@ -1,0 +1,113 @@
+{
+  "about": "Licence texts of libraries whose package carries none. bySource: the project of the package, as its manifest names it. inside: libraries that a package holds in its own built files. programs: what the app holds that is not a package.",
+  "bySource": {
+    "github.com/madsmtm/objc2": "objc2.txt",
+    "github.com/dropbox/rust-alloc-no-stdlib": "rust-alloc-no-stdlib.txt",
+    "github.com/servo/stylo": "mozilla-public-2.0.txt",
+    "github.com/vercel/ai": "vercel-ai.txt",
+    "github.com/microsoft/onnxruntime": "onnxruntime.txt",
+    "github.com/nicolasdeveloper/guid-typescript": "guid-typescript.txt",
+    "github.com/vercel/workflow": "vercel-workflow.txt",
+    "github.com/jedisct1/rust-siphash": "siphasher.txt"
+  },
+  "inside": {
+    "@modelcontextprotocol/client": [
+      {
+        "name": "@cfworker/json-schema",
+        "source": "github.com/cfworker/cfworker",
+        "file": "cfworker.txt"
+      },
+      {
+        "name": "ajv",
+        "source": "github.com/ajv-validator/ajv",
+        "file": "ajv.txt"
+      },
+      {
+        "name": "ajv-formats",
+        "source": "github.com/ajv-validator/ajv-formats",
+        "file": "ajv-formats.txt"
+      },
+      {
+        "name": "content-type",
+        "source": "github.com/jshttp/content-type",
+        "file": "content-type.txt"
+      },
+      {
+        "name": "fast-deep-equal",
+        "source": "github.com/epoberezkin/fast-deep-equal",
+        "file": "fast-deep-equal.txt"
+      },
+      {
+        "name": "fast-uri",
+        "source": "github.com/fastify/fast-uri",
+        "file": "fast-uri.txt"
+      },
+      {
+        "name": "json-schema-traverse",
+        "source": "github.com/epoberezkin/json-schema-traverse",
+        "file": "json-schema-traverse.txt"
+      }
+    ],
+    "@modelcontextprotocol/ext-apps": [
+      {
+        "name": "content-type",
+        "source": "github.com/jshttp/content-type",
+        "file": "content-type.txt"
+      }
+    ],
+    "@lenml/tokenizers": [
+      {
+        "name": "core-js",
+        "source": "github.com/zloirock/core-js",
+        "file": "core-js.txt"
+      },
+      {
+        "name": "@huggingface/transformers",
+        "source": "github.com/huggingface/transformers.js",
+        "file": "transformers-js.txt"
+      },
+      {
+        "name": "@huggingface/jinja",
+        "source": "github.com/huggingface/huggingface.js",
+        "file": "huggingface-js.txt"
+      }
+    ],
+    "onnxruntime-web": [
+      {
+        "name": "protobufjs",
+        "source": "github.com/protobufjs/protobuf.js",
+        "file": "protobufjs.txt"
+      },
+      {
+        "name": "@protobufjs/inquire",
+        "source": "github.com/protobufjs/protobuf.js",
+        "file": "protobufjs.txt"
+      }
+    ]
+  },
+  "programs": [
+    {
+      "name": "Bun",
+      "source": "github.com/oven-sh/bun",
+      "files": [
+        "bun.txt",
+        "lgpl-2.0.txt",
+        "lgpl-2.1.txt"
+      ]
+    },
+    {
+      "name": "Rust standard library",
+      "source": "github.com/rust-lang/rust",
+      "files": [
+        "rust.txt"
+      ]
+    },
+    {
+      "name": "uv",
+      "source": "github.com/astral-sh/uv",
+      "files": [
+        "uv.txt"
+      ]
+    }
+  ]
+}

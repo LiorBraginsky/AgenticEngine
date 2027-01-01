@@ -60,9 +60,9 @@ export async function resolveSpokenApproval(
   const shown = threadId === undefined ? undefined : gate.pending.openToWords(threadId, spokenFrom);
   if (!shown) return undefined;
   const what = whatOf(shown);
-  const since = gate.work.now();
+  const since = gate.work.mark();
   const understood = await understand(text, askOf(shown));
-  const words = since.ended ? "no" : understood;
+  const words = since.ended() ? "no" : understood;
   if (words === "unclear" || (words === "yes" && needsButton(shown))) {
     const why = words === "yes"
       ? "The user said yes, but this one is allowed only with the button on the card, which is still open. Nothing ran. Say in one short sentence that they need to press the button."

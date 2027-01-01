@@ -32,8 +32,8 @@ export class Permissions {
     if (threadId !== undefined && grant && !this.isFresh(grant)) this.grants.delete(keyOf(threadId, connectorId));
   }
 
-  dropIdle(): void {
-    for (const [key, grant] of this.grants) if (!this.isFresh(grant)) this.grants.delete(key);
+  dropIdle(now: number): void {
+    for (const [key, grant] of this.grants) if (now - grant.usedAt >= WORK_IDLE_MS) this.grants.delete(key);
   }
 
   used(threadId: string | undefined, connectorId: string): void {

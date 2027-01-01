@@ -173,7 +173,7 @@ export class ConnectorTurn {
     const gate = port.approvals;
     this.offers = (gate?.offers?.() ?? []).filter(() => !taken.has(TURN_ON_TOOL));
     if (this.offers.length > 0) this.tools.push(turnOnTool(this.offers));
-    this.since = gate?.work.now();
+    this.since = gate?.work.mark();
     this.stoppable = gate?.work.active === true && !taken.has(STOP_WORK_TOOL);
     if (this.stoppable) this.tools.push(STOP_WORK);
     this.works = goesOn || sets.some((s) => gate?.work.covers(threadId, s.connectorId, s.connectorInstance));
@@ -211,7 +211,7 @@ export class ConnectorTurn {
   }
 
   get overtaken(): boolean {
-    return this.works && this.since?.saidMore === true;
+    return this.works && this.since?.saidMore() === true;
   }
 
   describe(name: string): { connectorName: string; toolName: string; readOnly: boolean; wholeWork: boolean; runsSteps: boolean } | undefined {
@@ -258,7 +258,7 @@ export class ConnectorTurn {
     if (e.wholeWork && !this.covers(e)) {
       const wanted = this.wanted.work(e.connectorId, e.wholeWork.ask);
       if (e.tool.readOnly ? !this.mayRead && (await wanted) : await wanted) {
-        if (this.since?.saidMore) return notRun(e, "overtaken", OVERTAKEN);
+        if (this.since?.saidMore()) return notRun(e, "overtaken", OVERTAKEN);
         this.budget.extendTo(WORK_BUDGET_MS);
         if (e.tool.readOnly) lookAsked = true;
         else this.startWork(e);
@@ -267,13 +267,13 @@ export class ConnectorTurn {
     const allowed = whole && !e.tool.destructive && this.covers(e);
     let cleared: Exclude<Judged, CardFor | { does: "stops" }> | undefined;
     if (!allowed && (e.tool.policy === "ask" || (whole && e.tool.destructive))) {
-      const since = gate?.work.now();
+      const since = gate?.work.mark();
       const judged = await this.judged(e, input, inPlan);
-      if (since?.saidMore) return notRun(e, "overtaken", OVERTAKEN);
-      if (inPlan && since?.beganToSpeak) return notRun(e, "speaking", REST_WAITS);
+      if (since?.saidMore()) return notRun(e, "overtaken", OVERTAKEN);
+      if (inPlan && since?.beganToSpeak()) return notRun(e, "speaking", REST_WAITS);
       if (judged.card) return this.askApproval(e, input, judged);
       if (judged.does === "stops") return this.notLookedAt(e, judged.told);
-      if (since?.beganToSpeak) return notRun(e, "speaking", SPEAKING);
+      if (since?.beganToSpeak()) return notRun(e, "speaking", SPEAKING);
       cleared = judged;
     }
     if (whole && !e.tool.readOnly && this.approval) return notRun(e, "waits", WAITS);
@@ -326,13 +326,13 @@ export class ConnectorTurn {
   private async doSteps(e: Entry, input: unknown): Promise<string> {
     const own = [...this.entries].filter(([, { connectorId }]) => connectorId === e.connectorId);
     const known = new Map(own.flatMap(([name, { tool }]) => [[name, { name, tool }] as const, [tool.name, { name, tool }] as const]));
-    const since = this.port.approvals?.work.now();
+    const since = this.port.approvals?.work.mark();
     const act = async (name: string, args: Record<string, unknown>, inPlan: InPlan) => {
       this.step = { goesOn: false, wentOut: false, unknown: false };
       const answer = await this.act(name, args, inPlan);
       return { answer, ...this.step };
     };
-    const plan = await runPlan(input, { known, act, speechBegan: () => since?.beganToSpeak === true });
+    const plan = await runPlan(input, { known, act, speechBegan: () => since?.beganToSpeak() === true });
     this.finished = "say" in plan ? plan.say : undefined;
     if ("refused" in plan) return notRun(e, "bad_plan", plan.refused);
     console.log(`[connectors] ${e.connectorId}/${e.tool.name} ${plan.done} of ${plan.of} steps`);
@@ -381,7 +381,7 @@ export class ConnectorTurn {
   private stopWork(): string {
     const work = this.port.approvals?.work;
     work?.end();
-    this.since = work?.now();
+    this.since = work?.mark();
     this.wanted.stop();
     return JSON.stringify({ ok: true, note: "The permission has ended. Say so in a few words." });
   }

@@ -57,8 +57,8 @@ export class Work {
     return this.acting.size > 0 || this.permissions.anyFresh;
   }
 
-  now(): Since {
-    return this.interruptions.now();
+  mark(): Since {
+    return this.interruptions.mark();
   }
 
   worksAt(rect: WorkPlace): void {
@@ -88,7 +88,7 @@ export class Work {
     clearTimeout(this.timer);
     this.timer = undefined;
     const now = this.clock();
-    if (this.acting.size === 0) this.permissions.dropIdle();
+    if (this.acting.size === 0) this.permissions.dropIdle(now);
     if (this.permissions.any) {
       this.timer = setTimeout(() => this.tell(), Math.max(1_000, this.permissions.lastUsedAt + WORK_IDLE_MS - now));
       this.timer.unref?.();

@@ -1,25 +1,19 @@
 export interface Since {
-  readonly saidMore: boolean;
-  readonly beganToSpeak: boolean;
-  readonly ended: boolean;
+  saidMore(): boolean;
+  beganToSpeak(): boolean;
+  ended(): boolean;
 }
 
 export class Interruptions {
   private readonly count = { said: 0, began: 0, stops: 0 };
 
-  now(): Since {
+  mark(): Since {
     const { count } = this;
     const then = { ...count };
     return {
-      get saidMore() {
-        return count.said !== then.said;
-      },
-      get beganToSpeak() {
-        return count.began !== then.began;
-      },
-      get ended() {
-        return count.stops !== then.stops;
-      },
+      saidMore: () => count.said !== then.said,
+      beganToSpeak: () => count.began !== then.began,
+      ended: () => count.stops !== then.stops,
     };
   }
 

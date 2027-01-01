@@ -1,7 +1,25 @@
 Engine
 Copyright 2026 Lior Braginsky
 
-This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+This product is licensed under the Apache License, Version 2.0 (see LICENSE), except the characters, see below.
+
+Characters
+----------
+The characters are NOT under the Apache License. They belong to Lior Braginsky and may be used only
+as part of Engine (see LICENSE in the folder of each character).
+
+- Forest spirit: apps/overlay/src/presence/vendored/spirit/model/, apps/overlay/src/presence/vendored/spirit/stills/,
+  and the look of the character.
+  License: apps/overlay/src/presence/vendored/spirit/LICENSE
+  Made with AI tools: pictures with OpenAI GPT Image, the 3D model with Tripo.
+- Pixel mage: apps/overlay/src/presence/vendored/mage/art.ts, apps/overlay/src/presence/vendored/mage/stills/,
+  and the look of the character.
+  License: apps/overlay/src/presence/vendored/mage/LICENSE
+  Made with AI tools: pictures with Google Nano Banana 3. Parts are drawn by code.
+- Chibi: apps/overlay/src/presence/vendored/chibi/model/, apps/overlay/src/presence/vendored/chibi/stills/,
+  and the look of the character.
+  License: apps/overlay/src/presence/vendored/chibi/LICENSE
+  Made with AI tools: pictures with OpenAI GPT Image. Eyes, brows and mouth are drawn by code.
 
 Hearing model
 -------------

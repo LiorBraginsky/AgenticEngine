@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { renderOnboarding, type OnboardingHandle, type OnboardingResult } from "./onboarding.js";
-import { MEMORY_SWITCHES, memoryUnanswered, parseMemoryAnswer, withMemoryAnswer } from "./memory-step.js";
+import { memoryUnanswered, parseMemoryAnswer, withMemoryAnswer } from "./memory-step.js";
 import type { EngineSettings } from "../settings/types.js";
 import { DEFAULT_PRESENCE } from "../presence/prefs.js";
 
@@ -85,6 +85,26 @@ test("a person who answered either question is not asked again", () => {
   expect(memoryUnanswered(undefined)).toBe(false);
 });
 
-test("the summaries switch says that turning it off erases the page", () => {
-  expect(MEMORY_SWITCHES.find((s) => s.key === "summaries")?.hint).toContain("If you turn this off, the page is erased.");
+test("before the yes the page itself says who reads what, where it is kept and what turning off erases; nothing waits behind a sign", () => {
+  const o = open("memory");
+  const page = (): string => o.host.textContent;
+  for (const fact of [
+    "your provider may charge you",
+    "Engine notices things like your name or your plans and uses them later.",
+    "A long conversation keeps its thread, and you can ask “What did I do last Tuesday?”",
+    "Your AI gets your conversations to write the summaries and a short page of what matters now, and reads that page with every message.",
+    "Both are saved on this Mac. If you turn this off, the page is erased.",
+    "With both off, your conversation is still kept, but Engine saves no facts, even if you ask.",
+  ]) expect(page()).toContain(fact);
+  expect(o.host.querySelector("[role=tooltip]")).toBeNull();
+});
+
+test("under each name stands one short line, and it changes with the switch", () => {
+  const o = open("memory");
+  const lines = (): string[] => [...o.host.querySelectorAll(".ds-row-sub")].map((n) => n.textContent);
+  expect(lines()).toStrictEqual(["Like your name or your plans", "Your AI reads your conversations"]);
+  o.click('input[name="memory-summaries"]');
+  expect(lines()).toStrictEqual(["Like your name or your plans", "Turning off erases the current page"]);
+  o.click('input[name="memory-summaries"]');
+  expect(lines()[1]).toBe("Your AI reads your conversations");
 });

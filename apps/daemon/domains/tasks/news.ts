@@ -5,6 +5,7 @@ import type { LocalSlot } from "./local-slot.js";
 import type { Task, TaskStore } from "./store.js";
 import { cut, lineOf } from "./view-routes.js";
 
+export const NOT_ALLOWED_STATE = "ended, but the user did not allow its last step";
 const RECENT_MAX = 6;
 const RECENT_CHARS_MAX = 500;
 const RESULT_CHARS_MAX = 3000;
@@ -149,7 +150,7 @@ export class TaskNews {
     const failure = this.d.failure(task);
     return {
       title: visibleText(task.title),
-      state: task.status === "done" ? "done" : "did not finish",
+      state: this.d.store.endedNotAllowed(task) ? NOT_ALLOWED_STATE : task.status === "done" ? "done" : "did not finish",
       ...(failure === undefined ? {} : { why: failure }),
       ...(task.result === null ? {} : { result: visibleText(cut(task.result, resultChars)) }),
     };

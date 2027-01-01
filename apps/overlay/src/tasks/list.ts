@@ -1,13 +1,13 @@
 import type { TaskCard, TaskModel, TaskRow } from "@agentic/contracts";
 import { el, freeText, pressRow } from "../ui/index.js";
-import { agoText, lineOf, lineText } from "./words.js";
+import { agoText, lineOf, lineText, lookOf } from "./words.js";
 
 export const GROUPS = ["needs", "working", "done"] as const;
 export type GroupId = (typeof GROUPS)[number];
 
 const TITLES: Readonly<Record<GroupId, string>> = { needs: "Needs you", working: "Working", done: "Done" };
 export const groupTitle = (id: GroupId, count: number): string => `${TITLES[id]} · ${count}`;
-const MARKS: Readonly<Record<TaskRow["status"], string>> = { waiting: "◐", failed: "!", working: "◌", done: "✓", stopped: "–" };
+const MARKS: Readonly<Record<ReturnType<typeof lookOf>, string>> = { waiting: "◐", failed: "!", working: "◌", done: "✓", stopped: "–", denied: "–" };
 
 export function groupOf(task: TaskRow): GroupId {
   if (task.status === "waiting" || task.status === "failed") return "needs";
@@ -63,7 +63,7 @@ export interface TaskListOptions {
 }
 
 export function taskRow(task: TaskRow, { now, markOf, onOpen }: Pick<TaskListOptions, "now" | "markOf" | "onOpen">): HTMLElement {
-  const mark = task.model === undefined ? el("span", "tk-mark", [MARKS[task.status]]) : el("span", "tk-ai-mark", [markOf(task.model)]);
+  const mark = task.model === undefined ? el("span", "tk-mark", [MARKS[lookOf(task)]]) : el("span", "tk-ai-mark", [markOf(task.model)]);
   mark.setAttribute("aria-hidden", "true");
   return pressRow({
     title: freeText(el("span", "tk-name", [lineText(task.title)])),
@@ -72,7 +72,7 @@ export function taskRow(task: TaskRow, { now, markOf, onOpen }: Pick<TaskListOpt
     aside: agoText(task.endedAt ?? task.updatedAt, now),
     look: "tile",
     className: "tk-row",
-    attrs: { "data-task": task.id, "data-status": task.status },
+    attrs: { "data-task": task.id, "data-status": lookOf(task) },
     onClick: () => onOpen(task),
   });
 }

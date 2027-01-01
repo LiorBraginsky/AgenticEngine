@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { ORB_WINDOW } from "../palette/corner-orb.js";
 
 interface WindowConf { label: string; width?: number; height?: number; acceptFirstMouse?: boolean; focusable?: boolean; title?: string; decorations?: boolean; titleBarStyle?: string; hiddenTitle?: boolean; alwaysOnTop?: boolean; visibleOnAllWorkspaces?: boolean; visible?: boolean; backgroundThrottling?: string }
-const conf = JSON.parse(readFileSync(join(import.meta.dir, "../../src-tauri/tauri.conf.json"), "utf8")) as { app: { windows: WindowConf[] } };
+const conf = JSON.parse(readFileSync(join(import.meta.dir, "../../src-tauri/tauri.conf.json"), "utf8")) as { productName: string; identifier: string; app: { windows: WindowConf[] } };
 const byLabel = (label: string): WindowConf | undefined => conf.app.windows.find((w) => w.label === label);
 
 test("the main window (palette, voice pill) takes the first press while the app is inactive", () => {
@@ -39,6 +39,11 @@ test("the bundle tells macOS why it uses the microphone: without that text the f
   expect(plist).not.toContain("<!--");
   const reason = /<key>NSMicrophoneUsageDescription<\/key>\s*<string>([^<]*)<\/string>/.exec(plist)?.[1] ?? "";
   expect(reason.trim()).not.toBe("");
+});
+
+test("the microphone question does not promise that the voice always stays here: a chosen service hears it", () => {
+  const plist = readFileSync(join(import.meta.dir, "../../src-tauri/Info.plist"), "utf8");
+  expect(plist).toContain("<string>Engine listens only while voice is on. Your voice stays on this Mac unless you choose a service to listen.</string>");
 });
 
 test("no window may register or drop a global hotkey: only the shell does", () => {
@@ -96,6 +101,10 @@ test("everything the Mac shows about the app calls it Engine: windows, the micro
   const shown = ["src-tauri/tauri*.json", "src-tauri/Info.plist", "src-tauri/src/**/*.rs", "*.html"].flatMap((glob) => [...new Bun.Glob(glob).scanSync({ cwd: overlay })]);
   expect(shown).toEqual(expect.arrayContaining(["src-tauri/tauri.conf.json", "src-tauri/Info.plist", "src-tauri/src/lib.rs", "settings.html"]));
   expect(shown.filter((path) => /agentic ?engine/i.test(read(path)))).toEqual([]);
+});
+
+test("the app is called Engine, and keeps the identifier that its permissions and login item hang on", () => {
+  expect({ name: conf.productName, id: conf.identifier }).toEqual({ name: "Engine", id: "com.agentic.overlay" });
 });
 
 test("the menu bar opens Engine with its first item, the same way as the shortcut", () => {

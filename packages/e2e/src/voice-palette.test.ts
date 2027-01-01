@@ -408,7 +408,7 @@ sys.exit(vw.main())
     await say(main);
     const card = widget.locator('.rule-note[data-kind="voice-fallback"]');
     await card.waitFor({ timeout: 30_000 });
-    expect(await card.innerText()).toContain("I speak with the macOS system voice for now");
+    expect(await card.innerText()).toContain("macOS system voice speaks for now");
     await e.shot(widget, "voice-fallback-card");
     const settings = await e.open("settings", "settings.html");
     const slot = settings.locator('[data-fallback="en"]');

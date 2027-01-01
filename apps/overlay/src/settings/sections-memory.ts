@@ -25,13 +25,13 @@ function modelRow(view: SettingsView, cb: Callbacks): HTMLElement | null {
     onChange: (ref) => cb.edit((d) => rememberWith(d, view, ref === "" ? null : ref)),
   }).el;
   pick.classList.add("st-list");
-  return row("memory-model", pick, "Writes down what to remember, if you turned that on.");
+  return row("memory-model", pick, "Writes what you turned on above");
 }
 
 export function memorySection(view: SettingsView, draft: EngineSettings, cb: Callbacks): HTMLElement | null {
   const stored = draft.memory;
-  const switches = stored === undefined ? [] : MEMORY_SWITCHES.map(({ key, label, hint }) =>
-    row(`memory-${key}`, yesNo(`memory-${key}`, stored[key] === "on", (on) => cb.edit((d) => { if (d.memory !== undefined) d.memory[key] = on ? "on" : "off"; })), hint, label));
+  const switches = stored === undefined ? [] : MEMORY_SWITCHES.map(({ key, label, line, points }) =>
+    row(`memory-${key}`, yesNo(`memory-${key}`, stored[key] === "on", (on) => cb.edit((d) => { if (d.memory !== undefined) d.memory[key] = on ? "on" : "off"; })), line[stored[key] === "on" ? "on" : "off"], label, points));
   const model = modelRow({ ...view, settings: draft }, cb);
   return switches.length === 0 && model === null ? null : section("memory", "What Engine keeps", [...switches, model]);
 }

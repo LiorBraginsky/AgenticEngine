@@ -14,7 +14,7 @@ import { languageName, modelOf } from "./models-text.js";
 import { speakerPicker } from "./speaker.js";
 import { helperIds } from "./stage.js";
 
-export const DOWNLOADS_NOTE = "A model you pick here downloads right away.";
+export const DOWNLOADS_NOTE = "A model you pick here downloads right away. To delete the one in use, pick another first.";
 
 type Side = "listen" | "speak";
 const SIDE_NAMES: Readonly<Record<Side, "listens-with" | "speaks-with">> = { listen: "listens-with", speak: "speaks-with" };
@@ -60,7 +60,7 @@ function modelTile(s: Screen, side: Side, row: VoiceLanguage): HTMLElement {
         ...(i === 0 && m.id !== current ? { aside: "Recommended" } : {}),
         pick: () => choose(m.id),
       })) }],
-      pinned: [{ id: "all-models", label: "All voice models…", pick: () => s.openLibrary() }],
+      pinned: [{ id: "all-models", label: `${nameOf("voice-models")}…`, pick: () => s.openLibrary(side === "listen" ? "stt" : "tts") }],
     }),
   });
 }

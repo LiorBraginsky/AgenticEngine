@@ -32,6 +32,10 @@ test("a row that opens a page ends with an arrow and keeps its line even when it
   expect(CSS).toContain(":first-child:not(.ds-press-bare, .ds-press-tile, .ds-press-door)");
 });
 
+test("the mark is filled for a chosen row and for one of several rows in use at once", () => {
+  for (const chosen of ['[aria-checked="true"]', '[aria-pressed="true"]']) expect(CSS).toMatch(new RegExp(`\\.ds-press:is\\([^)]*${chosen.replace(/[\\[\]]/g, "\\$&")}[^)]*\\) > \\.ds-press-mark \\{`));
+});
+
 test("a title is text, never markup", () => {
   const row = pressRow({ title: "<b>x</b>", sub: "<i>y</i>" });
   expect([row.querySelector("b, i"), row.textContent]).toEqual([null, "<b>x</b><i>y</i>"]);

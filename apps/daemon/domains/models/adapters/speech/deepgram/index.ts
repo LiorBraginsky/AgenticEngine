@@ -38,7 +38,7 @@ async function allVoices(call: SpeechCall): Promise<z.infer<typeof Voice>[]> {
 export const deepgramSpeech: SpeechAdapter = {
   id: "deepgram",
   label: "Deepgram",
-  note: "Hears 35 languages, without Arabic, Hebrew and some others. Each voice speaks one language; the rest keep Engine's own voices.",
+  note: "Does not know every language. It hears 35, without Arabic, Hebrew and some others. Each voice speaks one language; the rest keep Engine's own voices.",
   keyPage: "https://console.deepgram.com",
   secret: () => speechSecretName("deepgram"),
   hearModel: () => "nova-3",

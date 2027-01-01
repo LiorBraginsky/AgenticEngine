@@ -3,7 +3,7 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { addLanguage, checkReply, VOICE_LANGUAGES, type SettingsView, type VoiceServiceView } from "@agentic/contracts";
+import { addLanguage, checkReply, ServiceTerms, VOICE_LANGUAGES, type SettingsView, type VoiceServiceView } from "@agentic/contracts";
 import { TokenStore } from "@agentic/kernel";
 import { CHAT_CONNECTIONS, ModelLedger, SPEECH_ADAPTERS, SpeechServices, type SpeechAdapter } from "../models/index.js";
 import { speechSecretName } from "../secrets/index.js";
@@ -57,7 +57,7 @@ test("OpenAI's voice service and its key in Settings name one provider, and the 
   const openai = listed(connections(SPEECH_ADAPTERS), "openai");
   expect(provider).toBeString();
   expect(openai?.keyProvider).toBe(provider);
-  expect(openai?.terms).toEqual({ text: expect.stringMatching(/not keep your recordings\. It keeps messages and answers for up to 30 days.* or longer/), at: "https://developers.openai.com/api/docs/guides/your-data" });
+  expect(openai?.terms).toEqual({ text: expect.stringMatching(/not keep your recordings\. It keeps messages and answers for up to 30 days.* or longer/), at: "https://developers.openai.com/api/docs/guides/your-data", brief: expect.objectContaining({ badge: "Recordings not kept", line: "Messages kept up to 30 days" }) });
 });
 
 test("a service with a starter voice names the languages it lists, which is not what the voice may speak", () => {
@@ -118,7 +118,7 @@ test("Grok's voice says the same about kept data as its chat, and starts with a 
   const kept = CHAT_CONNECTIONS.find((c) => c.id === "xai")?.rows[0]?.dataCondition;
   if (!kept) throw new Error("the chat says nothing about kept data");
   const grok = listed(connections(SPEECH_ADAPTERS), "xai");
-  expect(grok?.terms).toEqual({ text: `xAI keeps your requests and its replies for ${kept.keptDays} days, unless ${kept.setting} is on in ${kept.changeIn}.`, at: kept.changeAt });
+  expect(grok?.terms).toEqual({ text: `xAI keeps your requests and its replies for ${kept.keptDays} days, unless ${kept.setting} is on in ${kept.changeIn}. It asks you not to send personal data unless that is on.`, at: kept.changeAt, brief: expect.objectContaining({ badge: `Usually kept ${kept.keptDays} days`, line: "xAI asks: send no personal data" }) });
   expect(grok?.starter).toMatchObject({ id: "eve", name: "Eve" });
   expect(grok?.starter?.languages).toContain("en");
   expect(grok?.starter?.languages).not.toContain("uk");
@@ -141,7 +141,7 @@ test("Google's saved key alone makes it neither hear nor speak; only a connected
   settings.voice.cloud = { services: [], ...chosen };
   expect(uses()).toStrictEqual([undefined, undefined]);
   settings.voice.cloud = { services: ["google"], ...chosen };
-  expect(uses()).toStrictEqual(["Google", "Google"]);
+  expect(uses()).toStrictEqual(["Gemini", "Gemini"]);
   settings.voice.mode = "easy";
   expect(uses()).toStrictEqual([undefined, undefined]);
 });
@@ -176,5 +176,17 @@ test("only the default language is no hint; a language added in Settings reaches
 });
 
 test("Google's words about the free tier cover what it is sent and what it answers", () => {
-  expect(listed(connections(SPEECH_ADAPTERS), "google")?.terms).toEqual({ text: expect.stringContaining("uses what you send and what it answers"), at: "https://ai.google.dev/gemini-api/terms" });
+  expect(listed(connections(SPEECH_ADAPTERS), "google")?.terms).toEqual({ text: expect.stringContaining("uses what you send and what it answers"), at: "https://ai.google.dev/gemini-api/terms", brief: expect.objectContaining({ badge: "Free tier: not private", line: "People may read what you send" }) });
+});
+
+test("every service whose data terms were read says them shortly too: a badge of 4 words, a line of 6, up to 4 points", () => {
+  const words = (text: string): number => text.split(" ").length;
+  const read = connections(SPEECH_ADAPTERS).list().flatMap(({ id, terms }) => (terms === undefined ? [] : [{ id, brief: ServiceTerms.parse(terms).brief }]));
+  expect(read.map(({ id }) => id).sort()).toEqual(["google", "openai", "xai"]);
+  for (const { brief } of read) {
+    if (brief === undefined) throw new Error("data terms without a short version");
+    expect(words(brief.badge)).toBeLessThanOrEqual(4);
+    expect(words(brief.line)).toBeLessThanOrEqual(6);
+    expect(brief.points.length).toBeLessThanOrEqual(4);
+  }
 });

@@ -38,6 +38,7 @@ describe("providers door", () => {
       "createBrainProvider",
       "createLlmAgentProvider",
       "mayHoldPastedText",
+      "personWords",
       "renderRules",
       "serializeToolResult",
       "takeMemoryMarks",

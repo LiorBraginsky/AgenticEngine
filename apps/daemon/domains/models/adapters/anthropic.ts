@@ -51,8 +51,10 @@ const SEARCH: VendorSearch = {
 export function classifyAnthropicError(err: unknown): { kind: ModelErrorKind; detail: string } {
   const limit = limitError(err, LIMITS);
   if (limit) return limit;
-  const kind = kindForStatus(errorStatus(err) ?? statusOf(err));
+  const status = errorStatus(err) ?? statusOf(err);
+  const kind = kindForStatus(status);
   if (kind) return { kind, detail: STATUS_DETAIL[kind] };
+  if (status === 404) return { kind: "bad_request", detail: STATUS_DETAIL.bad_request };
   if (err instanceof Error && err.name === "AI_LoadAPIKeyError") return { kind: "auth", detail: "invalid/missing API key" };
   return { kind: "unavailable", detail: "provider unavailable" };
 }

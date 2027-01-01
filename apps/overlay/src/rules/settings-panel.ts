@@ -100,6 +100,7 @@ export function mountRulesPanel(root: HTMLElement, api: SettingsApiDeps): RulesP
   }
 
   function render(): void {
+    text.saved(base);
     const { says, acts, lines = [] } = look();
     if (note.textContent !== says) note.textContent = says;
     const nothingYet = outcome === "unread" && latest === undefined;

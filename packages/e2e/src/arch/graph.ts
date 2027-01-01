@@ -70,6 +70,31 @@ export function platformKindOf(specifier: string): PlatformKind | null {
   return PLATFORM_MODULES.get(bare) ?? null;
 }
 
+const HELD_OPENERS = new Set([
+  "openSync",
+  "opendirSync",
+  "readFileSync",
+  "readdirSync",
+  "realpathSync",
+  "globSync",
+  "copyFileSync",
+  "cpSync",
+]);
+const KERNEL_HELD_OPENERS = new Set(["readText", "listFolder", "listFiles"]);
+
+function heldOpener(node: ts.Node): string | null {
+  const name =
+    ts.isImportSpecifier(node) || ts.isExportSpecifier(node)
+      ? (node.propertyName ?? node.name).text
+      : ts.isBindingElement(node)
+        ? (destructured(node)?.key ?? null)
+        : ts.isIdentifier(node)
+          ? node.text
+          : memberName(node);
+  if (name === null) return null;
+  return HELD_OPENERS.has(name) || (KERNEL_HELD_OPENERS.has(name) && !ts.isIdentifier(node)) ? name : null;
+}
+
 export interface ImportEdge {
   specifier: string;
   target: string | null;
@@ -84,6 +109,7 @@ export interface FileNode {
   computed: ComputedForm[];
   vendors: VendorName[];
   shapes: Shape[];
+  heldOpeners: string[];
 }
 
 export const VENDOR_NAMES = [
@@ -191,7 +217,7 @@ export function buildGraph(sources: readonly SourceText[], packages: readonly Wo
   const known = new Set(sources.map((s) => s.path));
   const files = new Map<string, FileNode>();
   for (const source of sources) {
-    const { specifiers, platform, computed, vendors, shapes } = scan(source);
+    const { specifiers, platform, computed, vendors, shapes, heldOpeners } = scan(source);
     const imports = specifiers.map((specifier): ImportEdge => ({
       specifier,
       target: resolve(source.path, specifier, known, packages),
@@ -209,6 +235,7 @@ export function buildGraph(sources: readonly SourceText[], packages: readonly Wo
       computed: COMPUTED_FORMS.filter((f) => computed.has(f)),
       vendors: VENDOR_NAMES.filter((v) => vendors.has(v)),
       shapes,
+      heldOpeners: [...heldOpeners].sort(),
     });
   }
   return {
@@ -279,6 +306,7 @@ interface Scan {
   computed: Set<ComputedForm>;
   vendors: Set<VendorName>;
   shapes: Shape[];
+  heldOpeners: Set<string>;
 }
 
 function tokenText(node: ts.Node): string | null {
@@ -341,6 +369,7 @@ function scan(source: SourceText): Scan {
   const computed = new Set<ComputedForm>();
   const vendors = new Set<VendorName>();
   const shapes: Shape[] = [];
+  const heldOpeners = new Set<string>();
   const addGlobal = (name: string): void => {
     const kind = PLATFORM_GLOBALS.get(name);
     if (kind !== undefined) platform.add(kind);
@@ -357,6 +386,8 @@ function scan(source: SourceText): Scan {
   const visit = (node: ts.Node): void => {
     const text = tokenText(node)?.toLowerCase();
     if (text !== undefined) for (const v of vendorsIn(text)) vendors.add(v);
+    const opener = heldOpener(node);
+    if (opener !== null) heldOpeners.add(opener);
     const shape = ts.isCallExpression(node) ? schemaShape(node) : typeShape(node);
     if (shape !== null) shapes.push(shape);
     if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)) {
@@ -392,7 +423,7 @@ function scan(source: SourceText): Scan {
     ts.forEachChild(node, visit);
   };
   visit(sf);
-  return { specifiers, platform, computed, vendors, shapes };
+  return { specifiers, platform, computed, vendors, shapes, heldOpeners };
 }
 
 function isRelative(specifier: string): boolean {

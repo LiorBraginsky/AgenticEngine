@@ -17,6 +17,7 @@ export interface LongText {
   value(): string;
   over(): number;
   show(text: string): void;
+  saved(text: string): void;
   focus(): void;
 }
 
@@ -63,6 +64,7 @@ export function longText({ label, limit, placeholder = "", onInput, onSubmit }: 
       field.scrollTop = scrollTop;
       tell();
     },
+    saved: (text) => { field.defaultValue = text; },
     focus: () => field.focus({ preventScroll: true }),
   };
 }

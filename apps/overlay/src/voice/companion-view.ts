@@ -91,6 +91,9 @@ export function createCompanionView(host: HTMLElement, pref: PresencePref, opts:
     answering = true;
     opts.onAnswer?.(captions.skipped.turnId);
   });
+  const skippedLine = document.createElement("div");
+  skippedLine.className = "cp-skipped";
+  skippedLine.appendChild(skipped.el);
   let press: { x: number; y: number } | null = null;
   el.addEventListener("pointerdown", (e) => {
     const onOrb = e.button === 0 && e.target instanceof Node && orb.contains(e.target);
@@ -153,7 +156,7 @@ export function createCompanionView(host: HTMLElement, pref: PresencePref, opts:
     bubble.setAttribute("aria-live", phrase === undefined ? "polite" : "off");
     if (phrase !== undefined) skipped.set(phrase.text);
     bubble.dataset["kind"] = offer !== null ? "offer" : state === "error" ? "error" : state === "muted" ? "muted" : state === "speaking" ? "engine" : "user";
-    const wanted = !next ? null : state === "muted" ? micOff : (offer?.button ?? (phrase === undefined ? null : skipped.el));
+    const wanted = !next ? null : state === "muted" ? micOff : (offer?.button ?? (phrase === undefined ? null : skippedLine));
     if (wanted !== action) {
       action?.remove();
       if (wanted !== null) bubble.appendChild(wanted);

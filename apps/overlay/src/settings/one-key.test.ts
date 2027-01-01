@@ -347,7 +347,7 @@ test.each(["easy", "manual"] as const)("whatever is pressed and taken back from 
       const own = last[provider];
       const offer = offerFor(k, provider)!;
       if (what === "remembers" && followsThinking(k.view, offer)) continue;
-      const press = what === "undo" ? { part: own?.part ?? "thinks", on: own?.press.on === false } : { part: what, on: !offer.uses.has(what) };
+      const press = what === "undo" ? { part: own?.press.part ?? "thinks", on: own?.press.on === false } : { part: what, on: !offer.uses.has(what) };
       let next: EngineSettings | undefined = structuredClone(before);
       if (what === "undo") next = own === undefined ? undefined : takenBack(before, own);
       else if (pressJob(next, k, provider, press, { ...context, last: own }) !== undefined) next = undefined;
@@ -362,7 +362,7 @@ test.each(["easy", "manual"] as const)("whatever is pressed and taken back from 
       seeView(earlier, k.view, after.view);
       if (!press.on) sawOff(earlier, after.view, part, before);
       pressed++;
-      walk(after, { ...context, earlier }, { ...last, [provider]: what === "undo" ? undefined : { part, press, touched: touchedBy(before, next) } }, at);
+      walk(after, { ...context, earlier }, { ...last, [provider]: what === "undo" ? undefined : { parts: [part], press, touched: touchedBy(before, next) } }, at);
     }
   };
   for (const older of olders) walk(start({ services: ["north", "south"], ...older }), NEW, {}, []);

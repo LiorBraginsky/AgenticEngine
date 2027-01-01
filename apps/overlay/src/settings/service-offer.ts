@@ -230,7 +230,7 @@ export const termsOf = ({ services }: Known, id: string): Consent["terms"][numbe
   return service?.terms === undefined ? undefined : { ...service.terms, label: service.label };
 };
 
-const VOICE_OFF = "Voice is off now. Listening and speaking start when Voice is on.";
+export const VOICE_OFF = "Voice is off now. Listening and speaking start when Voice is on.";
 
 function voiceGets(k: Known, id: string, { label, hears, speaks, custom, terms }: VoiceServiceView): Pick<Consent, "facts" | "terms"> {
   return {

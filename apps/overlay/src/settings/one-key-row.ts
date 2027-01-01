@@ -1,12 +1,14 @@
 import { background } from "../lifecycle/background.js";
-import { button, controlOf, dropdown, hasOpenList, icon, type IconName } from "../ui/index.js";
+import { button, controlOf, dropdown, hasOpenList, icon, pressRow, tooltip, type IconName } from "../ui/index.js";
 import type { TroubleOf } from "./answers-now.js";
 import { loadSettings, type SettingsApiDeps } from "./api.js";
 import { field, h, heading, keeper, put, setting, yesNo } from "./dom.js";
-import { BY_SERVICE, easyNote, HERE, jobRows, saidAfter, type JobRow } from "./job-rows.js";
-import { downloadsFor, pressJob, sawOff, seeView, takenBack, thinksInstead, type Context, type Earlier, type JobPress } from "./job-switch.js";
+import { BY_SERVICE, easyNote, HERE, isVoicePart, jobRows, saidAfter, saidAfterSet, type JobRow } from "./job-rows.js";
+import { downloadsFor, giveJobs, pressJob, sawOff, seeView, takenBack, thinksInstead, type Context, type Earlier } from "./job-switch.js";
 import { change, type ListChange } from "./my-models.js";
 import { isAsApplied, labelOf, missingNow, PARTS, putBack, touchedBy, type Known, type Offer, type Part, type Touched } from "./one-key.js";
+import { notesBefore, readySets, type ReadySet } from "./ready-sets.js";
+import { ignoreSecondPress } from "./second-press.js";
 import { named, offerOf, partsOf, payerLine } from "./service-offer.js";
 import type { EngineSettings, SettingsView, VoiceLanguage, VoiceModelsView } from "./types.js";
 import { LANGUAGE_PACKS } from "../onboarding/language.js";
@@ -20,7 +22,7 @@ const CHANGED_ELSEWHERE = "These settings changed meanwhile. Look at the list ag
 const JOB_ICONS: Readonly<Record<string, IconName>> = { thinks: "brain", listens: "mic", speaks: "wave", remembers: "book" };
 const USED_ICON = 16;
 const UNDO = "one-key-back";
-const isVoicePart = (part: Part): boolean => part === "listens" || part === "speaks";
+const SET = "set";
 
 export type BrowseModels = (kind: "stt" | "tts", from?: string) => void;
 
@@ -36,6 +38,8 @@ export interface OneKeyDeps {
 
 export interface OneKey {
   draw(view: SettingsView, provider: string, browse?: BrowseModels): HTMLElement;
+  ask(provider: string): void;
+  endAsk(): void;
   known(view: SettingsView): Known;
   readonly loads: LoadScreen;
   hasServices(): boolean;
@@ -48,18 +52,20 @@ export interface OneKey {
 interface Applied {
   touched: Touched[];
   said: string;
-  part: Part;
-  press?: JobPress;
+  parts: readonly Part[];
+  on?: boolean;
 }
 
 interface Waiting {
   at: string;
-  press: JobPress;
+  parts: readonly Part[];
+  on: boolean;
+  isSet?: true;
 }
 
 interface Edit {
   at: string;
-  part: Part;
+  row: Part | typeof SET;
   focus: readonly string[];
   change(next: EngineSettings, latest: SettingsView): string | undefined;
   done(saved: SettingsView, before: EngineSettings, lostReply: Touched[] | undefined): void;
@@ -68,7 +74,7 @@ interface Edit {
 export function createOneKey({ api, onSaved, onModels, openThinks, openSpeaks, troubleOf, onChange }: OneKeyDeps): OneKey {
   const box = setting("services", h("section", { className: "card" }));
   const said = h("p", { className: "hint", attrs: { "data-note": "said", role: "status" } });
-  const list = h("div", { attrs: { role: "group" } });
+  const list = h("div", { attrs: { role: "group", tabindex: "-1" } });
   const once = keeper();
   const applied = new Map<string, Applied>();
   const earlier: Earlier = {};
@@ -78,6 +84,7 @@ export function createOneKey({ api, onSaved, onModels, openThinks, openSpeaks, t
   let provider = "";
   let browse: BrowseModels | undefined;
   let undone = "";
+  let asked: string | undefined;
   let running: Waiting | undefined;
   let busy = false;
   let width = 0;
@@ -88,6 +95,8 @@ export function createOneKey({ api, onSaved, onModels, openThinks, openSpeaks, t
   const models = createVoiceModels({ api, onChange: () => { onStores(); } });
   const services = createServices({ api, onChange: () => { onStores(); }, onVoices: () => undefined });
   const loads: LoadScreen = { models, island: (_read, draw) => draw(), stops: (ids) => (view === undefined ? "" : whatStops(view.settings.voice, ids)), isInUse: (id) => view !== undefined && isInUse(view.settings.voice, models.view(), id) };
+
+  const secondPress = ignoreSecondPress(box);
 
   function onStores(): void {
     const heard = models.view();
@@ -126,11 +135,11 @@ export function createOneKey({ api, onSaved, onModels, openThinks, openSpeaks, t
     view = next;
   }
 
-  async function saveEdit({ at, part, change: edit, done, focus }: Edit): Promise<void> {
+  async function saveEdit({ at, row, change: edit, done, focus }: Edit): Promise<void> {
     const shown = view;
     if (shown === undefined) return;
     busy = true;
-    failed.delete(`${at} ${part}`);
+    failed.delete(`${at} ${row}`);
     redraw();
     let wanted: Touched[] = [];
     let before = shown.settings;
@@ -150,7 +159,7 @@ export function createOneKey({ api, onSaved, onModels, openThinks, openSpeaks, t
       if (saved !== undefined) {
         see(saved);
         done(saved, before, r.kind === "ok" ? undefined : wanted);
-      } else if (r.kind === "failed") failed.set(`${at} ${part}`, `Not saved. ${r.text}`);
+      } else if (r.kind === "failed") failed.set(`${at} ${row}`, `Not saved. ${r.text}`);
       running = undefined;
       redraw();
       await onSaved();
@@ -159,7 +168,8 @@ export function createOneKey({ api, onSaved, onModels, openThinks, openSpeaks, t
       busy = false;
       const isLost = document.activeElement === document.body || document.activeElement === null;
       redraw();
-      if (isLost && at === provider) focusOn(...focus);
+      if (isLost && at === provider && row === SET) list.focus({ preventScroll: true });
+      else if (isLost && at === provider) focusOn(...focus);
       next();
     }
   }
@@ -168,35 +178,47 @@ export function createOneKey({ api, onSaved, onModels, openThinks, openSpeaks, t
     if (busy || view === undefined) return;
     running = waiting.shift();
     if (running === undefined) return;
-    const { at, press } = running;
-    if (offerOf(known(view), at)?.uses.has(press.part) === press.on) {
+    const { at, parts, on, isSet } = running;
+    const [first] = parts;
+    const uses = offerOf(known(view), at)?.uses;
+    if (first === undefined || (uses !== undefined && parts.every((p) => uses.has(p) === on))) {
       running = undefined;
-      failed.delete(`${at} ${press.part}`);
+      failed.delete(`${at} ${isSet ? SET : first}`);
+      if (isSet) closeSets(at);
       redraw();
       return next();
     }
     background(saveEdit({
-      at, part: press.part, focus: [`one-key ${press.part}`, UNDO],
-      change: (settings, latest) => pressJob(settings, known(latest), at, press, contextOf(at)),
+      at, row: isSet ? SET : first, focus: isSet ? [] : [`one-key ${first}`, UNDO],
+      change: (settings, latest) => (isSet ? giveJobs(settings, known(latest), at, parts, contextOf(at)) : pressJob(settings, known(latest), at, { part: first, on }, contextOf(at))),
       done: (saved, before, lostReply) => {
-        if (!press.on) sawOff(earlier, saved, press.part, before);
-        remember(at, press.part, saved, before, lostReply, press);
+        if (!on) sawOff(earlier, saved, first, before);
+        if (isSet) closeSets(at);
+        const k = known(saved);
+        const offer = offerOf(k, at);
+        remember(at, { parts, on, said: offer === undefined ? "" : isSet ? saidAfterSet(k, offer, parts) : saidAfter(k, offer, first, on) }, saved, before, lostReply);
       },
     }), "settings/one-key");
   }
 
-  function remember(at: string, part: Part, saved: SettingsView, before: EngineSettings, lostReply: Touched[] | undefined, press?: JobPress, said?: string): void {
-    const k = known(saved);
-    const offer = offerOf(k, at);
-    applied.set(at, { part, touched: lostReply ?? touchedBy(before, saved.settings), said: said ?? (offer === undefined || press === undefined ? "" : saidAfter(k, offer, part, press.on)), ...(press === undefined ? {} : { press }) });
-    if (!isVoicePart(part) || models.view()?.canDownload !== true) return;
-    const { ids, helpers } = downloadsFor(k, before.voice, saved.settings.voice, part);
-    if (ids.length + helpers.length > 0) background(models.download([...ids, ...helpers]), "settings/one-key");
+  function remember(at: string, what: Omit<Applied, "touched">, saved: SettingsView, before: EngineSettings, lostReply: Touched[] | undefined): void {
+    applied.set(at, { ...what, touched: lostReply ?? touchedBy(before, saved.settings) });
+    if (models.view()?.canDownload !== true) return;
+    const loads = what.parts.filter(isVoicePart).map((part) => downloadsFor(known(saved), before.voice, saved.settings.voice, part));
+    const wanted = new Set(loads.flatMap(({ ids, helpers }) => [...ids, ...helpers]));
+    if (wanted.size > 0) background(models.download([...wanted]), "settings/one-key");
+  }
+
+  function closeSets(at: string): void {
+    if (asked !== at) return;
+    asked = undefined;
+    secondPress.moved();
   }
 
   function contextOf(at: string): Context {
     const last = applied.get(at);
-    return { earlier, troubleOf, last: last?.press === undefined ? undefined : { press: last.press, touched: last.touched } };
+    const [part, ...more] = last?.parts ?? [];
+    return { earlier, troubleOf, last: last?.on === undefined || part === undefined || more.length > 0 ? undefined : { press: { part, on: last.on }, touched: last.touched } };
   }
 
   function flip(part: Part, on: boolean): void {
@@ -208,9 +230,26 @@ export function createOneKey({ api, onSaved, onModels, openThinks, openSpeaks, t
     }
     undone = "";
     if (!busy) failed.clear();
-    const isSame = (w: Waiting | undefined): w is Waiting => w?.at === provider && w.press.part === part;
-    for (const w of waiting.filter(isSame)) waiting.splice(waiting.indexOf(w), 1);
-    if (!isSame(running) || running.press.on !== on) waiting.push({ at: provider, press: { part, on } });
+    const isSame = (w: Waiting | undefined): w is Waiting => w?.at === provider && w.parts.includes(part);
+    for (const w of waiting.filter((x) => isSame(x) && x.isSet !== true)) waiting.splice(waiting.indexOf(w), 1);
+    if (!isSame(running) || running.on !== on) waiting.push({ at: provider, parts: [part], on });
+    redraw();
+    next();
+  }
+
+  const isSaving = (): boolean => [running, ...waiting].some((w) => w?.at === provider);
+
+  function choose({ gives }: ReadySet): void {
+    if (isSaving()) return;
+    undone = "";
+    if (!busy) failed.clear();
+    if (gives.length === 0) {
+      closeSets(provider);
+      redraw();
+      list.focus({ preventScroll: true });
+      return;
+    }
+    waiting.push({ at: provider, parts: gives, on: true, isSet: true });
     redraw();
     next();
   }
@@ -221,22 +260,23 @@ export function createOneKey({ api, onSaved, onModels, openThinks, openSpeaks, t
     const model = value === BY_SERVICE ? null : value.slice(HERE.length);
     const at = provider;
     background(saveEdit({
-      at, part: "speaks", focus: [`one-key ${l}`],
+      at, row: "speaks", focus: [`one-key ${l}`],
       change: (settings) => void speakHere(settings.voice, l, model),
       done: (saved, before, lostReply) => {
         const by = model === null ? offerOf(known(saved), at)?.service.label : labelOf(saved, model);
-        remember(at, "speaks", saved, before, lostReply, undefined, `${by ?? ""} speaks ${LANGUAGE_PACKS[l].english} ${saved.settings.voice.enabled ? "now" : "when Voice is on"}.`);
+        remember(at, { parts: ["speaks"], said: `${by ?? ""} speaks ${LANGUAGE_PACKS[l].english} ${saved.settings.voice.enabled ? "now" : "when Voice is on"}.` }, saved, before, lostReply);
       },
     }), "settings/one-key");
   }
 
-  function undo(at: string, { touched, part, press }: Applied): void {
-    if (busy) return;
+  function undo(at: string, { touched, parts, on }: Applied): void {
+    const [first] = parts;
+    if (busy || first === undefined) return;
     background(saveEdit({
-      at, part, focus: [`one-key ${part}`, ...PARTS.map((p) => `one-key ${p}`)],
-      change: (settings, latest) => (takenBack(latest.settings, { part, touched }) !== undefined ? void putBack(settings, touched) : CHANGED_ELSEWHERE),
+      at, row: first, focus: [`one-key ${first}`, ...PARTS.map((p) => `one-key ${p}`)],
+      change: (settings, latest) => (takenBack(latest.settings, { parts, touched }) !== undefined ? void putBack(settings, touched) : CHANGED_ELSEWHERE),
       done: (saved, before) => {
-        if (press?.on === true) sawOff(earlier, saved, part, before);
+        if (on === true) for (const part of parts) sawOff(earlier, saved, part, before);
         applied.delete(at);
         if (at === provider) undone = "Undone.";
       },
@@ -245,7 +285,7 @@ export function createOneKey({ api, onSaved, onModels, openThinks, openSpeaks, t
 
   const known = (v: SettingsView): Known => ({ view: v, services: named(v, services.list()), models: models.view() });
 
-  const wantedOf = (part: Part): boolean | undefined => [running, ...waiting].findLast((w) => w?.at === provider && w.press.part === part)?.press.on;
+  const wantedOf = (part: Part): boolean | undefined => [running, ...waiting].findLast((w) => w?.at === provider && w.parts.includes(part))?.on;
 
   function controlFor(row: JobRow): HTMLElement {
     const { id, title, pick, isOn } = row;
@@ -289,9 +329,29 @@ export function createOneKey({ api, onSaved, onModels, openThinks, openSpeaks, t
     return el;
   }
 
+  const noteLine = (text: string): HTMLElement => h("p", { className: "hint sp-before", attrs: { "data-note": "in-sight" }, text });
+
   function beforePress(k: Known, rows: readonly JobRow[]): HTMLElement[] {
     const lines = [easyNote(k, rows), ...rows.map((r) => r.note ?? "")].filter((t) => t !== "");
-    return lines.map((text) => h("p", { className: "hint sp-before", attrs: { "data-note": "in-sight" }, text }));
+    return lines.map(noteLine);
+  }
+
+  function setRow(set: ReadySet): HTMLElement {
+    const isWaiting = isSaving();
+    return once(`set ${set.id}`, [provider, set, isWaiting], () => h("div", { className: "sp-set", attrs: { "data-set": set.id, "data-tip-row": "" } }, [
+      pressRow({ title: set.title, sub: set.short, mark: true, look: "bare", onClick: () => choose(set), attrs: { name: `set ${set.id}`, ...(isWaiting ? { "aria-disabled": "true" } : {}) } }),
+      tooltip(h("span"), { about: set.title, points: set.facts }),
+    ]));
+  }
+
+  function setsNow(k: Known, offer: Offer): ReadySet[] {
+    if (asked !== provider) return [];
+    const sets = troubleOf(provider) !== undefined ? [] : readySets(k, provider, offer, (parts) => {
+      const after = structuredClone(k.view.settings);
+      return giveJobs(after, k, provider, parts, contextOf(provider)) === undefined ? after : undefined;
+    });
+    if (sets.length === 0) closeSets(provider);
+    return sets;
   }
 
   function rowsOf(k: Known, offer: Offer): JobRow[] {
@@ -302,7 +362,7 @@ export function createOneKey({ api, onSaved, onModels, openThinks, openSpeaks, t
   }
 
   function missingFor(k: Known, offer: Offer, last: Applied | undefined): HTMLElement[] {
-    const left = last?.press !== undefined && isVoicePart(last.press.part) ? [last.press.part] : [];
+    const left = last?.on === undefined ? [] : last.parts.filter(isVoicePart);
     return missingNow(k, { uses: new Set([...offer.uses, ...left]) }).map((m) => h("div", { className: "field", attrs: { "data-missing": m.key } }, [h("p", { className: "hint field-text", text: m.text }), loadControl(loads, { ...m, look: "row" })]));
   }
 
@@ -319,19 +379,22 @@ export function createOneKey({ api, onSaved, onModels, openThinks, openSpeaks, t
     const offer = isSettled ? offerOf(k, provider) : undefined;
     const found = applied.get(provider);
     const last = found !== undefined && takenBack(k.view.settings, found) !== undefined ? found : undefined;
-    const isPressed = [running, ...waiting].some((w) => w?.at === provider);
+    const isPressed = isSaving();
+    const sets = offer === undefined ? [] : setsNow(k, offer);
+    const isAsking = sets.length > 0;
     const back = last === undefined || isPressed ? null : button("Undo", { kind: "plain", tight: true, onClick: () => undo(provider, last), attrs: { name: UNDO } });
     const text = isPressed ? "" : last?.said ?? undone;
-    const rows = offer === undefined ? [] : rowsOf(k, offer);
-    const problems = PARTS.flatMap((p) => { const why = failed.get(`${provider} ${p}`); return why !== undefined ? [once(`problem ${p}`, [provider, why], () => h("p", { className: "error", attrs: { role: "alert", "data-note": "one-key-failed" }, text: why }))] : []; });
-    const title = `What ${offer?.service.label ?? ""} does for you`;
+    const rows = offer === undefined || isAsking ? [] : rowsOf(k, offer);
+    const problems = [SET, ...PARTS].flatMap((p) => { const why = failed.get(`${provider} ${p}`); return why !== undefined ? [once(`problem ${p}`, [provider, why], () => h("p", { className: "error", attrs: { role: "alert", "data-note": "one-key-failed" }, text: why }))] : []; });
+    const name = offer?.service.label ?? "";
+    const title = isAsking ? `What should ${name} do?` : `What ${name} does for you`;
     list.setAttribute("aria-label", title);
-    put(list, rows.map(rowOf));
+    put(list, isAsking ? sets.map(setRow) : rows.map(rowOf));
     const row = said.parentElement ?? h("div", { className: "sp-said" }, [said]);
     const above = offer === undefined ? [] : [once("title", title, () => heading(title)), list];
     const below = offer === undefined ? [] : [
       ...missingFor(k, offer, last),
-      ...beforePress(k, rows),
+      ...(isAsking ? notesBefore(k, sets).map(noteLine) : beforePress(k, rows)),
       h("p", { className: "hint sp-before", text: payerLine(k.view, provider, offer.service.label) }),
     ];
     put(box, [...above, row, ...problems, ...below]);
@@ -354,6 +417,11 @@ export function createOneKey({ api, onSaved, onModels, openThinks, openSpeaks, t
       } else redraw();
       return box;
     },
+    ask(at) {
+      asked = at;
+      secondPress.moved();
+    },
+    endAsk() { asked = undefined; },
     known,
     loads,
     hasServices: () => services.loaded(),
@@ -369,6 +437,7 @@ export function createOneKey({ api, onSaved, onModels, openThinks, openSpeaks, t
     },
     recheck: () => background(models.refresh(), "settings/one-key"),
     destroy() {
+      secondPress.stop();
       models.destroy();
       services.destroy();
     },

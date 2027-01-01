@@ -17,7 +17,7 @@ import { takesNoKey } from "./voice/service-trouble.js";
 
 export interface VoiceServicePageDeps {
   api: SettingsApiDeps;
-  oneKey: Pick<OneKey, "draw" | "known" | "hasServices" | "reload">;
+  oneKey: Pick<OneKey, "draw" | "known" | "hasServices" | "reload" | "ask">;
   open(page: PageId, item?: PageItem): void;
   edit(change: (voice: VoiceSettings) => void): void;
   flush(): Promise<boolean>;
@@ -53,7 +53,10 @@ export function createVoiceServicePage({ api, oneKey, open, edit, flush, isHere,
     if (seen === undefined || !isHere(part, id)) return;
     done = { id, isChange: part === "service-key" };
     if (part === "service-key") open("service", itemOf(seen, id));
-    else draw();
+    else {
+      oneKey.ask(id);
+      draw();
+    }
     document.querySelector<HTMLElement>("[data-voice-done]")?.focus();
   }
 
@@ -67,7 +70,7 @@ export function createVoiceServicePage({ api, oneKey, open, edit, flush, isHere,
   const isHalfTyped = (id: string): boolean => typing?.id === id && [...typing.form.querySelectorAll("input")].some((i) => i.value !== i.defaultValue);
 
   const doneNote = (id: string): HTMLElement | null => (done?.id !== id ? null : once("done", done, () =>
-    h("p", { className: "vm-ok", attrs: { role: "status", tabindex: "-1", "data-note": "connected", "data-voice-done": "" }, text: done?.isChange === true ? "✓ New key saved." : "✓ Connected. Now switch on what it does for you." })));
+    h("p", { className: "vm-ok", attrs: { role: "status", tabindex: "-1", "data-note": "connected", "data-voice-done": "" }, text: done?.isChange === true ? "✓ New key saved." : "✓ Connected. Now choose what it does for you." })));
 
   const leaveRow = (service: string, label: string, hint: string): HTMLElement => field(
     "Disconnect", button("Disconnect", { onClick: () => change((voice) => disconnect(voice, service)), attrs: { name: `service ${service}`, "aria-label": `Disconnect ${label}` } }), hint, false,

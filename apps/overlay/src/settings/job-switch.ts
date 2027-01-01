@@ -24,7 +24,7 @@ export interface JobPress {
 export type Earlier = Partial<Record<Part, readonly EngineSettings[]>> & { off?: Partial<Record<Part, readonly string[]>>; setup?: VoiceMode };
 
 export interface Change {
-  part: Part;
+  parts: readonly Part[];
   touched: readonly Touched[];
 }
 
@@ -41,11 +41,11 @@ function voiceWork(voice: VoiceSettings, part: VoicePart): unknown {
   return service ?? [neededModels(voice, voiceMode(voice)).hear, languages.map((l) => modelHere(voice, "stt", l))];
 }
 
-export function takenBack(now: EngineSettings, { part, touched }: Change): EngineSettings | undefined {
+export function takenBack(now: EngineSettings, { parts, touched }: Change): EngineSettings | undefined {
   if (!isAsApplied(now, touched)) return undefined;
   const back = structuredClone(now);
   putBack(back, touched);
-  return VOICE_PARTS.every((p) => p === part || same(voiceWork(now.voice, p), voiceWork(back.voice, p))) ? back : undefined;
+  return VOICE_PARTS.every((p) => parts.includes(p) || same(voiceWork(now.voice, p), voiceWork(back.voice, p))) ? back : undefined;
 }
 
 function hearHere(voice: VoiceSettings, model: string): void {
@@ -168,10 +168,18 @@ export function pressJob(next: EngineSettings, k: Known, provider: string, press
   if (offer === undefined) return NOT_READ;
   if (on) return switchOn(next, ready, offer, part);
   const { last } = context;
-  const exact = last?.press.part === part && last.press.on ? takenBack(next, { part, touched: last.touched }) : undefined;
+  const exact = last?.press.part === part && last.press.on ? takenBack(next, { parts: [part], touched: last.touched }) : undefined;
   const refused = switchOff(next, ready, provider, part, context);
   if (refused !== undefined || exact === undefined) return refused;
   if (doerId(k.view, part, exact) === doerId(k.view, part, next)) Object.assign(next, exact);
+  return undefined;
+}
+
+export function giveJobs(next: EngineSettings, k: Known, provider: string, parts: readonly Part[], context: Context): string | undefined {
+  for (const part of parts) {
+    const refused = pressJob(next, k, provider, { part, on: true }, context);
+    if (refused !== undefined) return refused;
+  }
   return undefined;
 }
 

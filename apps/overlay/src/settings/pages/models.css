@@ -50,3 +50,5 @@
 .st-shell .ml-list { background: none; border-radius: 0; box-shadow: none; }
 .st-shell .ml-list p.ml-group { padding: 14px 0 8px; }
 .st-shell .ml-filters .st-list { --dd-ctl-h: var(--dd-row-h); }
+.sp-set { display: flex; align-items: center; border-top: 1px solid var(--ds-line); }
+.sp-set .ds-press-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

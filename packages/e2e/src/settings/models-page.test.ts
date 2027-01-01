@@ -416,10 +416,7 @@ test("Connect a service is a page: a service connected there is told to work, st
   await s.locator(`[data-item="${id}"]:visible`).waitFor();
 }, T);
 
-test("right after a key was added, the line that says so gets shorter with Thinks, and the switches stay where they are", async () => {
-  const e = (engine = await startFull());
-  const { catalog } = (await engineApi<SettingsView>(e, "GET", "/settings")).body;
-  const paid = catalog.providers.find((p) => p.connection === "api-key" && p.suggestedModels.length > 1)!.keyProvider!;
+async function takesKey(e: Engine, paid: string): Promise<void> {
   let isStored = false;
   const json = async (route: Route, method: string): Promise<void> => {
     const response = await route.fetch({ url: `http://127.0.0.1:${e.port}/settings`, method });
@@ -433,6 +430,13 @@ test("right after a key was added, the line that says so gets shorter with Think
     return json(route, "GET");
   });
   await e.context.route((u) => u.pathname === "/settings/remote-models", (route) => route.fulfill({ json: { reachable: true, models: [] } }));
+}
+
+test("right after a key was added, the line that says so gets shorter with Thinks, and the switches stay where they are", async () => {
+  const e = (engine = await startFull());
+  const { catalog } = (await engineApi<SettingsView>(e, "GET", "/settings")).body;
+  const paid = catalog.providers.find((p) => p.connection === "api-key" && p.suggestedModels.length > 1)!.keyProvider!;
+  await takesKey(e, paid);
   const s = await modelsPage(e);
   await s.setViewportSize({ width: 640, height: 480 });
   await s.locator("[data-action=connect]").click();
@@ -441,6 +445,7 @@ test("right after a key was added, the line that says so gets shorter with Think
   await s.locator('[name="setup-key"]').press("Enter");
   const connected = s.locator('[data-note="connected"]');
   await connected.getByText("Nothing answers you until you switch the model").waitFor();
+  await s.locator('[name="set none"]').click();
   const thinks = s.locator('[name="one-key thinks"]');
   await thinks.scrollIntoViewIfNeeded();
   const before = await thinks.boundingBox();
@@ -448,6 +453,39 @@ test("right after a key was added, the line that says so gets shorter with Think
   await connected.getByText("answers you now").waitFor();
   await s.getByText(/thinks now\.$/).waitFor();
   expect(await thinks.boundingBox()).toEqual(before);
+}, T);
+
+test.each([[960, 640], [640, 480]])("at %i x %i a double press on a ready set gives its jobs once and touches no switch that came under the pointer", async (width, height) => {
+  const e = (engine = await startFull({ voice: { enabled: true, mode: "easy", tts: { default: "macos-say", languages: {} } } }));
+  const { catalog } = (await engineApi<SettingsView>(e, "GET", "/settings")).body;
+  const paid = catalog.providers.find((p) => p.connection === "api-key" && p.suggestedModels.length > 1)!.keyProvider!;
+  await takesKey(e, paid);
+  await fakeVoice(e, { services: [{ id: "northwind", label: "Northwind", keyProvider: paid, hears: true, speaks: true, listsVoices: false, key: "present", connected: false, starter: { id: "v1", name: "Ada", languages: ["en"] } }] });
+  const s = await modelsPage(e);
+  await s.setViewportSize({ width, height });
+  await s.locator("[data-action=connect]").click();
+  await s.locator(`[data-item="${paid}"]:visible`).click();
+  await s.locator('[name="setup-key"]').fill("only a test");
+  await s.locator('[name="setup-key"]').press("Enter");
+  const saved = async (): Promise<SettingsView["settings"]> => (await engineApi<SettingsView>(e, "GET", "/settings")).body.settings;
+  const before = await saved();
+  const sets = s.locator("[data-set]");
+  const both = s.locator('[name="set voice"]');
+  await both.waitFor();
+  expect(await sets.count()).toBe(4);
+  for (const line of await s.locator("[data-set] .ds-press-sub").all()) expect(await line.evaluate((n) => n.scrollWidth <= n.clientWidth)).toBe(true);
+  await both.evaluate((n) => { n.scrollIntoView({ block: "center" }); });
+  const box = (await both.boundingBox())!;
+  const at = [box.x + box.width - 14, box.y + box.height / 2] as const;
+  await s.mouse.click(...at);
+  await sets.first().waitFor({ state: "detached" });
+  await s.mouse.click(...at, { clickCount: 2 });
+  await s.getByText(/listens and speaks now\.$/).waitFor();
+  expect((await saved()).voice).toMatchObject({ mode: "cloud", cloud: { hear: { service: "northwind" }, speak: { service: "northwind", voice: "v1" } } });
+  expect(await s.locator('[data-one-key] [role="switch"]').evaluateAll((all) => all.map((n) => n.matches(":checked")))).toEqual([false, true, true, false]);
+  await s.locator('[name="one-key-back"]').press("Enter");
+  await s.getByText("Undone.").waitFor();
+  expect([await saved(), await sets.count()]).toEqual([before, 0]);
 }, T);
 
 test("a model whose key is gone: the band says it, and Add a key opens the page of its own service at the field", async () => {

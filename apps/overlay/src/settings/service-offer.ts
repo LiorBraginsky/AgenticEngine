@@ -1,6 +1,5 @@
 import { voiceMode, type SpeechModel, type VoiceServiceView } from "@agentic/contracts";
-import { CUSTOM_ENDPOINT } from "./custom-server.js";
-import { pageOf, serviceAt, type Service, type ServiceRow } from "./model-service.js";
+import { isKeylessServer, pageOf, serverNameOf, serviceAt, type Service, type ServiceRow } from "./model-service.js";
 import { BRAIN_VAR, defaultRef, isChosen, keyOf, modelName, myModels, problemOf, providerOf, talkingRef } from "./my-models.js";
 import { consentFor, DOES, isForced, MEMORY_VAR, offerFor, PARTS, rememberingNow, serviceNow, speechGoesTo, thinkingNow, whenItThinks, type Consent, type Fact, type Known, type Offer, type Part } from "./one-key.js";
 import { testAgent, type TroubleOf } from "./answers-now.js";
@@ -32,7 +31,7 @@ export function voiceRows(k: Known, isRead: boolean): { row: ServiceRow; problem
   return [
     ...known.map((s) => ({ id: voicePageId(s.id), problem: troubleOf(voice, s) || undefined })),
     ...gone.map((id) => ({ id: voicePageId(id), problem: "Not in this Engine version" })),
-  ].map(({ id, problem }) => ({ row: { ...voiceServiceOf(k, id), id, at: "service" }, problem }));
+  ].map(({ id, problem }) => ({ row: { ...voiceServiceOf(k, id), id }, problem }));
 }
 
 export function voiceConnectRows(k: Known): { id: string; service: Service; sub: string }[] {
@@ -194,7 +193,8 @@ export const payerLine = (view: SettingsView, id: string, name: string): string 
 
 function isOurs(view: SettingsView, id: string, ref: string | null): boolean {
   if (ref === null) return false;
-  if (id === CUSTOM_ENDPOINT) return parseRef(ref)?.endpoint === CUSTOM_ENDPOINT;
+  const server = serverNameOf(view, id);
+  if (server !== undefined) return parseRef(ref)?.endpoint === server;
   return keyOf(view, ref)?.provider === id || isPlan(view, id, ref);
 }
 
@@ -211,7 +211,7 @@ export function doesLine(k: Known, id: string): string {
   const parts = usedParts(k, id).filter((p) => p !== "remembers" || settings.models.memory !== null);
   const waits = settings.voice.enabled ? [] : parts.filter(isVoice);
   const said = [listed(parts.filter((p) => !waits.includes(p))), waits.length === 0 ? "" : `${listed(waits)} when Voice is on`];
-  return said.filter((t) => t !== "").map(capital).join(". ") || "Connected, not used now";
+  return said.filter((t) => t !== "").map(capital).join(". ") || (isKeylessServer(k.view, id) ? "Not used now" : "Connected, not used now");
 }
 
 const SENT: Readonly<Record<Part, string>> = { thinks: "your messages, your rules and what Engine remembers", listens: "your voice", speaks: "what Engine says aloud", remembers: "the talks and facts Engine remembers" };

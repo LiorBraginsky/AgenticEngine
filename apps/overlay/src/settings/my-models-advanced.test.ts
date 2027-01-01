@@ -3,6 +3,7 @@ import { listOn } from "../ui/dropdown/dropdown.test-util.js";
 import { createSettingsController, type SettingsController } from "./controller.js";
 import { allowTools, switchModel } from "./my-models.js";
 import { A, B, ROUTER, fakeEngine, flush, routerView, type FakeEngine } from "./my-models.test-util.js";
+import { serverPages } from "./server-card.test-util.js";
 import type { EngineSettings } from "./types.js";
 
 let root: HTMLElement;
@@ -15,7 +16,7 @@ async function open(myModels: EngineSettings["myModels"], tools: boolean): Promi
   const e = fakeEngine(v);
   root = document.createElement("div");
   document.body.appendChild(root);
-  controller = createSettingsController({ api: e.api, root, timers: { set: () => 0, clear: () => {} } });
+  controller = createSettingsController({ api: e.api, root, timers: { set: () => 0, clear: () => {} }, models: serverPages(() => controller.draft()) });
   await controller.load();
   return e;
 }
@@ -111,7 +112,7 @@ test("a rejected rename, once fixed, does not bring back tools turned off since"
   await rejected(e, "endpoint-name-router", "bad name", "change");
   await allowTools(e.api, A, false);
   await controller.load();
-  await change("endpoint-name-bad name", "mine", "change");
+  await change("endpoint-name-bad-name", "mine", "change");
   expect([e.view.settings.models.brain, tools(e, "mine"), granted(e)]).toEqual([A.replace("@router", "@mine"), false, false]);
 });
 

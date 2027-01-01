@@ -58,6 +58,7 @@ async function main(): Promise<void> {
     storage: localStorage,
     header: finder.field,
     onPress: () => finder.close(),
+    onRename: (id, item) => showTitle(id, id, item, true),
     onChange: (id, from, item) => {
       finder.close();
       showTitle(id, from, item);
@@ -77,7 +78,7 @@ async function main(): Promise<void> {
   const requests = watchRequests((u, i) => fetch(u, i));
   const isBusy = watchBusy(mainEl, requests.isSaving);
   const api = { fetchFn: requests.fetchFn, baseUrl: DAEMON_HTTP_BASE, token };
-  const ctx: PageContext = { api, head: byId("settings-head"), controller: () => controller, open: tabs.select };
+  const ctx: PageContext = { api, head: byId("settings-head"), controller: () => controller, open: tabs.select, rename: tabs.rename };
   for (const id of PAGE_IDS) {
     const page = PAGES[id];
     const own = token !== "" || page.worksAlone ? page.mount?.(pageHost(root, id), ctx) : undefined;

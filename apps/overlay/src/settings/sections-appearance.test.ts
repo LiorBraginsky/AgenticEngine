@@ -36,7 +36,7 @@ function mount(settings: EngineSettings) {
   page.append(cards);
   document.body.appendChild(page);
   const controller = { edit, draft: () => draft, unsaved: () => !Bun.deepEquals(draft, saved) } as unknown as SettingsController;
-  const hooks = look.mount!(page, { api: { fetchFn: () => Promise.reject(new Error("not asked")), baseUrl: "", token: "" }, head: page, open: () => undefined, controller: () => controller });
+  const hooks = look.mount!(page, { api: { fetchFn: () => Promise.reject(new Error("not asked")), baseUrl: "", token: "" }, head: page, open: () => undefined, rename: () => undefined, controller: () => controller });
   function paint(): void {
     hooks.onDraft!(draft);
     cards.replaceChildren(pillSection(view, draft, cb));

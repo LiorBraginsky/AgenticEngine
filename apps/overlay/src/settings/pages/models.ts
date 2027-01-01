@@ -71,7 +71,7 @@ export const models: SettingsPage = {
       open("get-models", { id: place === "mac" ? "more think" : "get-models", label: pageInfo("get-models").label });
       offersFrom = undefined;
     };
-    const list = { known: oneKey.known, hasServices: oneKey.hasServices, stateOf: retention.stateOf, open, reveal: goTo };
+    const list = { known: oneKey.known, hasServices: oneKey.hasServices, stateOf: retention.stateOf, open };
     const servicesList = createServicesList({ ...list, mac: () => macUse, troubleOf });
     const installed = mountInstalledModels(macRoot, {
       api,
@@ -87,9 +87,10 @@ export const models: SettingsPage = {
       voice: () => (view === undefined ? undefined : voiceHere(oneKey.loads, view)),
     });
     const page = createServicePage({
-      api, oneKey, retention, open, macModels: macRoot,
+      api, oneKey, retention, open, rename: ctx.rename, macModels: macRoot,
       onKeys: (keys) => ctx.controller().seeKeys(keys),
       onSaved: () => { refresh(); load(); },
+      draft: () => ctx.controller().draft(),
       flush: async () => {
         await ctx.controller().flush();
         return !ctx.controller().unsaved();

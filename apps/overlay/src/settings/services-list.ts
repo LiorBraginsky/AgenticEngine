@@ -3,10 +3,10 @@ import { CUSTOM_ENDPOINT } from "./custom-server.js";
 import { dataBadge, dataOf } from "./data-line.js";
 import { TROUBLE_NAMES } from "./data-notice.js";
 import { h, heading, refill, setting } from "./dom.js";
-import { nameOf, type SettingId } from "./index-of-settings.js";
+import { nameOf } from "./index-of-settings.js";
 import type { Known } from "./one-key.js";
 import { macLine, type MacUse } from "./mac-row.js";
-import { connectRows, KEY_PROBLEMS, LOCAL, serviceItem, serviceMark, serviceRows, usesLocal, type Service, type ServiceRow } from "./model-service.js";
+import { connectRows, KEY_PROBLEMS, LOCAL, NEW_SERVER, OWN_SERVER, serviceItem, serviceMark, serviceRows, usesLocal, type Service, type ServiceRow } from "./model-service.js";
 import type { PageId } from "./page-list.js";
 import type { PageItem } from "./tabs.js";
 import type { KeyTrouble, ServiceState } from "./remote-models.js";
@@ -22,7 +22,6 @@ export interface ServicesDeps {
   troubleOf(provider: string): KeyTrouble["kind"] | undefined;
   mac(): MacUse;
   open(page: PageId, item?: PageItem): void;
-  reveal(id: SettingId): void;
 }
 
 export interface ServicesList {
@@ -47,7 +46,7 @@ function door({ id, service, sub, isProblem = false, data = "", onClick }: DoorO
   });
 }
 
-export function createServicesList({ known, hasServices, stateOf, troubleOf, mac, open, reveal }: ServicesDeps): ServicesList {
+export function createServicesList({ known, hasServices, stateOf, troubleOf, mac, open }: ServicesDeps): ServicesList {
   const connect = setting("connect", button(nameOf("connect"), { kind: "link", className: "link", onClick: () => open("connect"), attrs: { name: "connect", "data-action": "connect" } }));
   const body = h("div", { className: "card-body" });
   const box = setting("services", h("section", { className: "card", attrs: { "data-section": "services" } }, [heading(nameOf("services"), connect), body]));
@@ -65,7 +64,7 @@ export function createServicesList({ known, hasServices, stateOf, troubleOf, mac
     const own = serviceRows(v).map((row) => ({ row, problem: problemOf(row) }));
     const rows = [...own, ...voiceRows(k, hasServices())].map(({ row, problem }) => ({
       row, isProblem: problem !== undefined, data: dataBadge(dataOf(k, row.id, stateOf(row.id), hasServices())),
-      sub: problem ?? (row.at === "servers" ? "In Advanced" : doesLine(k, row.id)),
+      sub: problem ?? doesLine(k, row.id),
     }));
     const macSub = macLine(mac(), usesLocal(v));
     const next = JSON.stringify([rows, macSub]);
@@ -75,7 +74,7 @@ export function createServicesList({ known, hasServices, stateOf, troubleOf, mac
     refill(body, [
       ...rows.map(({ row, sub, isProblem, data }) => door({
         id: row.id, service: row, sub, isProblem, data,
-        onClick: () => (row.at === "servers" ? reveal("servers") : open("service", serviceItem(v, row.id, serviceIn(known(v), row.id)))),
+        onClick: () => open("service", serviceItem(v, row.id, serviceIn(known(v), row.id))),
       })),
       setting("mac-models", local),
     ]);
@@ -105,11 +104,12 @@ export function createConnectList({ known, hasServices, stateOf, open }: Pick<Se
     const all = connectRows(view).map((r) => ({ ...r, sub: canLine(k, r.id) ?? r.note, data: dataBadge(dataOf(k, r.id, stateOf(r.id), hasServices())) }));
     const isOwn = (r: { id: string }): boolean => r.id === CUSTOM_ENDPOINT;
     const voice = voiceConnectRows(k).map(({ id, service, sub }) => ({ ...service, id, sub, data: dataBadge(dataOf(k, id, stateOf(id), hasServices())) }));
-    const rows = [...all.filter((r) => !isOwn(r)), ...voice, ...all.filter(isOwn)];
-    const next = JSON.stringify(rows);
+    const own = all.find(isOwn) ?? { id: NEW_SERVER, name: OWN_SERVER, sub: "Add another one", data: "" };
+    const rows = [...all.filter((r) => !isOwn(r)), ...voice];
+    const next = JSON.stringify([rows, own]);
     if (next !== shown) {
-      parts = rows.length === 0 ? [] : [setting("service-list", h("section", { className: "card", attrs: { "aria-label": nameOf("service-list") } },
-        rows.map((r) => door({ id: r.id, service: r, sub: r.sub, data: r.data, onClick: () => open("service", serviceItem(view, r.id, serviceIn(known(view), r.id))) }))))];
+      const row = (r: (typeof rows)[number]): HTMLElement => door({ id: r.id, service: r, sub: r.sub, data: r.data, onClick: () => open("service", serviceItem(view, r.id, serviceIn(known(view), r.id))) });
+      parts = [setting("service-list", h("section", { className: "card", attrs: { "aria-label": nameOf("service-list") } }, [...rows.map(row), setting("servers", row(own))]))];
     }
     shown = next;
     return parts;

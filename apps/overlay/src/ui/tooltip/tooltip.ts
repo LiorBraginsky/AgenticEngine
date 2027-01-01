@@ -121,15 +121,15 @@ export function tooltip(name: HTMLElement, { about, points }: TooltipOptions): H
     later(open, OPEN_MS);
   });
   sign.addEventListener("pointerleave", () => { pointed = false; if (listening === null) stay(); });
-  sign.addEventListener("focus", () => { if (sign.matches(":focus-visible")) open(); });
+  sign.addEventListener("focus", (e) => { if (e.relatedTarget !== null && sign.matches(":focus-visible")) open(); });
   sign.addEventListener("blur", () => { if (!pinned) later(close, BLUR_MS); });
   sign.addEventListener("keydown", (e) => {
     if (e.key !== "Enter" && e.key !== " ") return;
     e.preventDefault();
     if (!e.repeat) sign.click();
   });
-  sign.addEventListener("click", () => {
-    pointed = true;
+  sign.addEventListener("click", (e) => {
+    if (e.detail > 0) pointed = true;
     if (pinned) return close();
     open();
     pinned = listening !== null;

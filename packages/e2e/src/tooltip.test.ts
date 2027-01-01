@@ -198,7 +198,7 @@ test("a page that goes out of sight takes its explanation along", async () => {
   expect(await panel.isVisible()).toBe(false);
 }, T);
 
-test("a redraw keeps the place read so far and the panel on top; a row drawn anew does not open by itself", async () => {
+test("a redraw keeps the place read so far and the panel on top", async () => {
   const page = await openSettings();
   const { row, sign, panel } = partsOf(page);
   await page.setViewportSize({ width: 640, height: 480 });
@@ -210,13 +210,6 @@ test("a redraw keeps the place read so far and the panel on top; a row drawn ane
   await panel.evaluate((node) => { node.scrollTop = 40; });
   await page.evaluate("document.querySelector('main').append(Object.assign(document.createElement('i'), { id: 'saved' })); new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())))");
   expect(await panel.evaluate((node) => node.scrollTop)).toBe(40);
-  await page.keyboard.press("Escape");
-  await mount(page, { at: { top: "200px" } });
-  await mount(page, { at: { top: "20px" }, id: "other" });
-  const other = partsOf(page, "other");
-  await other.sign.hover();
-  await other.panel.waitFor({ state: "visible" });
-  expect([await panel.isVisible(), await sign.getAttribute("name")]).toEqual([false, "about this"]);
 }, T);
 
 test("Esc closes an open list first and the pinned explanation second", async () => {
@@ -233,4 +226,27 @@ test("Esc closes an open list first and the pinned explanation second", async ()
   expect([await trigger.getAttribute("aria-expanded"), await panel.isVisible()]).toEqual(["false", true]);
   await page.keyboard.press("Escape");
   expect(await panel.isVisible()).toBe(false);
+}, T);
+
+test("after Esc it stays closed when the row is drawn anew under the pointer and gets the focus back", async () => {
+  const page = await openSettings();
+  const { sign, panel } = partsOf(page);
+  const redraw = async (): Promise<void> => {
+    await mount(page, { at: { top: "60px" } });
+    await page.locator('#sample [name="about this"]').focus();
+    const shown = panel.waitFor({ state: "visible", timeout: 600 }).then(() => true, () => false);
+    expect(await shown).toBe(false);
+  };
+  await mount(page, { at: { top: "60px" } });
+  await sign.click();
+  await page.keyboard.press("Escape");
+  await redraw();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Escape");
+  await redraw();
+  await page.mouse.move(700, 600);
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Escape");
+  await sign.hover();
+  await panel.waitFor({ state: "visible" });
 }, T);

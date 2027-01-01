@@ -473,7 +473,8 @@ test.each([[960, 640], [640, 480]])("at %i x %i a double press on a ready set gi
   const both = s.locator('[name="set voice"]');
   await both.waitFor();
   expect(await sets.count()).toBe(4);
-  for (const line of await s.locator("[data-set] .ds-press-sub").all()) expect(await line.evaluate((n) => n.scrollWidth <= n.clientWidth)).toBe(true);
+  const heights = await s.locator("[data-set] .ds-press-sub").evaluateAll((all) => all.map((n) => Math.round(n.getBoundingClientRect().height)));
+  expect({ each: [...new Set(heights)].length, isOneLine: heights[0]! < 24 }).toEqual({ each: 1, isOneLine: true });
   await both.evaluate((n) => { n.scrollIntoView({ block: "center" }); });
   const box = (await both.boundingBox())!;
   const at = [box.x + box.width - 14, box.y + box.height / 2] as const;

@@ -12,6 +12,7 @@ import { background } from "../lifecycle/background.js";
 export const SAVE_DELAY_CHOICE_MS = 0;
 export const SAVE_DELAY_TYPING_MS = 600;
 export const TOAST_MS = 6000;
+export const OFFER_MS = 20_000;
 const UNDO_DEPTH = 20;
 
 export interface Timers {
@@ -68,6 +69,7 @@ export function createSettingsController(deps: SettingsControllerDeps): Settings
   let toastTimer: unknown = null;
   let chain: Promise<void> | null = null;
   let nextIsUndo = false;
+  let joins: UndoEntry | null = null;
   let saveGen = 0;
 
   const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
@@ -84,12 +86,18 @@ export function createSettingsController(deps: SettingsControllerDeps): Settings
     toastTimer = null;
     ui.toast = t;
     if (t && t.kind !== "error") {
-      toastTimer = timers.set(() => {
-        toastTimer = null;
-        ui.toast = null;
-        updateToast(deps.root, ui, cb);
-      }, TOAST_MS);
+      hideLater(t.more === undefined ? TOAST_MS : OFFER_MS);
     }
+  }
+
+  function hideLater(ms: number): void {
+    toastTimer = timers.set(() => {
+      toastTimer = null;
+      const box = deps.root.querySelector("[data-toast]");
+      if (box?.matches(":hover") === true || box?.contains(document.activeElement) === true) return hideLater(TOAST_MS);
+      ui.toast = null;
+      updateToast(deps.root, ui, cb);
+    }, ms);
   }
 
   function schedule(ms: number): void {
@@ -116,8 +124,15 @@ export function createSettingsController(deps: SettingsControllerDeps): Settings
     undo(): void {
       undo();
     },
+    more(): void {
+      const more = ui.toast?.more;
+      if (more === undefined) return;
+      joins = undoStack.at(-1) ?? null;
+      cb.edit(more.press);
+    },
     discard(): void {
       if (!view || ui.saving) return;
+      joins = null;
       if (saveTimer !== null) timers.clear(saveTimer);
       saveTimer = null;
       draft = structuredClone(view.settings);
@@ -220,10 +235,14 @@ export function createSettingsController(deps: SettingsControllerDeps): Settings
       ui.issues = [];
       setConn("connected");
       if (!undoing && !same(latest.view.settings, r.view.settings)) {
-        undoStack.push({ before: structuredClone(latest.view.settings), after: structuredClone(r.view.settings) });
+        const first = joins !== null && undoStack.at(-1) === joins ? undoStack.pop() : undefined;
+        const before = first === undefined ? latest.view.settings : mergeEdits(first.after, first.before, latest.view.settings);
+        undoStack.push({ before: structuredClone(before), after: structuredClone(r.view.settings) });
         if (undoStack.length > UNDO_DEPTH) undoStack.shift();
       }
-      showToast({ kind: undoing ? "undone" : "saved", text: undoing ? "Undone" : "Saved" });
+      joins = null;
+      const told = undoing ? undefined : deps.voice?.told?.(latest.view.settings, r.view.settings);
+      showToast({ kind: undoing ? "undone" : "saved", text: undoing ? "Undone" : "Saved", ...told });
       deps.onSaved?.(structuredClone(r.view.settings));
       if (statusChanged || !same(before, draft)) paint();
       else updateToast(deps.root, ui, cb);

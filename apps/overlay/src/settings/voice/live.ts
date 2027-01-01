@@ -2,11 +2,16 @@ import type { VoiceServiceView } from "@agentic/contracts";
 import { background } from "../../lifecycle/background.js";
 import type { SettingsApiDeps } from "../api.js";
 import { controlOf, pickList, type PickList, type PickListOptions } from "../../ui/index.js";
+import { knownBadge } from "../data-line.js";
+import { dataConditionOf } from "../data-notice.js";
 import { h } from "../dom.js";
+import { formatSize } from "../../onboarding/language.js";
 import { NOTHING_KNOWN, type ServiceState } from "../remote-models.js";
 import type { EngineSettings, SettingsView } from "../types.js";
-import type { Callbacks } from "../ui-types.js";
+import type { Callbacks, Told } from "../ui-types.js";
+import { toldAfter } from "./both-jobs.js";
 import type { VoiceSettings } from "./choices.js";
+import { loadOf } from "./load.js";
 import { createVoiceModels, type VoiceModelsStore } from "./models-store.js";
 import { speakingServices } from "./pick.js";
 import { createPlayer, type Player } from "./player.js";
@@ -83,6 +88,7 @@ export interface VoiceLive {
   opened(part: VoicePart): void;
   left(): void;
   saved(settings: EngineSettings): void;
+  told(before: EngineSettings, after: EngineSettings): Told | undefined;
   refresh(): void;
   retry(model: string): void;
   hush(): void;
@@ -191,6 +197,28 @@ export function createVoiceLive(deps: VoiceLiveDeps): VoiceLive {
     update();
   }
 
+  function fetch(ids: readonly string[]): void {
+    const view = models.view();
+    if (view?.canDownload !== true) return;
+    const missing = ids.filter((id) => ["missing", "failed"].includes(view.states[id]?.state ?? ""));
+    if (missing.length > 0) background(models.download(missing), "settings/voice");
+  }
+
+  function told(before: EngineSettings, after: EngineSettings): Told | undefined {
+    if (shown !== "listens" && shown !== "speaks") return undefined;
+    const helpers = models.view()?.helpers.map((x) => x.id) ?? [];
+    const load = loadOf(models.view(), { ids: [], helpers });
+    const badgeOf = (x: VoiceServiceView): string => {
+      if (x.custom === true || last === null) return "";
+      const { keyProvider = "" } = x;
+      return knownBadge({ label: x.label, terms: x.terms, condition: dataConditionOf(last.view, keyProvider), state: last.cb.models?.stateOf?.(keyProvider) ?? NOTHING_KNOWN });
+    };
+    const said = toldAfter({ before, after, badgeOf, page: shown, services: services.list(), earDownload: load.at === "missing" || load.at === "failed" ? formatSize(load.mb) : undefined });
+    const more = said?.more;
+    if (said === undefined || more === undefined || shown === "listens") return said;
+    return { ...said, more: { ...more, press: (next) => { more.press(next); fetch(helpers); } } };
+  }
+
   function screen(now: NonNullable<typeof last>, part: VoicePart, before: ReadonlyMap<string, PickList>): Screen {
     return {
       ...now, voice: now.draft.voice, ui, api: deps.api, models, services, player, orb: deps.orb,
@@ -205,12 +233,7 @@ export function createVoiceLive(deps: VoiceLiveDeps): VoiceLive {
       stops: (ids) => whatStops(now.draft.voice, ids),
       isInUse: (id) => isInUse(now.draft.voice, models.view(), id),
       flush: deps.flush,
-      fetch(ids) {
-        const view = models.view();
-        if (view?.canDownload !== true) return;
-        const missing = ids.filter((id) => ["missing", "failed"].includes(view.states[id]?.state ?? ""));
-        if (missing.length > 0) background(models.download(missing), "settings/voice");
-      },
+      fetch,
       edit(change, focus) {
         now.cb.edit((d) => change(d.voice));
         focusOn(focus);
@@ -262,6 +285,7 @@ export function createVoiceLive(deps: VoiceLiveDeps): VoiceLive {
       return hosts[part];
     },
     browse,
+    told,
     redraw: update,
     opened(part) {
       if (shown !== part && part === "speaks") askVoices();

@@ -19,7 +19,9 @@ export interface DataLineOf {
   api: SettingsApiDeps;
 }
 
-function keyShown({ label, terms, condition, state }: DataLineOf): DataBrief {
+type KeyTermsOf = Pick<DataLineOf, "label" | "terms" | "condition" | "state">;
+
+function keyShown({ label, terms, condition, state }: KeyTermsOf): DataBrief {
   const kept = badgeOf({ condition, account: undefined }, state);
   if (condition !== undefined && kept !== "") {
     return { badge: kept, line: state.retention === "kept" ? "Leave personal data out" : `${condition.company} doesn't save what you send`, points: [{ title: kept, text: dataSentence(condition, state) }] };
@@ -38,6 +40,8 @@ function shownOf(of: DataLineOf): DataBrief | undefined {
   if (plan === "alone") return { badge: "Terms not checked", line: "Engine hasn't read your plan's terms", points: [ofPlan] };
   return { badge: "Plan terms not checked", line: byKey === undefined ? "" : "Your key has its own terms", points: [ofPlan, ...(byKey?.points ?? []).map((p) => ({ title: `With your key: ${p.title}`, text: p.text }))] };
 }
+
+export const knownBadge = (of: KeyTermsOf): string => (of.terms?.brief === undefined && badgeOf({ condition: of.condition, account: undefined }, of.state) === "" ? "" : keyShown(of).badge);
 
 export function dataLine(of: DataLineOf): HTMLElement {
   const shown = shownOf(of);

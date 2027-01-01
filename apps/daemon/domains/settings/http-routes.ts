@@ -14,6 +14,7 @@ import type { EngineModelLibrary } from "./engine-models.js";
 import type { RuleBook } from "./rules.js";
 import type { SettingChanges } from "./changes.js";
 import { rulesRoutes } from "./rules-routes.js";
+import { openPlaceRoute, type OpenFolder } from "./open-place.js";
 import { voiceServicesRoutes, type VoiceServicesDeps } from "./voice-services-routes.js";
 
 export type KeyState = "present" | "missing" | "denied" | "unavailable";
@@ -41,6 +42,8 @@ export interface SettingsHttpDeps extends VoiceServicesDeps {
   changes?: SettingChanges;
   remoteFetch?: FetchFn;
   localFetch?: FetchFn;
+  logsDir?: string;
+  openFolder?: OpenFolder;
 }
 
 const MAX_BODY_BYTES = 64 * 1024;
@@ -74,6 +77,7 @@ export function settingsRoutes(deps: SettingsHttpDeps): HttpSurfaceBinding<"sett
       "settings.usage": (_req, { url }) => usageRoute(deps, url.searchParams.get("from"), url.searchParams.get("by")),
       "settings.turns": () => turnsRoute(deps),
       ...rulesRoutes({ ...(deps.rules ? { rules: deps.rules } : {}), ...(deps.changes ? { changes: deps.changes } : {}), readJson }),
+      "settings.open": openPlaceRoute({ logsDir: deps.logsDir, openFolder: deps.openFolder, readJson }),
       ...engineModelsRoutes({ ...(deps.engineModels ? { engineModels: deps.engineModels } : {}), settings: deps.settings, readJson: (r) => readJson(r) }),
     },
     fallback: (_req, { url }) => {

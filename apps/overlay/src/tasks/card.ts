@@ -34,6 +34,8 @@ export function renderTaskCard({ task, card, mode, note, followsAnswer, onOpen, 
   const words = cardWords(card.ask, card.answers, mode, task.model);
   let shownAt = now();
   let sent = false;
+  let isEarly = false;
+  const isDeaf = (): boolean => now() - shownAt < SETTLE_MS;
 
   const said = el("p", "tk-said", [note ?? ""]);
   said.setAttribute("role", "status");
@@ -44,8 +46,9 @@ export function renderTaskCard({ task, card, mode, note, followsAnswer, onOpen, 
       ...(i === all.length - 1 && answer !== "deny" ? { kind: "primary" as const } : {}),
       onClick: () => {
         if (sent) return;
-        if (now() - shownAt < SETTLE_MS) {
+        if (isDeaf() || isEarly) {
           if (followsAnswer) shownAt = now();
+          isEarly = false;
           return;
         }
         setSent(true);
@@ -85,6 +88,8 @@ export function renderTaskCard({ task, card, mode, note, followsAnswer, onOpen, 
   const [no, yes] = [buttons.filter((b) => b.dataset["answer"] === "deny"), buttons.filter((b) => b.dataset["answer"] !== "deny")];
   const foot = el("div", "tk-answer", [said, el("div", "tk-buttons tk-no-yes", [...no, el("div", "tk-yes", yes)])]);
   root.setAttribute("aria-labelledby", title.id);
+  foot.addEventListener("pointerdown", () => { isEarly = isDeaf(); });
+  foot.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") isEarly = isDeaf() || (e.repeat && isEarly); });
 
   return {
     el: root,

@@ -47,6 +47,33 @@ test("while Voice is off the rows name what was chosen and when it starts", asyn
   expect([row(p, "listens"), row(p, "speaks")]).toEqual([["Listens", "Northwind, once Voice is on"], ["Speaks", "Pokka, once Voice is on"]]);
 });
 
+test("names that do not fit one line become a count that still says where they work", async () => {
+  const voices = (...via: (string | undefined)[]): SpeechState => ({ hears: { name: "Whisper" }, hearsAgain: [], speaks: via.map((v, i) => ({ langs: [`l${i}`], model: { name: ["Pokka", "Kokoro (English)", "macOS system voice"][i]!, ...(v === undefined ? {} : { via: v }) } })) });
+  const says = async (o: OpenOptions): Promise<string | undefined> => {
+    const p = await open(o);
+    const text = row(p, "speaks")[1];
+    closePages();
+    return text;
+  };
+  expect(await says({ view: { speech: voices(undefined, undefined) } })).toBe("Pokka, Kokoro, on this Mac");
+  expect(await says({ view: { speech: voices(undefined, undefined, undefined) } })).toBe("3 voices, on this Mac");
+  expect(await says({ view: { speech: voices(undefined, "Northwind", undefined) } })).toBe("3 voices, some with Northwind");
+  expect(await says({ voice: { enabled: false, mode: "manual", tts: { default: "macos-say", languages: { en: "kokoro-en", uk: "holos-uk", pl: "pokka" } } } })).toBe("3 voices, once Voice is on");
+});
+
+test("with Voice off, Cloud does not say that the service hears you now or that something goes to it", async () => {
+  const says = async (voice: OpenOptions["voice"]): Promise<(string | undefined)[]> => {
+    const p = await open({ services: [NORTH], voice: { enabled: false, mode: "cloud", ...voice } });
+    const text = [".field-label", ".hint"].map((x) => p.main().querySelector(`.v-setup ${x}`)?.textContent);
+    closePages();
+    return text;
+  };
+  const note = "Voice is off, nothing goes there";
+  expect(await says({ cloud: CLOUD })).toEqual(["Northwind will hear you and speak", note]);
+  expect(await says({ cloud: { services: ["north"], hear: CLOUD.hear } })).toEqual(["Northwind will hear you", note]);
+  expect(await says({ cloud: { services: ["north"], speak: CLOUD.speak } })).toEqual(["Northwind will speak", note]);
+});
+
 test("the setup says what it really does: a service that can't work is not said to hear you", async () => {
   const says = (p: VoicePageUnderTest): (string | undefined)[] => [".field-label", ".hint"].map((x) => p.main().querySelector(`.v-setup ${x}`)?.textContent);
   const lost = await open({ services: [{ ...NORTH, key: "missing" }], voice: { mode: "cloud", cloud: CLOUD } });

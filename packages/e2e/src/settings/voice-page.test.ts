@@ -226,3 +226,31 @@ test("Listens, Speaks and Languages open from the whole row on Voice, from searc
     await title.getByText(lands, { exact: true }).waitFor();
   }
 }, T);
+
+test("in the smallest window the rows of who listens and who speaks stay on one line, however many voices speak", async () => {
+  const e = (engine = await startFull());
+  await fakeVoice(e, { services: CLOUD_SERVICES });
+  const labels = VOICE_MODELS.filter((m) => m.stage === "tts").map((m) => m.label).sort((a, b) => b.length - a.length);
+  const local = (n: number) => labels.slice(0, n).map((name, i) => ({ langs: [`l${i}`], model: { name } }));
+  const short = ["ZONOS3-Mini", "Qwen3-TTS"].map((name, i) => ({ langs: [`l${i}`], model: { name } }));
+  const away = { langs: ["en"], model: { name: "Ada", via: "Northwind Voice" } };
+  let speaks: unknown[] = [];
+  await e.context.route((u) => u.pathname === "/settings/voice-models", async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    const view = (await engineApi<object>(e, "GET", "/settings/voice-models")).body;
+    return route.fulfill({ headers: { "access-control-allow-origin": "*" }, json: { ...view, speech: { hears: { name: "Parakeet TDT 0.6B v3" }, hearsAgain: [{ lang: "uk", model: { name: "Engine Parakeet" } }], speaks } } });
+  });
+  const s = await e.open("settings", "settings.html");
+  await s.setViewportSize({ width: 640, height: 480 });
+  for (const [now, said] of [[local(1), "on this Mac"], [local(3), "3 voices"], [short, "ZONOS3-Mini, Qwen3-TTS, on this Mac"], [[away, ...local(2)], "3 voices, some with Northwind Voice"]] as const) {
+    speaks = [...now];
+    await s.reload();
+    await s.getByText("Engine connected").waitFor();
+    await s.locator('#settings-sidebar .ds-side-item[data-id="voice"]').click();
+    const lines = s.locator(':is([name="open listens"], [name="open speaks"]):visible .ds-press-sub');
+    await waitFor("who speaks", async () => !(await lines.allTextContents()).some((t) => t.includes("Checking")) || undefined);
+    const seen = await lines.evaluateAll((all) => all.map((n) => ({ text: n.textContent ?? "", lines: Math.round(n.getBoundingClientRect().height / Number.parseFloat(n.ownerDocument.defaultView!.getComputedStyle(n).lineHeight)) })));
+    expect(seen.map((x) => [x.text, x.lines])).toEqual(seen.map((x) => [x.text, 1]));
+    expect(seen[1]?.text).toContain(said);
+  }
+}, T);

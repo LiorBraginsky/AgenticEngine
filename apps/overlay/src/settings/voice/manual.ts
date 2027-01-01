@@ -1,6 +1,5 @@
-import { betterListening, offered, rankFor, unheard } from "../../onboarding/model-rank.js";
+import { offered, rankFor, unheard } from "../../onboarding/model-rank.js";
 import { hearsFirst, listensWith, modelKnows } from "@agentic/contracts";
-import { button } from "../../ui/index.js";
 import { h } from "../dom.js";
 import { nameOf } from "../index-of-settings.js";
 import type { VoiceLanguage, VoiceModel } from "../types.js";
@@ -11,6 +10,7 @@ import { loadControl, modelNote } from "./load-control.js";
 import { inUse, tile } from "./menu.js";
 import { languageName, modelOf } from "./models-text.js";
 import { speakerPicker } from "./speaker.js";
+import { unheardNote } from "./unheard.js";
 import { keepMode } from "./setup.js";
 import { helperIds } from "./stage.js";
 
@@ -80,20 +80,8 @@ export function hearingNotes(s: Screen, languages: readonly VoiceLanguage[]): (H
   const others = languages.filter((l) => listensWith(s.voice, l) !== first);
   const twice = others.filter((l) => modelKnows(listensWith(s.voice, l), l));
   const unfit = others.filter((l) => !twice.includes(l) && !deaf.includes(l));
-  const better = betterListening(s.view.catalog.voiceModels, languages, first);
-  const names = listed(deaf.map(languageName));
-  const them = deaf.length === 1 ? "it" : "them";
-  const swap = better === undefined ? null : button(`Use ${better.label}`, {
-    onClick: () => {
-      s.edit((voice) => { keepMode(voice); pickListening(voice, languages.filter((l) => deaf.includes(l) || !others.includes(l)), better.id); }, "menu listen en");
-      s.fetch([better.id]);
-    },
-  });
   return [
-    deaf.length === 0 ? null : h("div", { className: "v-note", attrs: { "data-note": "unheard" } }, [
-      h("p", { className: "hint", text: `${ears?.label ?? ""} hears you first and does not know ${names}, so Engine may not notice when you speak ${them}.` }),
-      swap,
-    ]),
+    unheardNote(s, languages),
     unfit.length === 0 ? null : h("p", {
       className: "hint", attrs: { "data-note": "unfit" },
       text: `The listening model of ${listed(unfit.map(languageName))} does not know ${unfit.length === 1 ? "that language" : "those languages"}, so ${ears?.label ?? "the first model"} hears ${unfit.length === 1 ? "it" : "them"} instead.`,

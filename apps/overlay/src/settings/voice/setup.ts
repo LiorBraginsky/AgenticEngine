@@ -46,6 +46,10 @@ function cloudNow(s: Screen): Said {
   const trouble = troubleWith(s, chosen);
   if (trouble !== undefined) return trouble;
   const [ear, mouth] = [hears, speaks].map((id) => (id === undefined ? undefined : serviceLabel(s, id)));
+  if (!s.voice.enabled && (ear ?? mouth) !== undefined) {
+    const jobs = ear === undefined ? `${mouth ?? ""} will speak` : mouth === undefined ? `${ear} will hear you` : ear === mouth ? `${ear} will hear you and speak` : `${ear} will hear you, ${mouth} will speak`;
+    return { title: jobs, note: "Voice is off, nothing goes there" };
+  }
   if (ear !== undefined && mouth !== undefined) return { title: ear === mouth ? `${ear} hears you and speaks` : `${ear} hears you, ${mouth} speaks`, note: "Your voice and answers go there" };
   if (ear !== undefined) return { title: `${ear} hears you`, note: `Your voice goes to ${ear}` };
   if (mouth !== undefined) return { title: `${mouth} speaks`, note: `Engine's answers go to ${mouth}` };

@@ -1,36 +1,52 @@
-import { voiceMode } from "@agentic/contracts";
+import { voiceMode, type SpeechModel } from "@agentic/contracts";
 import { icon, pressRow, status } from "../../ui/index.js";
 import { field, h, setting } from "../dom.js";
 import { formatSize } from "../../onboarding/language.js";
 import { nameOf } from "../index-of-settings.js";
-import { doerOf, type VoicePart } from "../one-key.js";
+import { doerOf, serviceNow, type VoicePart } from "../one-key.js";
 import { speechJobs } from "../speech-now.js";
 import { listed, neededModels } from "./choices.js";
 import type { Screen } from "./live.js";
 import { loadControl, loadFor } from "./load-control.js";
-import { shortLabel } from "./models-text.js";
+import { isShort, shortLabel } from "./models-text.js";
 import { helperIds, readyToTalk } from "./stage.js";
 
 const ROW_MARK = 22;
-const SIDES = { listens: { setting: "listens-with", lead: "mic" }, speaks: { setting: "speaks-with", lead: "wave" } } as const;
+const MOST_NAMED = 2;
+const SIDES = { listens: { setting: "listens-with", lead: "mic", many: "models", need: "hear" }, speaks: { setting: "speaks-with", lead: "wave", many: "voices", need: "speak" } } as const;
 
 interface Doer {
   text: string;
   isProblem?: true;
 }
 
+const fitsOneLine = (count: number, text: string): boolean => count < 2 || (count === MOST_NAMED && isShort(text));
+const onceOn = (who: string): string => `${who}, once Voice is on`;
+
 function chosen(s: Screen, part: VoicePart): string {
   const view = { ...s.view, settings: s.draft };
-  return (doerOf({ view, services: s.services.list(), models: s.models.view() }, part) ?? "").replace(/ on this Mac$/, "");
+  const services = s.services.list();
+  const names = (doerOf({ view, services, models: s.models.view() }, part) ?? "").replace(/ on this Mac$/, "");
+  const { many, need } = SIDES[part];
+  const count = serviceNow(s.voice, services, part) === undefined ? neededModels(s.voice, voiceMode(s.voice) === "easy" ? "easy" : "manual")[need].length : 1;
+  return fitsOneLine(count, onceOn(names)) ? names : `${count} ${many}`;
+}
+
+function manyOf(part: VoicePart, models: readonly SpeechModel[]): string {
+  const count = `${models.length} ${SIDES[part].many}`;
+  const away = models.find((m) => m.via !== undefined)?.via;
+  if (away === undefined) return `${count}, on this Mac`;
+  return models.every((m) => m.via === away) ? `${count}, with ${away}` : `${count}, some with ${away}`;
 }
 
 function doerNow(s: Screen, part: VoicePart): Doer {
-  if (!s.voice.enabled) return { text: `${chosen(s, part)}, once Voice is on` };
+  if (!s.voice.enabled) return { text: onceOn(chosen(s, part)) };
   const speech = s.models.view()?.speech;
-  const { name, model, isMixed, problem } = speechJobs(speech)[part];
+  const { name, model, models = [], isMixed, problem } = speechJobs(speech)[part];
   if (problem !== undefined) return { text: problem, isProblem: true };
-  if (model === undefined || isMixed === true || name === model.via) return { text: name };
-  return { text: model.via === undefined ? `${name}, on this Mac` : `${name}, with ${model.via}` };
+  const isNameOnly = model === undefined || isMixed === true || name === model.via;
+  const text = isNameOnly ? name : model.via === undefined ? `${name}, on this Mac` : `${name}, with ${model.via}`;
+  return { text: fitsOneLine(models.length, text) ? text : manyOf(part, models) };
 }
 
 export function jobDoor(s: Screen, part: VoicePart): HTMLElement {

@@ -4,7 +4,7 @@ import type { PickRow } from "../../ui/index.js";
 import { h } from "../dom.js";
 import { VOICE_LANGUAGES, type VoiceLanguage } from "../types.js";
 import { isSpokenByService } from "./choices.js";
-import { cloudOf, serviceLabel } from "./cloud-choice.js";
+import { cloudOf, isNotListed, serviceLabel } from "./cloud-choice.js";
 import type { Screen } from "./live.js";
 import { loadFor } from "./load-control.js";
 import { labelOf } from "./models-text.js";
@@ -29,7 +29,7 @@ function add(s: Screen, lang: VoiceLanguage): void {
 
 function voiceNote(s: Screen, lang: VoiceLanguage): string {
   const service = cloudOf(s.voice).speak?.service;
-  if (service !== undefined && isSpokenByService(s.voice, lang)) return `${serviceLabel(s, service)} will speak it`;
+  if (service !== undefined && isSpokenByService(s.voice, lang)) return `${isNotListed(s, service, lang) ? "Not listed. " : ""}${serviceLabel(s, service)} will speak it`;
   const id = recommendedVoice(lang);
   const load = loadFor(s, { ids: [id] });
   return load.at === "missing" ? `${labelOf(s, id)}, ${formatSize(load.mb)} to download` : labelOf(s, id);

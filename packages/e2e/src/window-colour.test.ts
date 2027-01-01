@@ -107,6 +107,24 @@ test("an approval card on screen takes the cards' accent and follows the next co
   expect(seen).toEqual(["oklch(0.46 0 255)", "oklch(0.46 0.111 35)", "oklch(0.82 0.102 35)"]);
 }, T);
 
+test("the chosen theme wins over the system's on the answer card, for one already on screen and for an approval that comes later", async () => {
+  const e = await openEngine();
+  const widget = await e.open("widget", "widget.html");
+  await widget.emulateMedia({ colorScheme: "dark" });
+  await settled(widget);
+  await send(widget, "show-text", { content: "Here is your answer." });
+  const card = widget.locator("#widget-content .color-picker-widget");
+  await card.waitFor();
+  expect(await background(card)).not.toBe(GRAPHITE_LIGHT);
+  await send(widget, "appearance-pref", { ...look(defaultColor()), theme: "light" });
+  await becomes(card, GRAPHITE_LIGHT);
+  await send(widget, "clear", null);
+  await send(widget, "show-app", approvalCardArgs({ id: "a1", connectorName: "Notion", toolName: "create_page", arguments: { title: "Weekly plan" } }));
+  const allow = widget.frameLocator("#widget-content iframe").locator("#allow");
+  await allow.waitFor();
+  await becomes(allow, "oklch(0.46 0 255)");
+}, T);
+
 test("an approval card is set in the fonts, sizes and corner the design system has", async () => {
   const e = await openEngine();
   const widget = await e.open("widget", "widget.html");

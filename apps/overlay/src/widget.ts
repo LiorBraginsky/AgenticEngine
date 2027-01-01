@@ -21,6 +21,7 @@ import { createFallbackCard } from "./voice/fallback.js";
 import { daemonCardFeed } from "./widgets/card-feed.js";
 import { invoke } from "@tauri-apps/api/core";
 import { parseRestartOutcome, renderStatus } from "./widgets/status.js";
+import { applyTheme } from "./ui/ds.js";
 import { isDarkTheme } from "./widgets/card-chrome.js";
 import type { StatusVariant } from "./widgets/status.js";
 import { clampWidgetHeight } from "./lifecycle/measure-height.js";
@@ -163,6 +164,7 @@ function paint(): void {
 }
 function wear(stored: AppearancePref): void {
   appearance = stored;
+  applyTheme(stored.theme);
   onboarding?.setSettings({ fill: stored.color.fills.windows });
   paint();
   if (currentMode === "onboarding") resizeToContent();

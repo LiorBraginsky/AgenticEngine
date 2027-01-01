@@ -12,7 +12,7 @@ export function logsRow(openLogs: () => Promise<boolean>): HTMLElement {
   };
   const line = row("logs", openButton("Show in Finder", () => background(open(), "settings/logs-row")), "Names, times and errors, no conversations.", undefined, [
     { title: "What is inside", text: "Names of models and connectors, times and errors. Engine does not write down what you say." },
-    { title: "Before you send them", text: "A connector can add lines of its own, so look through the files first." },
+    { title: "Before you send them", text: "A connector's error can repeat words from your request, so look through the files first." },
   ]);
   return line;
 }

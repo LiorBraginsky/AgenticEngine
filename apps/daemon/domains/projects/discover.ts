@@ -1,6 +1,6 @@
-import { closeSync, existsSync, fstatSync, openSync, readdirSync, readFileSync, readSync, statSync, type Dirent } from "node:fs";
 import { join, isAbsolute } from "node:path";
 import { z } from "zod";
+import { changedAt, isDirectory, listUserFolder, pathExists, readTextStart } from "@agentic/kernel";
 
 export type ProjectSource = "claude" | "jetbrains" | "git" | "settings" | "engine";
 
@@ -21,20 +21,10 @@ export function cleanPath(p: unknown): string | undefined {
   return trimmed || "/";
 }
 
-function isDir(p: string): boolean {
-  try {
-    return statSync(p).isDirectory();
-  } catch {
-    return false;
-  }
-}
-
-function safeReaddir(p: string): Dirent[] {
-  try {
-    return readdirSync(p, { withFileTypes: true });
-  } catch {
-    return [];
-  }
+async function foldersAndFiles(path: string): Promise<{ folders: string[]; files: string[] }> {
+  const entries = await listUserFolder(path).catch(() => []);
+  const named = (kind: string): string[] => entries.flatMap((e) => (e.kind === kind ? [e.name] : []));
+  return { folders: named("folder"), files: named("file") };
 }
 
 export const SESSION_HEAD_BYTES = 64 * 1024;
@@ -43,55 +33,40 @@ const CwdLine = z.object({ type: z.enum(["user", "assistant"]), cwd: z.string() 
 const MAX_FILES_TRIED = 5;
 const MAX_FILES_PER_DIR = 2000;
 
-export function sessionCwd(file: string): string | undefined {
-  let fd: number | undefined;
-  try {
-    fd = openSync(file, "r");
-    const buf = Buffer.alloc(SESSION_HEAD_BYTES);
-    const n = readSync(fd, buf, 0, SESSION_HEAD_BYTES, 0);
-    const lines = buf.subarray(0, n).toString("utf8").split("\n");
-    for (const line of lines.slice(0, 50)) {
-      if (!line.includes('"cwd"')) continue;
-      try {
-        const parsed = CwdLine.safeParse(JSON.parse(line));
-        const cwd = parsed.success ? cleanPath(parsed.data.cwd) : undefined;
-        if (cwd) return cwd;
-      } catch {
-      }
+export async function sessionCwd(file: string): Promise<string | undefined> {
+  const head = await readTextStart(file, SESSION_HEAD_BYTES).catch(() => "");
+  for (const line of head.split("\n").slice(0, 50)) {
+    if (!line.includes('"cwd"')) continue;
+    try {
+      const parsed = CwdLine.safeParse(JSON.parse(line));
+      const cwd = parsed.success ? cleanPath(parsed.data.cwd) : undefined;
+      if (cwd) return cwd;
+    } catch {
     }
-    return undefined;
-  } catch {
-    return undefined;
-  } finally {
-    if (fd !== undefined) closeSync(fd);
   }
+  return undefined;
 }
 
-export function claudeSightings(claudeDir: string): Sighting[] {
+export async function* claudeSightings(claudeDir: string): AsyncGenerator<Sighting> {
   const root = join(claudeDir, "projects");
-  const out: Sighting[] = [];
-  for (const dir of safeReaddir(root).slice(0, MAX_CLAUDE_DIRS)) {
-    if (!dir.isDirectory()) continue;
-    const full = join(root, dir.name);
+  for (const dir of (await foldersAndFiles(root)).folders.slice(0, MAX_CLAUDE_DIRS)) {
+    const full = join(root, dir);
     const files: { id: string; at: number; file: string }[] = [];
-    for (const f of safeReaddir(full).slice(0, MAX_FILES_PER_DIR)) {
-      if (!f.isFile() || !f.name.endsWith(".jsonl")) continue;
-      const id = f.name.slice(0, -".jsonl".length);
-      if (!SESSION_ID.test(id)) continue;
-      try {
-        files.push({ id, at: statSync(join(full, f.name)).mtimeMs, file: join(full, f.name) });
-      } catch {
-      }
+    for (const name of (await foldersAndFiles(full)).files.slice(0, MAX_FILES_PER_DIR)) {
+      if (!name.endsWith(".jsonl")) continue;
+      const id = name.slice(0, -".jsonl".length);
+      const file = join(full, name);
+      const at = SESSION_ID.test(id) ? changedAt(file) : undefined;
+      if (at !== undefined) files.push({ id, at, file });
     }
     files.sort((a, b) => b.at - a.at);
     for (const f of files.slice(0, MAX_FILES_TRIED)) {
-      const cwd = sessionCwd(f.file);
+      const cwd = await sessionCwd(f.file);
       if (!cwd) continue;
-      out.push({ path: cwd, source: "claude", at: f.at, session: { id: f.id, at: f.at } });
+      yield { path: cwd, source: "claude", at: f.at, session: { id: f.id, at: f.at } };
       break;
     }
   }
-  return out;
 }
 
 const JETBRAINS_APPS: [prefix: string, app: string][] = [
@@ -131,30 +106,14 @@ export function parseRecentProjects(xml: string, home: string): { path: string; 
   return out;
 }
 
-export function jetbrainsSightings(jetbrainsDir: string, home: string): Sighting[] {
-  const out: Sighting[] = [];
-  for (const d of safeReaddir(jetbrainsDir)) {
-    if (!d.isDirectory()) continue;
-    const app = jetbrainsApp(d.name);
-    if (!app) continue;
-    const file = join(jetbrainsDir, d.name, "options", "recentProjects.xml");
-    const xml = readCapped(file, 2_000_000);
-    if (xml === undefined) continue;
-    for (const e of parseRecentProjects(xml, home)) out.push({ path: e.path, source: "jetbrains", at: e.at, ide: app });
-  }
-  return out;
-}
+const MAX_RECENT_BYTES = 2_000_000;
 
-function readCapped(file: string, max: number): string | undefined {
-  let fd: number | undefined;
-  try {
-    fd = openSync(file, "r");
-    if (fstatSync(fd).size > max) return undefined;
-    return readFileSync(fd, "utf8");
-  } catch {
-    return undefined;
-  } finally {
-    if (fd !== undefined) closeSync(fd);
+export async function* jetbrainsSightings(jetbrainsDir: string, home: string): AsyncGenerator<Sighting> {
+  for (const dir of (await foldersAndFiles(jetbrainsDir)).folders) {
+    const app = jetbrainsApp(dir);
+    if (!app) continue;
+    const xml = await readTextStart(join(jetbrainsDir, dir, "options", "recentProjects.xml"), MAX_RECENT_BYTES).catch(() => "");
+    for (const e of parseRecentProjects(xml, home)) yield { path: e.path, source: "jetbrains", at: e.at, ide: app };
   }
 }
 
@@ -179,36 +138,28 @@ const GIT_DEPTH = 3;
 const MAX_DIRS_VISITED = 4000;
 const SKIP_DIRS = new Set(["node_modules", "Library", "vendor", "target", "build", "dist", "Pods"]);
 
-export function gitSightings(home: string, roots: string[] = CODE_ROOTS): Sighting[] {
-  const out: Sighting[] = [];
+export async function* gitSightings(home: string, roots: string[] = CODE_ROOTS): AsyncGenerator<Sighting> {
   let visited = 0;
   const seenRoots = new Set<string>();
-  const walk = (dir: string, depth: number): void => {
+  async function* walk(dir: string, depth: number): AsyncGenerator<Sighting> {
     if (visited++ > MAX_DIRS_VISITED) return;
     const gitDir = join(dir, ".git");
-    if (existsSync(gitDir)) {
-      let at = 0;
-      try {
-        at = Math.max(statSync(gitDir).mtimeMs, existsSync(join(gitDir, "index")) ? statSync(join(gitDir, "index")).mtimeMs : 0);
-      } catch {
-      }
-      out.push({ path: dir, source: "git", at });
+    if (pathExists(gitDir)) {
+      yield { path: dir, source: "git", at: Math.max(changedAt(gitDir) ?? 0, changedAt(join(gitDir, "index")) ?? 0) };
       return;
     }
     if (depth >= GIT_DEPTH) return;
-    for (const e of safeReaddir(dir)) {
-      if (!e.isDirectory() || e.name.startsWith(".") || SKIP_DIRS.has(e.name)) continue;
-      walk(join(dir, e.name), depth + 1);
+    for (const name of (await foldersAndFiles(dir)).folders) {
+      if (!name.startsWith(".") && !SKIP_DIRS.has(name)) yield* walk(join(dir, name), depth + 1);
     }
-  };
+  }
   for (const r of roots) {
     const dir = join(home, r);
     const key = dir.toLowerCase();
-    if (seenRoots.has(key) || !isDir(dir)) continue;
+    if (seenRoots.has(key) || !isDirectory(dir)) continue;
     seenRoots.add(key);
-    walk(dir, 0);
+    yield* walk(dir, 0);
   }
-  return out;
 }
 
 export interface DiscoverOptions {
@@ -218,8 +169,10 @@ export interface DiscoverOptions {
   gitRoots?: string[];
 }
 
-export function discover(o: DiscoverOptions): Sighting[] {
+export async function* discover(o: DiscoverOptions): AsyncGenerator<Sighting> {
   const claudeDir = o.claudeDir ?? join(o.home, ".claude");
   const jetbrainsDir = o.jetbrainsDir ?? join(o.home, "Library", "Application Support", "JetBrains");
-  return [...claudeSightings(claudeDir), ...jetbrainsSightings(jetbrainsDir, o.home), ...gitSightings(o.home, o.gitRoots)];
+  yield* claudeSightings(claudeDir);
+  yield* jetbrainsSightings(jetbrainsDir, o.home);
+  yield* gitSightings(o.home, o.gitRoots);
 }

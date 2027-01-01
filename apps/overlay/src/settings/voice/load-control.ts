@@ -87,7 +87,7 @@ function parts(s: LoadScreen, c: LoadControl, load: Load): (Node | null)[] {
         return [word(loadNote(load)), act({ text: "Delete", look: "danger", name, about: `Delete ${c.what}`, press: () => s.set({ asking: c.key }, name) })];
       }
       return [
-        word(`Free up ${formatSize(load.mb)}?`),
+        h("span", { className: "v-state", text: `Free up ${formatSize(load.mb)}?`, attrs: { "data-question": "" } }),
         act({ text: "Delete", look: "danger", name: ask, about: `Delete ${c.what} from this Mac`, press: () => { s.set({ asking: null }, name); run(s.models.remove(load.ids)); } }),
         act({ text: "Keep", look: "quiet", name, about: `Keep ${c.what}`, press: () => s.set({ asking: null }, name) }),
       ];

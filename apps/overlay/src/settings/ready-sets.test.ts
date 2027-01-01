@@ -84,7 +84,7 @@ test("right after a key the page asks once what the service should do, each choi
   expect(find("[data-one-key] h2")?.textContent).toBe("What should Northwind do?");
   expect(sets()).toEqual([
     ["Hear and speak", "Sends voice and answers"],
-    ["Everything", "Sends messages, voice, answers and memory"],
+    ["Everything", "Sends your talks, voice and memory"],
     ["Only think", "Sends messages, rules and memory"],
     ["Nothing for now", "The key stays in your Keychain"],
   ]);

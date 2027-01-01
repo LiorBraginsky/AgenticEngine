@@ -23,7 +23,7 @@ const SENT: Readonly<Record<Part, string>> = { thinks: "messages", listens: "voi
 
 function sends(gives: readonly Part[], isMore: boolean): string {
   const voice = gives.some(isVoicePart);
-  const text = !voice && gives.length > 1 ? "Sends messages, rules, talks and facts" : !voice && gives[0] !== undefined ? SENDS[gives[0]] : `Sends ${listed(gives.map((p) => SENT[p]))}`;
+  const text = PARTS.every((p) => gives.includes(p)) ? "Sends your talks, voice and memory" : !voice && gives.length > 1 ? "Sends messages, rules, talks and facts" : !voice && gives[0] !== undefined ? SENDS[gives[0]] : `Sends ${listed(gives.map((p) => SENT[p]))}`;
   return isMore && text.split(" ").length < MOST_WORDS ? `${text} too` : text;
 }
 

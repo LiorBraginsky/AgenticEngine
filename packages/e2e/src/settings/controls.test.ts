@@ -28,15 +28,17 @@ const LOOKS: Readonly<Record<string, AppearancePref>> = {
   "a strong colour in the dark": pref("dark", { ...defaultColor(), fills: { windows: coral, palette: coral, pill: coral, cards: coral } }),
 };
 
-interface Look { fill: string; layer: string; line: string; opacity: string }
+interface Look { fill: string; layer: string; size: string; line: string; opacity: string }
 const lookOf = (at: Locator): Promise<Look> => at.evaluate((el) => {
   const css = (globalThis as unknown as { getComputedStyle(e: unknown): Record<string, string> }).getComputedStyle(el);
-  return { fill: css["backgroundColor"]!, layer: css["backgroundImage"]!, line: css["textDecorationLine"]!, opacity: css["opacity"]! };
+  return { fill: css["backgroundColor"]!, layer: css["backgroundImage"]!, size: css["backgroundSize"]!, line: css["textDecorationLine"]!, opacity: css["opacity"]! };
 });
+const lineOf = ({ line, layer, size }: Look): string => (line === "underline" || (layer !== "none" && size === "100% 1.5px") ? "whole" : line === "none" && (layer === "none" || size === "0% 1.5px") ? "none" : "part");
 const away = (s: Page): Promise<void> => s.mouse.move(1, 1);
 
 async function openPage(e: Engine, id: string): Promise<Page> {
   const s = await e.open("settings", "settings.html");
+  await s.emulateMedia({ reducedMotion: "reduce" });
   await s.setViewportSize({ width: 960, height: 900 });
   await s.getByText("Engine connected").waitFor();
   await s.locator(`#settings-sidebar .ds-side-item[data-id="${id}"]`).click();
@@ -57,7 +59,7 @@ for (const [name, appearance] of Object.entries(LOOKS)) {
     const tone = await s.locator(".st-shell").evaluate((el) => {
       const page = globalThis as unknown as { document: { createElement(tag: string): { style: { color: string }; remove(): void } }; getComputedStyle(e: unknown): { color: string } };
       const probe = page.document.createElement("i");
-      probe.style.color = "var(--ds-sel)";
+      probe.style.color = "color-mix(in oklab, var(--ds-text) 12%, transparent)";
       (el as unknown as { append(n: unknown): void }).append(probe);
       const { color } = page.getComputedStyle(probe);
       probe.remove();
@@ -74,9 +76,9 @@ for (const [name, appearance] of Object.entries(LOOKS)) {
       await at.waitFor();
       await away(s);
       const rest = await lookOf(at);
-      expect(rest.layer).toBe("none");
+      expect(rest).toMatchObject({ fill: "rgba(0, 0, 0, 0)", layer: "none" });
       await at.hover();
-      expect(await lookOf(at)).toEqual({ ...rest, layer: `linear-gradient(${tone}, ${tone})` });
+      expect(await lookOf(at)).toEqual({ ...rest, fill: tone });
     }
   }, T);
 }
@@ -92,25 +94,28 @@ test("a button that is only words gets a line under the pointer, on every page a
     }
     const at = s.locator("#settings-main button:visible", { hasText: new RegExp(`^${name}$`) }).first();
     await away(s);
-    expect({ name, line: (await lookOf(at)).line }).toEqual({ name, line: "none" });
+    expect({ name, line: lineOf(await lookOf(at)) }).toEqual({ name, line: "none" });
     await at.hover();
-    expect({ name, line: (await lookOf(at)).line }).toEqual({ name, line: "underline" });
+    expect({ name, line: lineOf(await lookOf(at)) }).toEqual({ name, line: "whole" });
   }
   await s.locator('#settings-sidebar .ds-side-item[data-id="look"]').click();
   await s.getByRole("button", { name: "Mix your own" }).hover();
-  expect((await lookOf(s.getByRole("button", { name: "Mix your own" }))).line).toBe("underline");
+  expect(lineOf(await lookOf(s.getByRole("button", { name: "Mix your own" })))).toBe("whole");
 }, T);
 
-test("Delete of a voice model in a dark window stands on the window itself, like every red button, and gets half the tone under the pointer so the red stays readable", async () => {
+test("Delete of a voice model in a dark window stands on the window itself, like every red button, and a pale red falls over all of it under the pointer", async () => {
   const e = (engine = await startFull({ appearance: LOOKS["dark"] }));
   const s = await openPage(e, "voice");
   await s.locator('[name="all-voice-models"]').click();
   const at = s.getByRole("button", { name: /^Delete/ }).first();
   await at.waitFor();
   await away(s);
-  expect((await lookOf(at)).fill).toBe("rgba(0, 0, 0, 0)");
+  const rest = await lookOf(at);
+  expect([rest.fill, rest.size]).toEqual(["rgba(0, 0, 0, 0)", "100% 0%"]);
   await at.hover();
-  expect((await lookOf(at)).layer).toMatch(/^linear-gradient\(color\(srgb 1 1 1 \/ 0\.06\d*\), color\(srgb 1 1 1 \/ 0\.06\d*\)\)$/);
+  const over = await lookOf(at);
+  expect([over.fill, over.size]).toEqual(["rgba(0, 0, 0, 0)", "100% 100%"]);
+  expect(over.layer).toMatch(/^linear-gradient\((oklab\([^)]* \/ 0\.12\)), \1\)$/);
 }, T);
 
 test("a Listen button without a sample looks switched off and does not answer the pointer", async () => {
@@ -125,19 +130,23 @@ test("a Listen button without a sample looks switched off and does not answer th
   expect(await lookOf(at)).toMatchObject({ opacity: "0.45", layer: "none" });
 }, T);
 
-test("the first run keeps its own buttons: nothing changes under the pointer", async () => {
+test("in the first run Back answers the pointer like every button, and the buttons of the setup form keep their own look", async () => {
   const e = (engine = await Engine.start());
   await e.open("main", "index.html");
   const w = await e.open("widget", "widget.html");
+  await w.emulateMedia({ reducedMotion: "reduce" });
   for (let i = 0; i < 2; i += 1) await w.locator(".ob-next").click();
   await w.locator('.ob-prov[data-choice="local"]').click();
   await w.locator(".ob-next").click();
-  for (const at of [w.locator('.ob-flow [data-action="recheck"]'), w.locator(".ob-back")]) {
+  const hovered = async (at: Locator): Promise<[Look, Look]> => {
     await at.waitFor();
     await away(w);
     const rest = await lookOf(at);
     await at.hover();
-    expect({ ...(await lookOf(at)), layer: "" }).toEqual({ ...rest, layer: "" });
-    expect((await lookOf(at)).layer).toMatch(/^none$|^linear-gradient\(rgba\(0, 0, 0, 0\), rgba\(0, 0, 0, 0\)\)$/);
-  }
+    return [rest, await lookOf(at)];
+  };
+  const [own, ownOver] = await hovered(w.locator('.ob-flow [data-action="recheck"]'));
+  expect(ownOver).toEqual(own);
+  const [back, backOver] = await hovered(w.locator(".ob-back"));
+  expect(backOver).toEqual({ ...back, fill: expect.stringMatching(/^oklab\(.* \/ 0\.12\)$/) });
 }, T);

@@ -376,6 +376,20 @@ export class VoiceModelLibrary {
     return again;
   }
 
+  dropForgottenParts(needed: readonly string[]): void {
+    const cache = hfCacheRoot(this.deps.env);
+    const wanted = new Set(needed.map((id) => this.sources.get(id)?.repo));
+    for (const source of this.sources.values()) {
+      if (!source || wanted.has(source.repo)) continue;
+      const dir = repoDir(cache, source.repo);
+      try {
+        if (existsSync(join(dir, UNFINISHED)) && !blobBytes(dir).incomplete) dropPartFiles(dir);
+      } catch {
+        this.deps.log?.("[voice-models] a part of an earlier download stays on the disk");
+      }
+    }
+  }
+
   private nothingOnDisk(): boolean {
     const models = VOICE_MODELS.filter((m) => m.source).map((m) => m.id);
     return this.absent(models).length === models.length;

@@ -1,4 +1,4 @@
-import { background, DownloadError, downloadToFile, ensureDir, listFiles, removeFile, type DownloadOptions } from "@agentic/kernel";
+import { background, changedAt, DownloadError, downloadToFile, ensureDir, listFiles, removeFile, type DownloadOptions } from "@agentic/kernel";
 import { join } from "node:path";
 import { MODEL_FILE_SUFFIX, type ModelServer } from "../models/index.js";
 import { ENGINE_MODELS, ENGINE_SERVER, type EngineModel } from "./catalog.js";
@@ -17,6 +17,8 @@ export interface EngineModelLibraryOptions {
   download?: (url: string, dest: string, opts: DownloadOptions) => Promise<void>;
   log?: (line: string) => void;
 }
+
+const STILL_WRITTEN_MS = 10 * 60 * 1000;
 
 const FAILED: Record<DownloadError["reason"], string> = {
   http: "The download did not go through. Check the connection and try again.",
@@ -80,6 +82,18 @@ export class EngineModelLibrary {
   usedBytes(): number {
     const ours = listFiles(this.opts.modelsDir).filter((f) => [MODEL_FILE_SUFFIX, `${MODEL_FILE_SUFFIX}.part`].some((end) => f.name.endsWith(end)));
     return ours.reduce((sum, f) => sum + f.bytes, 0);
+  }
+
+  dropForgottenParts(): void {
+    for (const f of listFiles(this.opts.modelsDir).filter((f) => f.name.endsWith(`${MODEL_FILE_SUFFIX}.part`))) {
+      const path = join(this.opts.modelsDir, f.name);
+      if (Date.now() - (changedAt(path) ?? Infinity) < STILL_WRITTEN_MS) continue;
+      try {
+        removeFile(path);
+      } catch {
+        this.opts.log?.("[engine-models] a part of an earlier download stays on the disk");
+      }
+    }
   }
 
   request(id: string): boolean {

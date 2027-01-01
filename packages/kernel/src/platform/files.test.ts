@@ -3,7 +3,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { usualPath } from "./real-path.js";
-import { ensureDir, isDirectory, moveFile, pathEntry, pathExists, readText, realPath, removeFolder, writeFileAtomic } from "./files.js";
+import { changedAt, ensureDir, isDirectory, moveFile, pathEntry, pathExists, readText, readTextStart, realPath, removeFolder, writeFileAtomic } from "./files.js";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -64,6 +64,16 @@ test("readText reads UTF-8 and throws the file system's error for a missing file
     code = (err as { code?: unknown }).code;
   }
   expect(code).toBe("ENOENT");
+});
+
+test("the start of a file is read up to the limit; a pipe that nobody writes to gives nothing; what is missing has no time", async () => {
+  const d = tempDir();
+  const path = join(d, "t");
+  writeFileSync(path, "one two");
+  Bun.spawnSync(["mkfifo", join(d, "pipe")]);
+  expect(await Promise.all([readTextStart(path, 3), readTextStart(path, 99), readTextStart(join(d, "pipe"), 9)])).toStrictEqual(["one", "one two", ""]);
+  expect(await readTextStart(join(d, "none"), 9).catch((err: unknown) => (err as { code?: unknown }).code)).toBe("ENOENT");
+  expect([changedAt(path), changedAt(join(d, "none"))]).toStrictEqual([statSync(path).mtimeMs, undefined]);
 });
 
 test("pathExists and isDirectory: file, folder, missing, broken link", () => {

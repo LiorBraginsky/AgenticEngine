@@ -43,7 +43,7 @@ export const look: SettingsPage = {
         applyTheme(a.theme);
         themes.show(a.theme);
         colors.show(a.color);
-        preview.show(a.pill, parsePresencePref(presence).mode);
+        preview.show(a.pill, parsePresencePref(presence));
       },
       onSaved(settings) {
         const pref = setPresencePref(localStorage, parsePresencePref(settings.presence));

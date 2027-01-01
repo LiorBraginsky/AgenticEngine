@@ -95,12 +95,13 @@ test("the window opened from the card for the first time starts on the limit tha
 
 test("the link goes by what is spent now, not by what Spending read when it was last open", async () => {
   const e = (engine = await startFull({ limits: { usd: { task: 1 } } }));
+  const day = `${monthName(new Date())}-01`;
   let usd = 0.5;
   let answered = Promise.resolve();
   await e.context.route((u) => u.pathname === "/settings/usage", async (route) => {
     const json: UsageDaysReply = {
       since: 1,
-      rows: [{ day: `${monthName(new Date())}-01`, provider: "p", model: "m", endpoint: null, activity: "task", billing: "metered", calls: 1, tokens: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, unknownCalls: 0 }, cost: { usd, unknownCalls: 0 } }],
+      rows: [{ day, provider: "p", model: "m", endpoint: null, activity: "task", billing: "metered", calls: 1, tokens: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, unknownCalls: 0 }, cost: { usd, unknownCalls: 0 } }],
     };
     await answered;
     await route.fulfill({ json });

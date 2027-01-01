@@ -130,6 +130,7 @@ test("the pages fit a small window: nothing is wider than the page", async () =>
       if (page === "Connectors" && width === 720) await s.getByRole("button", { name: "Open Notes" }).click();
       expect({ page, width, over: await s.locator("#settings-main").evaluate((n) => n.scrollWidth - n.clientWidth) }).toEqual({ page, width, over: 0 });
       if (page !== "Spending") continue;
+      await s.locator(".us-legend li").first().waitFor();
       const [choices, chart] = [await s.locator(".us-tools").boundingBox(), await s.locator(".us-body").boundingBox()];
       expect(chart!.y).toBeGreaterThanOrEqual(choices!.y + choices!.height);
     }

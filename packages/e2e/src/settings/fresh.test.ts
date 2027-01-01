@@ -4,7 +4,7 @@ import type { SettingsView } from "@agentic/contracts";
 import { CLEANUP_LIMIT_MS, closeBrowser, Engine, settled, waitFor } from "../harness.js";
 import { engineApi } from "../verify/instances.js";
 import { openInner, startFull } from "./full-settings.js";
-import { CLOUD_SERVICES, fakeVoice } from "./voice-fixture.js";
+import { CLOUD_SERVICES, fakeVoice, installed } from "./voice-fixture.js";
 
 const T = 60_000;
 const RECHECK_MS = 3000;
@@ -81,12 +81,48 @@ test("a model picked in the palette is shown as the one that answers in Settings
   const s = await openTab(e, "Models");
   const answers = s.locator('[data-job="thinks"]');
   await answers.getByText("Model One").waitFor();
+  await openInner(s, "thinks");
   const main = await e.open("main", "index.html");
   await main.evaluate("window.dispatchEvent(new Event('focus'))");
   await main.getByRole("combobox", { name: /^Model:/ }).click();
   await main.getByRole("option", { name: /Model Two/ }).click();
-  await answers.getByText("Model Two").waitFor();
   await waitFor("the list to follow", async () => (await s.getByRole("radio", { name: /Model Two/ }).getAttribute("aria-checked")) === "true" || undefined);
+  await s.locator("#settings-back").click();
+  await answers.getByText("Model Two").waitFor();
+}, T);
+
+test("a question over the page waits for its answer: a voice model chosen meanwhile elsewhere is not deleted, and the row says why", async () => {
+  const e = (engine = await startRealTurns());
+  const { catalog } = (await engineApi<SettingsView>(e, "GET", "/settings")).body;
+  const ears = catalog.voiceModels.find((m) => m.stage === "stt" && m.sizeMb > 0 && !m.isDefault)!;
+  const voice = await fakeVoice(e, { states: { [ears.id]: installed(ears.sizeMb) } });
+  const s = await openTab(e, "Models");
+  await s.locator('[data-service="On this Mac"]').click();
+  const row = s.locator(`#installed-models-root [data-model="${ears.id}"]`);
+  await row.getByRole("button", { name: /^Delete/ }).click();
+  const question = s.getByRole("alertdialog");
+  await question.waitFor();
+  await changeSettings(e, (d) => { d.voice = { ...d.voice, mode: "manual", stt: ears.id }; });
+  let reads = 0;
+  s.on("request", (r) => { if (asks("/settings")(r)) reads += 1; });
+  for (let i = 0; i < 2; i += 1) await (await s.waitForResponse(asks("/settings/turns"))).finished();
+  await settled(s);
+  expect([await question.isVisible(), reads]).toEqual([true, 0]);
+  await question.getByRole("button", { name: "Delete", exact: true }).click();
+  await row.getByText("Not deleted: Engine started to use it.").waitFor();
+  expect(voice.posts).toEqual([]);
+}, T);
+
+test("the keyboard stays on a row of Get more models when settings change elsewhere", async () => {
+  const e = (engine = await Engine.start({ llmProvider: null, settings: TWO_MODELS }));
+  const s = await openTab(e, "Models");
+  await openInner(s, "get-models");
+  const row = s.locator(".mm-offers").getByRole("checkbox", { name: /Model Two/ });
+  await row.focus();
+  await changeSettings(e, (d) => { d.appearance = { ...d.appearance!, theme: "dark" }; });
+  await followed(s);
+  await settled(s);
+  expect(await row.evaluate((n) => n === n.ownerDocument.activeElement)).toBe(true);
 }, T);
 
 test("Settings says by itself that Engine is gone and that it is back, and reads again the list it could not read", async () => {

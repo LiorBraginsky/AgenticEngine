@@ -57,7 +57,7 @@ test("a tile offers only voices that speak its language, and picking one sets th
   expect(p.voice().tts).toEqual({ default: "macos-say", languages: { en: "kokoro-en", uk: "zonos3-mini" } });
   expect(p.posts).toEqual([{ path: "/settings/voice-models/download", body: { model: "zonos3-mini" } }]);
   expect(document.activeElement).toBe(p.named("menu speak uk"));
-  expect(p.main().querySelector('[data-note="downloads"]')?.textContent).toBe("A model you pick here downloads right away.");
+  expect(p.main().querySelector('[data-note="downloads"]')?.textContent).toBe("A model you pick here downloads right away. To delete the one in use, pick another first.");
 });
 
 test("a language's own listening model is saved for it, and the model that hears first means no entry", async () => {

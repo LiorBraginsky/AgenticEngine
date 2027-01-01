@@ -25,5 +25,5 @@ export function watchBusy(page: HTMLElement, isSaving: () => boolean): () => boo
   return () => isPressed || isSaving() || hasOpenList(page)
     || focusedField(page) !== null
     || [...page.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(TYPED)].some(holdsUnsavedText)
-    || [...page.querySelectorAll("[data-question]")].some(onScreen);
+    || [...document.querySelectorAll("[data-question]")].some(onScreen);
 }

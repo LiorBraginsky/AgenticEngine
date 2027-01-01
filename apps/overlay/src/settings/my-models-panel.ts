@@ -2,11 +2,11 @@ import { button, pressRow } from "../ui/index.js";
 import { background } from "../lifecycle/background.js";
 import { loadSettings, type SettingsApiDeps } from "./api.js";
 import { TOOLS_WARNING } from "./custom-server.js";
-import { h, heading, refill, row, setting, yesNo } from "./dom.js";
+import { h, refill, row, setting, yesNo } from "./dom.js";
 import { answersNow, checkLocalModel, type AnswersNow, type LocalProblem, type TroubleOf } from "./answers-now.js";
 import { connectedBy, modelRows, serviceMark, type ModelRow } from "./model-service.js";
 import { allowTools, asksForTools, listModel, switchModel, type ListChange } from "./my-models.js";
-import { createAddScreen, type AddScreen } from "./my-models-add.js";
+import { createGetModels, type GetModels, type OfferPlace } from "./get-models.js";
 import { nameOf } from "./index-of-settings.js";
 import type { SettingsView } from "./types.js";
 
@@ -14,25 +14,42 @@ export interface MyModelsDeps {
   api: SettingsApiDeps;
   onSaved(): void;
   onAnswer(now: AnswersNow): void;
+  onMore(): void;
   troubleOf?: TroubleOf;
+  schedule?: (run: () => void) => () => void;
 }
 
 export interface MyModelsPanel {
+  readonly offers: Pick<GetModels, "el">;
+  more(place?: OfferPlace): void;
+  leaveMore(): void;
   refresh(): Promise<void>;
   redraw(): void;
 }
 
 export function mountMyModels(el: HTMLElement, deps: MyModelsDeps): MyModelsPanel {
   let view: SettingsView | undefined;
-  let adding: AddScreen | undefined;
+  let isAdding = false;
   let busy = false;
   let seq = 0;
   let failed: string | undefined;
   let local: LocalProblem | undefined;
   let checks = 0;
   let shown = "";
-  const head = heading(nameOf("my-models"), button("Add a model", { kind: "link", className: "link", onClick: openAdd, attrs: { "data-action": "add" } }));
+  const more = setting("get-models", h("div", {}, [button(nameOf("get-models"), { onClick: deps.onMore, attrs: { name: "get-models", "data-item": "get-models", "data-action": "get-models" } })]));
   const part = setting("my-models", h("div", { className: "mm-part" }));
+  const screen = createGetModels({
+    api: deps.api,
+    view: () => view,
+    onChange: (r) => {
+      const earlier = failed;
+      take(r);
+      if (isAdding) failed = undefined;
+      else failed ??= earlier;
+      draw();
+    },
+    ...(deps.schedule ? { schedule: deps.schedule } : {}),
+  });
 
   function look(next: SettingsView): void {
     view = next;
@@ -90,7 +107,7 @@ export function mountMyModels(el: HTMLElement, deps: MyModelsDeps): MyModelsPane
       aside: stateOf(m, now),
       look: "bare",
       className: "ml-row",
-      attrs: { role: "radio", "aria-checked": String(m.inUse), "data-model": m.ref, "data-focus": `use ${m.ref}` },
+      attrs: { role: "radio", "aria-checked": String(m.inUse), "data-model": m.ref, "data-item": m.ref, "data-focus": `use ${m.ref}` },
     });
     pick.tabIndex = tabbable ? 0 : -1;
     if (m.problem !== undefined && !m.inUse) pick.setAttribute("aria-disabled", "true");
@@ -101,7 +118,7 @@ export function mountMyModels(el: HTMLElement, deps: MyModelsDeps): MyModelsPane
 
   function list(v: SettingsView, rows: readonly ModelRow[], now: AnswersNow): HTMLElement {
     const at = Math.max(0, rows.findIndex((r) => r.inUse));
-    const box = h("div", { className: "ml-list mm-list", attrs: { role: "radiogroup", "aria-label": "My models", "aria-busy": String(busy) } }, rows.map((r, i) => modelRow(v, r, now, i === at)));
+    const box = h("div", { className: "ml-list mm-list", attrs: { role: "radiogroup", "aria-label": "Which model answers you", "aria-busy": String(busy) } }, rows.map((r, i) => modelRow(v, r, now, i === at)));
     box.addEventListener("keydown", (e) => {
       const step = e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : e.key === "ArrowUp" || e.key === "ArrowLeft" ? -1 : 0;
       const all = [...box.querySelectorAll<HTMLButtonElement>(".ml-row")];
@@ -126,33 +143,8 @@ export function mountMyModels(el: HTMLElement, deps: MyModelsDeps): MyModelsPane
     ];
   }
 
-  function openAdd(): void {
-    if (view === undefined) return;
-    const start = view;
-    const screen = createAddScreen({
-      api: deps.api,
-      view: () => view ?? start,
-      onChange: (r) => {
-        const earlier = failed;
-        take(r);
-        if (adding === screen) failed = undefined;
-        else failed ??= earlier;
-        draw();
-      },
-      onClose: () => {
-        adding = undefined;
-        draw();
-        el.querySelector<HTMLElement>('[data-action="add"]')?.focus();
-      },
-    });
-    adding = screen;
-    draw();
-    background(screen.load(), "settings/my-models");
-    screen.el.querySelector<HTMLElement>("button")?.focus();
-  }
-
   function focusOn(key: string): void {
-    ([...el.querySelectorAll<HTMLElement>("[data-focus]")].find((n) => n.dataset["focus"] === key) ?? el.querySelector<HTMLElement>('[data-action="add"]'))?.focus({ preventScroll: true });
+    ([...el.querySelectorAll<HTMLElement>("[data-focus]")].find((n) => n.dataset["focus"] === key) ?? more.querySelector("button"))?.focus({ preventScroll: true });
   }
 
   function draw(): void {
@@ -160,29 +152,35 @@ export function mountMyModels(el: HTMLElement, deps: MyModelsDeps): MyModelsPane
     const v = view;
     const now = answersNow(v, local, deps.troubleOf);
     deps.onAnswer(now);
-    if (adding !== undefined) {
-      if (el.firstChild !== adding.el) el.replaceChildren(adding.el);
-      return;
-    }
     const rows = modelRows(v);
-    el.hidden = rows.length === 0;
-    if (rows.length === 0) return el.replaceChildren();
-    if (el.firstChild !== part) el.replaceChildren(part);
     const next = JSON.stringify([rows.map((r) => [r, connectedBy(v, r.ref)]), now.ok, asksForTools(v), busy, failed]);
     if (next === shown) return;
     shown = next;
     const focus = focused();
-    refill(part, [head, list(v, rows, now), note(), ...toolsRow(v, rows.find((r) => r.inUse))].filter((n) => n !== null));
+    refill(part, [rows.length === 0 ? h("p", { className: "hint", attrs: { "data-note": "none" }, text: "No model yet. Get one, or connect a service first." }) : list(v, rows, now), note(), ...toolsRow(v, rows.find((r) => r.inUse))].filter((n) => n !== null));
     if (focus !== undefined) focusOn(focus);
   }
 
+  el.replaceChildren(part, more);
+
   return {
+    offers: screen,
+    more(place) {
+      isAdding = true;
+      background(screen.open(place), "settings/my-models");
+    },
+    leaveMore() {
+      isAdding = false;
+      screen.leave();
+    },
     async refresh() {
       const mine = ++seq;
       const r = await loadSettings(deps.api);
       if (mine !== seq || busy || r.kind !== "ok") return;
+      const isFirst = view === undefined;
       look(r.view);
       draw();
+      if (isFirst && isAdding) await screen.open();
     },
     redraw: draw,
   };

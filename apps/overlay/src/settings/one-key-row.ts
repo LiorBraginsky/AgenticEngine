@@ -10,12 +10,13 @@ import type { EngineSettings, SettingsView, VoiceModelsView } from "./types.js";
 import { loadControl, type LoadScreen } from "./voice/load-control.js";
 import { createVoiceModels } from "./voice/models-store.js";
 import { createServices } from "./voice/services-store.js";
+import { isInUse, whatStops } from "./voice/what-stops.js";
 
 const CHANGED_ELSEWHERE = "These settings changed meanwhile. Look at the list again.";
 const JOB_ICONS: Readonly<Record<string, IconName>> = { thinks: "brain", listens: "mic", speaks: "wave", remembers: "book" };
 const USED_ICON = 16;
 
-export type BrowseModels = (kind: "stt" | "tts") => void;
+export type BrowseModels = (kind: "stt" | "tts", from?: string) => void;
 
 export interface OneKeyDeps {
   api: SettingsApiDeps;
@@ -27,6 +28,7 @@ export interface OneKeyDeps {
 export interface OneKey {
   draw(view: SettingsView, provider: string, browse?: BrowseModels): HTMLElement;
   known(view: SettingsView): Known;
+  readonly loads: LoadScreen;
   refresh(): void;
   recheck(): void;
   destroy(): void;
@@ -50,12 +52,12 @@ export function createOneKey({ api, onSaved, onModels, onChange }: OneKeyDeps): 
 
   const models = createVoiceModels({ api, onChange: () => { onStores(); } });
   const services = createServices({ api, onChange: () => { onStores(); }, onVoices: () => undefined });
-  const loads: LoadScreen = { models, ui: { asking: null }, island: (_read, draw) => draw(), set: () => undefined };
+  const loads: LoadScreen = { models, island: (_read, draw) => draw(), stops: (ids) => (view === undefined ? "" : whatStops(view.settings.voice, ids)), isInUse: (id) => view !== undefined && isInUse(view.settings.voice, models.view(), id) };
 
   function onStores(): void {
     const heard = models.view();
     if (heard !== null) onModels(heard);
-    const now = JSON.stringify([services.list(), { ...heard, speech: undefined }, [...models.asked()]]);
+    const now = JSON.stringify([services.list(), { ...heard, speech: undefined }, [...models.asked()], heard?.models.map((m) => models.failed(m.id))]);
     if (now === seen) return;
     seen = now;
     redraw();
@@ -248,6 +250,7 @@ export function createOneKey({ api, onSaved, onModels, onChange }: OneKeyDeps): 
       return box;
     },
     known,
+    loads,
     refresh: () => background(services.refresh().finally(() => {
       if (isSettled) return;
       isSettled = true;

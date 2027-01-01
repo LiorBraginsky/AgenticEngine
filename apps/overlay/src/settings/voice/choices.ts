@@ -48,17 +48,19 @@ export function neededModels(voice: VoiceChoices, mode: VoiceMode): Needed {
 export const isSpokenByService = (voice: VoiceChoices, lang: VoiceLanguage): boolean =>
   voiceMode(voice) === "cloud" && voice.cloud?.speak !== undefined && !isKeptLocal(voice, lang);
 
-export function languagesOf(voice: VoiceChoices, { id, stage }: Pick<VoiceModel, "id" | "stage">): VoiceLanguage[] {
+export function modelHere(voice: VoiceChoices, stage: VoiceModel["stage"], l: VoiceLanguage): string {
   const easy = voiceMode(voice) === "easy";
-  const uses = (l: VoiceLanguage): string =>
-    stage === "stt" ? (easy ? DEFAULT_STT : hearsAtLast(voice, l)) : easy ? recommendedVoice(l) : speaksWith(voice, l);
-  return tableLanguages(voice).filter((l) => uses(l) === id && (stage === "stt" || !isSpokenByService(voice, l)));
+  if (stage === "stt") return easy ? DEFAULT_STT : hearsAtLast(voice, l);
+  return easy ? recommendedVoice(l) : speaksWith(voice, l);
+}
+
+export function languagesOf(voice: VoiceChoices, { id, stage }: Pick<VoiceModel, "id" | "stage">): VoiceLanguage[] {
+  return tableLanguages(voice).filter((l) => modelHere(voice, stage, l) === id && (stage === "stt" || !isSpokenByService(voice, l)));
 }
 
 export function keptModels(voice: VoiceChoices): string[] {
-  const mode = voiceMode(voice);
-  const { hear, speak } = neededModels(voice, mode === "cloud" ? "manual" : mode);
-  return [...hear, ...speak];
+  const modes = new Set<VoiceMode>(["manual", voiceMode(voice)]);
+  return [...modes].flatMap((mode) => Object.values(neededModels(voice, mode)).flat());
 }
 
 export function speakerId(voice: VoiceSettings, model: VoiceModel): string | undefined {

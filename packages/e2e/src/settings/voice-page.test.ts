@@ -1,5 +1,5 @@
 import { afterAll, afterEach, expect, test } from "bun:test";
-import { DEFAULT_STT, recommendedVoice, type SettingsView } from "@agentic/contracts";
+import { DEFAULT_STT, recommendedVoice, VOICE_MODELS, type SettingsView } from "@agentic/contracts";
 import type { Page } from "playwright-core";
 import { SETTINGS } from "../../../../apps/overlay/src/settings/index-of-settings.js";
 import { CLEANUP_LIMIT_MS, closeBrowser, Engine, waitFor } from "../harness.js";
@@ -56,15 +56,16 @@ test("Easy to Manual: a language added by its own name is saved by the engine an
 
 test("the orb is drawn on the page, and All voice models leads back to its button", async () => {
   const e = (engine = await startFull());
-  await fakeVoice(e, { states: { [DEFAULT_STT]: installed(1615) } });
+  const other = VOICE_MODELS.find((m) => m.stage === "stt" && m.sizeMb > 0 && !m.isDefault)!;
+  await fakeVoice(e, { states: { [other.id]: installed(1615) } });
   const s = await openVoice(e);
   await s.locator(".v-orb .presence-orb").waitFor();
-  await s.getByText("Voice models take 1.6 GB on this Mac.").first().waitFor();
   await control(s, "all-voice-models").click();
   await s.getByRole("heading", { name: "All voice models", level: 1 }).waitFor();
-  const row = s.locator(`[data-model="${DEFAULT_STT}"]`);
+  const row = s.locator(`[data-model="${other.id}"]`);
   await row.getByRole("button", { name: /^Delete/ }).click();
-  await row.getByText("Free up 1.6 GB?").waitFor();
+  await s.getByRole("alertdialog").getByText("This frees 1.6 GB.").waitFor();
+  await s.keyboard.press("Escape");
   await s.locator("#settings-back").click();
   await waitFor("the button focused", async () => (await control(s, "all-voice-models").evaluate((n) => n === n.ownerDocument.activeElement)) || undefined);
 }, T);

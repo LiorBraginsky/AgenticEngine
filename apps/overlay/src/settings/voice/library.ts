@@ -4,10 +4,10 @@ import { badge, segments } from "../../ui/index.js";
 import { formatSize } from "../../onboarding/language.js";
 import { block, h, setting } from "../dom.js";
 import { languagesOf } from "./choices.js";
-import { diskLine, modelsProblem } from "./disk.js";
+import { modelsProblem } from "./disk.js";
 import type { Screen } from "./live.js";
 import { isReady } from "./load.js";
-import { loadControl, loadFor, MAC_ONLY } from "./load-control.js";
+import { loadControl, loadFor, MAC_ONLY, refusalOf } from "./load-control.js";
 import { languagesText } from "./models-text.js";
 
 const SUBS: Readonly<Record<VoiceModel["stage"], string>> = {
@@ -41,6 +41,7 @@ function modelRow(s: Screen, m: VoiceModel): HTMLElement {
   return h("li", { className: "v-model", attrs: { "data-model": m.id } }, [
     h("div", { className: "v-row-text" }, [h("div", { className: "v-model-title" }, [h("span", { className: "field-label", text: m.label }), used]), h("span", { className: "hint", text: `${text}.` })]),
     h("div", { className: "v-model-end" }, [m.sizeMb > 0 ? h("span", { className: "v-state", text: formatSize(m.sizeMb) }) : null, loadControl(s, { key: `model ${m.id}`, look: "row", what: m.label, ids: [m.id] })]),
+    refusalOf(s, m.id),
   ]);
 }
 
@@ -78,10 +79,9 @@ export function library(s: Screen): (Node | null)[] {
     setting("voice-downloads", h("div", { className: "v-library" }, [
       tabs.el,
       macOnly,
-      modelsProblem(s),
+      modelsProblem(s, () => s.view.catalog.voiceModels.filter((m) => m.stage === stage).map((m) => m.id)),
       h("ul", { className: "v-models" }, s.view.catalog.voiceModels.filter((m) => m.stage === stage).map((m) => modelRow(s, m))),
     ])),
     credits(s, stage),
-    h("div", { className: "v-disk" }, [diskLine(s)]),
   ];
 }

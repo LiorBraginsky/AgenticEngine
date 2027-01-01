@@ -79,9 +79,3 @@ export function loadNote(load: Load): string {
     case "missing": return `Download ${formatSize(load.mb)}`;
   }
 }
-
-export function diskText(view: VoiceModelsView | null): string {
-  const bytes = view?.usedBytes;
-  if (bytes === undefined) return "";
-  return bytes === 0 ? "No voice models on this Mac yet." : `Voice models take ${formatSize(bytes / MB)} on this Mac.`;
-}

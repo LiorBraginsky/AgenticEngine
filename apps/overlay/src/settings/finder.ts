@@ -1,11 +1,11 @@
 import { icon, textField } from "../ui/ds.js";
 import { h } from "./dom.js";
-import { whereIs } from "./page-list.js";
 import { findSettings, type Found } from "./search.js";
 
 export interface FinderDeps {
   main: HTMLElement;
-  onPick(setting: Found): void;
+  onPick(found: Found): void;
+  others?(): readonly Found[];
   keyTarget?: Pick<Window, "addEventListener">;
 }
 
@@ -15,6 +15,7 @@ export interface Finder {
 }
 
 const LIST = "st-found-list";
+const idOf = (at: number): string => `st-found-${at}`;
 
 export function mountFinder(deps: FinderDeps): Finder {
   const { main } = deps;
@@ -36,9 +37,9 @@ export function mountFinder(deps: FinderDeps): Finder {
   const searching = (): boolean => input.value.trim() !== "";
 
   function option(s: Found, i: number): HTMLElement {
-    const el = h("div", { className: "st-found-row", attrs: { id: `st-found-${s.id}`, role: "option", "aria-selected": String(i === at), "data-find": s.id } }, [
+    const el = h("div", { className: "st-found-row", attrs: { id: idOf(i), role: "option", "aria-selected": String(i === at), "data-find": s.id } }, [
       h("span", { className: "st-found-name", text: s.name }),
-      h("span", { className: "st-found-page", text: whereIs(s.page) }),
+      h("span", { className: "st-found-page", text: s.where }),
     ]);
     el.append(icon("next", 14));
     el.addEventListener("pointerdown", (e) => e.preventDefault());
@@ -49,7 +50,7 @@ export function mountFinder(deps: FinderDeps): Finder {
   function draw(): void {
     const on = searching();
     if (on && results.hidden) from.top = main.scrollTop;
-    found = on ? findSettings(input.value) : [];
+    found = on ? findSettings(input.value, deps.others?.()) : [];
     results.hidden = !on;
     main.toggleAttribute("data-finding", on);
     list.replaceChildren(...found.map(option));
@@ -65,7 +66,7 @@ export function mountFinder(deps: FinderDeps): Finder {
     [...list.children].forEach((o, i) => o.setAttribute("aria-selected", String(i === at)));
     const now = found[at];
     if (now === undefined) return input.removeAttribute("aria-activedescendant");
-    input.setAttribute("aria-activedescendant", `st-found-${now.id}`);
+    input.setAttribute("aria-activedescendant", idOf(at));
     list.children[at]?.scrollIntoView({ block: "nearest" });
   }
 

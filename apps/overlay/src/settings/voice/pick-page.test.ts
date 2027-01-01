@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import type { VoiceServiceView } from "@agentic/contracts";
 import { answer } from "../../ui/ask/ask.test-util.js";
+import { pointsIn } from "../../ui/tooltip/tooltip.test-util.js";
 import type { ModelState } from "../types.js";
 import { closePages, json, openVoice, settle, type OpenOptions, type VoicePageUnderTest } from "./voice-page.test-util.js";
 
@@ -28,7 +29,10 @@ const press = async (p: VoicePageUnderTest, page: HTMLElement, item: string): Pr
   await p.c.flush();
   await settle();
 };
-const note = (page: HTMLElement, id: string): string => page.querySelector(`[data-note="${id}"]:not([hidden])`)?.textContent ?? "";
+const note = (page: HTMLElement, id: string): string => (id === "moves" ? pointsIn(page.querySelector('[data-note="moves"]')).map((x) => x.text).join(" ") : page.querySelector(`[data-note="${id}"]:not([hidden])`)?.textContent ?? "");
+const inSight = (page: HTMLElement): string[] => [...page.querySelectorAll('[data-note="in-sight"]')].map((p) => p.textContent);
+const sub = (page: HTMLElement, item: string): string | undefined => page.querySelector(`[data-item="${item}"] .ds-press-sub`)?.textContent;
+const data = (page: HTMLElement, id: string): HTMLElement => page.querySelector<HTMLElement>(`[data-terms="${id}"]`)!;
 
 test("Listens and Speaks list only what is on this Mac and mark what works now; a model that is not in use shows its size and Delete", async () => {
   const p = await open();
@@ -36,7 +40,7 @@ test("Listens and Speaks list only what is on this Mac and mark what works now; 
   expect(rows(p.speaks())).toEqual([["voice kokoro-en", ""], ["voice pokka", "In use"], ["voice macos-say", ""]]);
   expect(p.load(`pick ${OTHER_EAR}`)?.textContent).toBe("1.3 GBDelete");
   expect(p.load(`pick ${EAR}`)).toBeNull();
-  expect(p.listens().querySelector(".st-lead")?.textContent).toBe("Which model hears you. English and Ukrainian are your languages.");
+  expect(p.listens().querySelector(".st-lead")?.textContent).toBe("You speak English and Ukrainian");
 });
 
 test("a press moves every language the model knows, leaves the others, and the pickers of the Voice tab follow", async () => {
@@ -115,13 +119,13 @@ test("a service's voice is not in use when every language speaks on this Mac, an
   p.live.opened("speaks");
   await settle();
   expect(rows(p.speaks())).toContainEqual(["service north v2", ""]);
-  expect(p.speaks().querySelector('[data-item="service north v2"] .ds-press-sub')?.textContent).toBe("Chosen, but every language of yours speaks with a voice on this Mac.");
+  expect(p.speaks().querySelector('[data-item="service north v2"] .ds-press-sub')?.textContent).toBe("Chosen. This Mac speaks your languages");
   await p.choose("cloud-speak en", "service");
   expect(rows(p.speaks())).toContainEqual(["service north v2", "In use"]);
 });
 
 test("a chosen service whose key can't be used stays on both pages, marked as chosen, with the problem and the way to it", async () => {
-  const words = { missing: "Its key is missing.", denied: "macOS did not let Engine read its key.", unavailable: "Engine can't read the Keychain now." } as const;
+  const words = { missing: "Its key is missing", denied: "macOS won't share its key", unavailable: "Can't read the Keychain" } as const;
   for (const [key, problem] of Object.entries(words) as [keyof typeof words, string][]) {
     const p = await open({ services: [{ ...NORTH, key }, QUIET], voice: { mode: "cloud", cloud: { services: ["north"], hear: { service: "north" }, speak: { service: "north", voice: "v1", name: "Ada" } } } });
     p.live.opened("speaks");
@@ -162,12 +166,50 @@ test("a chosen model that is not on this Mac is not in the list, but the page sa
   expect(p.posts).toEqual([{ path: "/settings/voice-models/download", body: { model: EAR } }]);
 });
 
+test("on Easy one line says that a choice turns Easy off, no other setup says it; what will not be heard, a download and what is dropped stay in sight", async () => {
+  const easy = (p: VoicePageUnderTest): boolean => p.listens().textContent.includes("Choosing here turns Easy off");
+  const calm = await open({ voice: { mode: "easy" } });
+  expect([easy(calm), inSight(calm.listens())]).toEqual([true, []]);
+  closePages();
+  const manual = await open({ states: { ...PARAKEET_ONLY, "parakeet-tdt-0.6b-v3": here(2510) }, voice: structuredClone(DEAF) });
+  expect([easy(manual), inSight(manual.listens())]).toEqual([false, ["If the model you choose does not know Japanese, Engine will download Whisper large-v3-turbo, 1.6 GB, and will not hear it until then."]]);
+  closePages();
+  const dropping = await open({ services: [NORTH], voice: { cloud: { services: ["old"], speak: { service: "old", voice: "x", name: "X" } } } });
+  expect(inSight(dropping.listens())).toEqual(["Choosing a service drops your older choice for Speaks, X from old."]);
+});
+
+const BRIEF = { badge: "Not private", line: "People may read it", points: [{ title: "Who reads", text: "People at North." }] };
+
+test("the badge of a service: its short note, else its terms, else not checked; never for an address of your own", async () => {
+  const own = service("custom", "Custom provider", { custom: true });
+  const cloud = { services: ["custom"], custom: { baseUrl: "http://127.0.0.1:9000", hearModel: "ears" } };
+  const p = await open({ services: [{ ...NORTH, terms: { ...NORTH.terms!, brief: BRIEF } }, QUIET, own], voice: { cloud } });
+  const badge = (id: string): string | undefined => p.listens().querySelector(`[data-terms="${id}"] .ds-badge`)?.textContent;
+  expect([badge("north"), badge("quiet"), badge("custom")]).toStrictEqual(["Not private", "Terms not checked", undefined]);
+  expect(p.listens().querySelector('[data-item="service custom"]')).not.toBeNull();
+  expect(pointsIn(data(p.listens(), "north")).at(-1)).toEqual(BRIEF.points[0]!);
+});
+
+test("under a name on Listens, Speaks and Get more voice models stand at most six words", async () => {
+  const languages = { en: "pokka", uk: "pokka", ja: "macos-say", pl: "pokka" } as const;
+  for (const mode of ["easy", "manual", "cloud"] as const) {
+    const cloud = { services: ["north"], ...(mode === "cloud" ? { hear: { service: "north" }, speak: { service: "north", voice: "v2", name: "Bruno" } } : {}) };
+    const p = await open({ services: [NORTH, QUIET, EARS], voice: { mode, cloud, tts: { default: "macos-say", languages } } });
+    p.live.opened("speaks");
+    await settle();
+    const lines = [p.listens(), p.speaks(), p.library()].flatMap((page) => [...page.querySelectorAll(".ds-press-sub, .field-text > .hint, .v-row-text > .hint, [data-note^='sends ']")].map((n) => n.textContent));
+    expect(lines.length).toBeGreaterThan(15);
+    expect(lines.filter((l) => l.split(" ").length > 6)).toEqual([]);
+    closePages();
+  }
+});
+
 test("services with a key can hear: the page says where your voice goes and that Voice moves to Cloud, and an older cloud voice is not switched on by it", async () => {
   const p = await open({ services: [{ ...NORTH, note: "Lists 2 languages for its voices." }, QUIET, EARS, LOST], voice: { cloud: { services: ["old"], speak: { service: "old", voice: "x", name: "X" } } } });
   expect(rows(p.listens()).slice(2).map(([id]) => id)).toEqual(["service north", "service quiet", "service ears"]);
-  const sub = (id: string) => p.listens().querySelector(`[data-item="service ${id}"] .ds-press-sub`)?.textContent;
-  expect([sub("north"), sub("ears")]).toEqual(["Your voice goes to Northwind. Languages not listed.", "Your voice goes to Eastwind. Hears 35 languages."]);
-  expect(p.listens().textContent).toContain("Northwind keeps nothing. Northwind data terms");
+  expect([sub(p.listens(), "service north"), sub(p.listens(), "service ears"), note(p.listens(), "about ears")]).toEqual(["Your voice goes to Northwind", "Your voice goes to Eastwind", "Hears 35 languages."]);
+  expect(pointsIn(data(p.listens(), "north"))[0]).toEqual({ title: "When it listens", text: "Your voice goes to Northwind. Languages not listed." });
+  expect(data(p.listens(), "north").textContent).toContain("Northwind keeps nothing. Northwind data terms");
   expect(note(p.listens(), "moves")).toBe("Choose a service and Voice moves to Cloud. Speaks stays with Pokka on this Mac. Choosing a service drops your older choice for Speaks, X from old.");
   await press(p, p.listens(), "service north");
   expect(p.voice()).toMatchObject({ mode: "cloud", tts: { languages: { en: "pokka", uk: "pokka" } } });
@@ -182,8 +224,10 @@ test("a service's voice speaks every language, also one it does not list; the pa
   const p = await open({ services: [NORTH, QUIET], states: { ...HERE, "holos-uk": here(540) } });
   p.live.opened("speaks");
   await settle();
-  expect(note(p.speaks(), "about north")).toBe("The text of answers goes to Northwind. English and Polish. Ukrainian not listed.");
-  expect(note(p.speaks(), "about quiet")).toBe("The text of answers goes to Fernsound. Languages not listed.");
+  expect(note(p.speaks(), "sends north")).toBe("Sends Engine's answers. Ukrainian not listed");
+  expect(pointsIn(data(p.speaks(), "north"))[0]?.text).toBe("The text of answers goes to Northwind. English and Polish. Ukrainian not listed.");
+  expect([note(p.speaks(), "sends quiet"), note(p.speaks(), "about quiet")]).toEqual(["Sends Engine's answers", "Languages not listed."]);
+  expect(pointsIn(data(p.speaks(), "quiet"))[0]?.text).toBe("The text of answers goes to Fernsound. Languages not listed.");
   expect(note(p.speaks(), "voices quiet")).toBe("Fernsound does not list its voices.");
   await press(p, p.speaks(), "service north v2");
   expect(p.voice().cloud).toEqual({ services: ["north"], speak: { service: "north", voice: "v2", name: "Bruno" } });
@@ -298,14 +342,14 @@ test("a chosen service that is not in Engine's list stays on both pages with the
     const p = await open({ services, voice: { mode: "cloud", cloud } });
     for (const [page, item] of [[p.listens(), "service north"], [p.speaks(), "service north v1"]] as const) {
       const row = page.querySelector<HTMLElement>(`[data-item="${item}"]`);
-      expect([row?.getAttribute("aria-pressed"), row?.querySelector(".ds-press-sub")?.textContent]).toEqual(["true", "Chosen. Not available in this version of Engine."]);
+      expect([row?.getAttribute("aria-pressed"), row?.querySelector(".ds-press-sub")?.textContent]).toEqual(["true", "Chosen. Not in this Engine version"]);
       page.querySelector<HTMLElement>('[name="fix north"]')?.click();
     }
     expect(p.toVoice()).toBe(2);
     closePages();
   }
   const down = await open({ isDown: true, voice: { mode: "cloud", cloud } });
-  expect(down.listens().querySelector('[data-item="service north"] .ds-press-sub')?.textContent).toBe("Chosen. Engine has not read its list of services yet.");
+  expect(down.listens().querySelector('[data-item="service north"] .ds-press-sub')?.textContent).toBe("Chosen. Services not read yet");
 });
 
 test("why a delete was refused stays on the model's row on Listens and Get more voice models until the next action on it", async () => {

@@ -46,6 +46,7 @@ export const models: SettingsPage = {
     let speech: SpeechState | undefined;
     let macUse = NOTHING_HERE;
     let browse: BrowseModels | undefined;
+    let redrawVoice = (): void => undefined;
     const reveal = revealer(ctx);
     const goTo = (id: SettingId): void => {
       open(SETTINGS.find((s) => s.id === id)?.page ?? "models");
@@ -133,6 +134,7 @@ export const models: SettingsPage = {
       page.refresh();
       band.hear(speech);
       mine.redraw();
+      redrawVoice();
       if (isKeyAsked) openKeyToFix();
     }
     retention.onAnswer(tell);
@@ -165,6 +167,7 @@ export const models: SettingsPage = {
     background(listen<{ section?: unknown }>(EV_SETTINGS_FOCUS, (e) => focus(e.payload.section)), "settings");
 
     const pages: ModelsPages = {
+      stateOf: retention.stateOf,
       show(part, next, cb) {
         view = next;
         if (part === "connect") {
@@ -175,6 +178,7 @@ export const models: SettingsPage = {
         if (part === "get-models") return [mine.offers.el];
         if (part !== "models") return [page.show(part, next, cb)];
         browse = cb.voice?.browse;
+        redrawVoice = () => cb.voice?.redraw?.();
         installed.redraw();
         retention.seen(next);
         return [servicesList.draw(next)];
@@ -184,6 +188,7 @@ export const models: SettingsPage = {
       controls: { models: pages },
       inner: {
         service: { onOpen: (item) => { opened(); page.open("service", item); }, onLeave: () => { unwatch(); page.leave("service"); } },
+        "service-data": { onOpen: (item) => { opened(); page.open("service-data", item); }, onLeave: () => { unwatch(); page.leave("service-data"); } },
         "service-key": { onOpen: (item) => page.open("service-key", item), onLeave: () => page.leave("service-key") },
         thinks: { onOpen: opened, onLeave: unwatch },
         "get-models": { onOpen: () => mine.more(offersFrom), onLeave: mine.leaveMore },

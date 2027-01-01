@@ -3,6 +3,7 @@ import { background } from "../../lifecycle/background.js";
 import type { SettingsApiDeps } from "../api.js";
 import { controlOf, pickList, type PickList, type PickListOptions } from "../../ui/index.js";
 import { h } from "../dom.js";
+import { NOTHING_KNOWN, type ServiceState } from "../remote-models.js";
 import type { EngineSettings, SettingsView } from "../types.js";
 import type { Callbacks } from "../ui-types.js";
 import type { VoiceSettings } from "./choices.js";
@@ -51,6 +52,8 @@ export interface Screen {
   openLibrary(kind?: VoiceUi["library"]): void;
   openService(service: VoiceServiceView): void;
   openVoice(): void;
+  openSent(provider: string): void;
+  stateOf(provider: string): ServiceState;
   stops(ids: readonly string[]): string;
   isInUse(id: string): boolean;
 }
@@ -67,6 +70,7 @@ export interface VoiceLiveDeps {
   openLibrary(from: string): void;
   openVoice?(): void;
   openService?(view: SettingsView, service: VoiceServiceView): void;
+  openSent?(view: SettingsView, provider: string): void;
   flush(): Promise<boolean>;
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (id: unknown) => void;
@@ -75,6 +79,7 @@ export interface VoiceLiveDeps {
 export interface VoiceLive {
   show(part: VoicePart, view: SettingsView, draft: EngineSettings, cb: Callbacks): HTMLElement;
   browse(kind: VoiceUi["library"], from?: string): void;
+  redraw(): void;
   opened(part: VoicePart): void;
   left(): void;
   saved(settings: EngineSettings): void;
@@ -195,6 +200,8 @@ export function createVoiceLive(deps: VoiceLiveDeps): VoiceLive {
       openLibrary: (kind = ui.library) => browse(kind),
       openVoice: () => deps.openVoice?.(),
       openService: (service) => deps.openService?.(now.view, service),
+      openSent: (provider) => deps.openSent?.(now.view, provider),
+      stateOf: (provider) => now.cb.models?.stateOf?.(provider) ?? NOTHING_KNOWN,
       stops: (ids) => whatStops(now.draft.voice, ids),
       isInUse: (id) => isInUse(now.draft.voice, models.view(), id),
       flush: deps.flush,
@@ -255,6 +262,7 @@ export function createVoiceLive(deps: VoiceLiveDeps): VoiceLive {
       return hosts[part];
     },
     browse,
+    redraw: update,
     opened(part) {
       if (shown !== part && part === "speaks") askVoices();
       shown = part;

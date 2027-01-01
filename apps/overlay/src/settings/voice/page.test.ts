@@ -52,7 +52,7 @@ test("Easy asks for what is missing, shows progress with Stop, and is ready when
   const p = await openVoice({ states: { pokka: here(497) } });
   expect(title(p)).toBe("Almost ready to talk");
   expect(p.load("easy-hear")?.dataset["load"]).toBe("missing");
-  expect(p.load("easy-speak")?.textContent).toBe("In use. Choose another model before you delete it");
+  expect(p.load("easy-speak")?.textContent).toBe("In useIn use Choose another model before you delete it");
   p.set({ pokka: here(497), [DEFAULT_STT]: { state: "downloading", bytes: 700e6 } });
   await p.click("load easy-hear");
   expect(p.posts).toEqual([{ path: "/settings/voice-models/download", body: { model: DEFAULT_STT } }]);
@@ -92,7 +92,7 @@ test("Delete asks first, says what stops and how much it frees; Cancel leaves th
 
 test("what the setup in use needs has no Delete in the Voice tab, and a word says why; on Easy an older choice of Manual is not called unused", async () => {
   const p = await openVoice({ states: { ...ready, "kokoro-en": here(345) }, voice: { mode: "easy", tts: { default: "macos-say", languages: { en: "kokoro-en" } } } });
-  for (const key of ["easy-hear", "easy-speak"]) expect([p.load(key)?.textContent, p.has(`load ${key}`)]).toEqual(["In use. Choose another model before you delete it", false]);
+  for (const key of ["easy-hear", "easy-speak"]) expect([p.load(key)?.textContent, p.has(`load ${key}`)]).toEqual(["In useIn use Choose another model before you delete it", false]);
   expect(p.main().querySelector<HTMLElement>('[data-setting="voice-unused"]')!.hidden).toBe(true);
   await p.pick("voice-mode", "manual");
   await p.choose("speak en", "pokka");

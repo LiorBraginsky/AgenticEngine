@@ -1,5 +1,6 @@
+import { VOICE_LANGUAGES } from "@agentic/contracts";
 import type { VoiceModel } from "../types.js";
-import { chip, segments, textField } from "../../ui/index.js";
+import { chip, segments, textField, tooltip } from "../../ui/index.js";
 import { formatSize, LANGUAGE_PACKS } from "../../onboarding/language.js";
 import { block, h, setting } from "../dom.js";
 import { hasWords } from "../model-list.js";
@@ -7,15 +8,19 @@ import { listed, tableLanguages } from "./choices.js";
 import { modelsProblem } from "./disk.js";
 import type { Screen } from "./live.js";
 import { loadControl, MAC_ONLY, refusalOf } from "./load-control.js";
-import { languageName, languagesLine } from "./models-text.js";
+import { languageName, languagesLine, shortLanguages } from "./models-text.js";
 
 const FIND: Readonly<Record<VoiceModel["stage"], string>> = { stt: "Search models or languages", tts: "Search voices or languages" };
 
 const wordsOf = (m: VoiceModel): string => [m.label, ...m.languages.map((l) => `${LANGUAGE_PACKS[l].english} ${LANGUAGE_PACKS[l].name}`)].join(" ");
 
 function modelRow(s: Screen, m: VoiceModel): HTMLElement {
-  return h("li", { className: "v-model", attrs: { "data-model": m.id, "data-item": `voice ${m.id}` } }, [
-    h("div", { className: "v-row-text" }, [h("span", { className: "field-label", text: m.label }), h("span", { className: "hint", text: languagesLine(m.languages, tableLanguages(s.voice)) })]),
+  const mine = tableLanguages(s.voice);
+  const label = h("span", { className: "field-label", text: m.label });
+  const known = m.languages.length === VOICE_LANGUAGES.length ? [] : m.languages.map(languageName);
+  const name = known.length <= 1 ? label : tooltip(label, { about: m.label, points: [{ title: languagesLine(m.languages, mine), text: `Knows ${listed(known)}.` }] });
+  return h("li", { className: "v-model", attrs: { "data-model": m.id, "data-item": `voice ${m.id}`, "data-tip-row": "" } }, [
+    h("div", { className: "v-row-text" }, [name, h("span", { className: "hint", text: shortLanguages(m.languages, mine) })]),
     h("div", { className: "v-model-end" }, [h("span", { className: "v-state", text: formatSize(m.sizeMb) }), loadControl(s, { key: `model ${m.id}`, look: "row", what: m.label, ids: [m.id] })]),
     refusalOf(s, m.id),
   ]);

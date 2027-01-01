@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import type { SettingsApiDeps } from "./api.js";
+import { pointsIn } from "../ui/tooltip/tooltip.test-util.js";
 import { sampleView } from "./fixtures.test-util.js";
 import { openModels, tick, type ModelsHarness } from "./service-page.test-util.js";
 import type { KeyState, SettingsView } from "./types.js";
@@ -68,9 +69,21 @@ async function settings(view: SettingsView, { open = true } = {}) {
 const at = (selector: string): HTMLElement | null => models.card().querySelector<HTMLElement>(selector);
 const line = (): HTMLElement => at('[data-note="data"]')!;
 const lines = (): number => models.card().querySelectorAll('[data-note="data"]').length;
+const ON_SETTING = "Depends on a setting";
+const openSent = (): void => at(`[name="sent ${ID}"]`)!.click();
+const sent = (): string | null => {
+  if (at(`[name="sent ${ID}"]`) === null) return null;
+  openSent();
+  const rule = line().textContent;
+  models.open(ID);
+  return rule;
+};
 const shown = (): (string | null)[] => {
-  const kept = at("[data-sent] .hint")?.textContent.match(/(Kept \d+ days|Not kept)\.$/)?.[1] ?? null;
-  return [at("[data-key] .ds-status")?.textContent ?? null, at('.card-body > [data-note="data"]')?.textContent ?? null, kept, at('[data-sent] [data-note="data"]')?.textContent ?? null];
+  const [trouble, problem, badge] = [at("[data-key] .ds-status"), at('.card-body > [data-note="data"]'), at("[data-terms] .ds-badge")].map((n) => n?.textContent ?? null);
+  const told = pointsIn(at("[data-terms]"))[0]?.text;
+  const rule = sent();
+  if (rule !== null) expect(rule).toStartWith(told!);
+  return [trouble ?? null, problem ?? null, badge === ON_SETTING ? null : (badge ?? null), rule];
 };
 const changeKey = (): void => at('[data-action="change-key"]')!.click();
 
@@ -177,7 +190,7 @@ test("a key that is gone takes its answer with it", async () => {
   await asks[0]!.answer(list({ retention: "not_kept" }));
   engine.view = viewWith("missing");
   await controller.load();
-  expect([models.card().textContent.includes("What is sent"), line().textContent]).toEqual([false, TYPED]);
+  expect([at("[data-terms] .ds-badge")?.textContent, line().textContent]).toEqual([ON_SETTING, TYPED]);
   engine.view = viewWith("present");
   await controller.load();
   expect([asks.length, shown()]).toEqual([2, UNKNOWN]);
@@ -204,6 +217,7 @@ test("an answer that comes while a key is typed leaves the field alone, and so d
 test("a redraw leaves the keyboard on the link", async () => {
   const { asks, controller } = await settings(viewWith("present"));
   await asks[0]!.answer(list({ retention: "kept" }));
+  openSent();
   line().querySelector("button")!.focus();
   await controller.load();
   expect(document.activeElement === line().querySelector("button")).toBe(true);
@@ -212,7 +226,10 @@ test("a redraw leaves the keyboard on the link", async () => {
 test("what the service keeps stands with what is sent; a problem of the key stands on the list of services too", async () => {
   const { asks, retention } = await settings(viewWith("present"));
   await asks[0]!.answer(list({ retention: "kept" }));
-  expect(at("[data-sent] .hint")?.textContent).toBe("Nothing now. Engine does not use this service. Kept 30 days.");
+  expect([at("[data-terms] .ds-badge")?.textContent, at("[data-terms] .field-text > .hint")?.textContent]).toEqual(["Kept 30 days", "Leave personal data out"]);
+  openSent();
+  expect([at("[data-sent] .hint")?.textContent, line().textContent]).toEqual(["Nothing now. Engine does not use this service.", KEPT[3]!]);
+  models.open(ID);
   const listed = (): string | null | undefined => models.card("models").querySelector(`[data-item="${ID}"] .ds-press-sub`)?.textContent;
   expect(listed()).toBe("Connected, not used now");
   retention.opened();
@@ -223,6 +240,7 @@ test("what the service keeps stands with what is sent; a problem of the key stan
 test("the link is opened by the engine, in the browser", async () => {
   const { asks, opened } = await settings(viewWith("present"));
   await asks[0]!.answer(list({ retention: "kept" }));
+  openSent();
   line().querySelector("button")!.click();
   await flush();
   expect(opened).toEqual([{ url: CONSOLE }]);
@@ -235,6 +253,7 @@ test("an address that is not https is not offered, and names are shown as text",
   const view = viewWith("present");
   view.catalog.providers.at(-1)!.dataCondition!.company = "<b>Acme</b>";
   await settings(view);
+  openSent();
   expect([line().querySelectorAll("b").length, line().textContent]).toEqual([0, `<b>Acme</b>${ASKS.slice(4)}`]);
 });
 

@@ -20,6 +20,14 @@ test("the reason names the model and what happened to it", () => {
   expect(fallbackText(view([F]), { ...F, fallback: null }).stands).toBeNull();
 });
 
+test("a service that stopped is named with its own trouble, and the card says who speaks now", async () => {
+  const cloud: VoiceFallbackView = { ...F, model: "cloud", label: "Northwind", fallback: "kokoro-en", during: "speaking", why: "its limit or credit is used up" };
+  const why = (text: string): string => fallbackText(view([cloud]), { ...cloud, why: text }).reason;
+  expect([why(cloud.why), why("it did not accept the key"), why("not set up")]).toEqual(["Northwind's limit or credit is used up.", "Northwind did not accept the key.", "Northwind stopped while speaking (not set up)."]);
+  const shown = (await createFallbackCard("cloud", { load: () => Promise.resolve(ok([cloud])), retry: () => Promise.resolve(ok([])), leave: () => undefined, onChange: () => undefined, wait: () => new Promise(() => undefined) }))!;
+  expect([shown.querySelector(".rule-note-head")?.textContent, shown.querySelector(".rule-note-text")?.textContent]).toEqual(["Kokoro speaks for now", "Northwind's limit or credit is used up."]);
+});
+
 test("a Settings slot is hidden while the chosen voice speaks, and keeps the focus through Try again", () => {
   const tried: string[] = [];
   const slots = createFallbackSlots((m) => { tried.push(m); });
@@ -54,7 +62,7 @@ const ok = (fallbacks: VoiceFallbackView[], loaded: string[] = []): VoiceModelsR
 
 test("the card tries again, waits for the outcome and leaves once the voice is back", async () => {
   const c = await card([ok([F]), ok([{ ...F, trying: true }]), ok([{ ...F, trying: true }]), ok([], ["kokoro-en"])]);
-  expect(c.el.textContent).toContain("I speak with the macOS for now");
+  expect(c.el.textContent).toContain("macOS speaks for now");
   press(c.el);
   await settle();
   expect(c.el.textContent).toContain("Kokoro speaks again.");

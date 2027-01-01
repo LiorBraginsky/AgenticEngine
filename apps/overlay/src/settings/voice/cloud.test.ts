@@ -314,7 +314,7 @@ test("a service that failed in a language outside the table says why, and Try ag
   const f = { lang: "de", model: "speech:north", label: "Northwind", fallback: "macos-say", why: "it could not be reached", during: "speaking" as const, trying: false };
   const p = await open({ voice: { cloud: { services: ["north"], speak: { service: "north", voice: "v1", name: "Ada" } } }, view: { fallbacks: [f] } });
   const slot = p.main().querySelector<HTMLElement>('[data-fallback="de"]')!;
-  expect(slot.textContent).toContain("Northwind stopped while speaking (it could not be reached).");
+  expect(slot.textContent).toContain("Northwind could not be reached.");
   slot.querySelector("button")!.click();
   await settle();
   expect(p.posts).toEqual([{ path: "/settings/voice-models/download", body: { model: "speech:north" } }]);

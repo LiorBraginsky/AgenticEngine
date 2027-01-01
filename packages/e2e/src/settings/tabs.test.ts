@@ -135,7 +135,7 @@ test("every control in Settings belongs to a setting the search knows, and every
   for (const page of PAGE_IDS) {
     await show(s, page);
     const seen = (await s.evaluate(ON_PAGE)) as string[];
-    const own = page === "service" || page === "service-key" ? ["services"] : SETTINGS.filter((x) => x.page === page).map((x) => x.id);
+    const own = ["service", "service-key", "service-data"].includes(page) ? ["services"] : SETTINGS.filter((x) => x.page === page).map((x) => x.id);
     expect({ page, ids: seen.toSorted() }).toEqual({ page, ids: own.toSorted() });
     expect(await stray()).toEqual([]);
   }

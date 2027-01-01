@@ -274,7 +274,6 @@
     "apps/overlay/src/settings/who-panel.ts anthropic",
     "apps/overlay/src/settings/who-panel.ts chatgpt",
     "apps/overlay/src/settings/who-panel.ts claude",
-    "apps/overlay/src/settings/who-panel.ts google",
     "apps/overlay/src/settings/who-panel.ts openai",
     "apps/overlay/src/ui/ds-gallery.ts claude",
     "apps/overlay/src/ui/ds-gallery.ts ollama",

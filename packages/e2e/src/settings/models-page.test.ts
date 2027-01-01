@@ -133,7 +133,7 @@ test("a chosen voice service that lost its key stays on Listens, and leads to it
   const s = await modelsPage(e);
   await openInner(s, "listens");
   const chosen = s.locator('[data-item="service northwind"]:visible');
-  await chosen.getByText("Chosen. Its key is missing.").waitFor();
+  await chosen.getByText("Chosen. Its key is missing").waitFor();
   expect(await chosen.getAttribute("aria-pressed")).toBe("true");
   const fix = s.locator('[name="fix northwind"]:visible');
   await fix.click();
@@ -169,7 +169,7 @@ test("Listens and Speaks open from the band: a choice says beforehand that Voice
   const s = await modelsPage(e);
   await s.setViewportSize({ width: 640, height: 480 });
   await openInner(s, "speaks");
-  await s.getByText("Choose another one here and Voice moves to Manual.").and(s.locator(":visible")).waitFor();
+  await s.getByText("Choosing here turns Easy off").and(s.locator(":visible")).waitFor();
   await s.locator('[data-item="voice macos-say"]:visible').click();
   const voice = async () => (await engineApi<SettingsView>(e, "GET", "/settings")).body.settings.voice;
   await waitFor("Manual saved", async () => (await voice()).mode === "manual" || undefined);
@@ -311,7 +311,7 @@ test("the link from a refused key opens the page of the service that answers, as
   expect(await s.locator("#settings-title").innerText()).toBe("Connect a service");
   answer.resolve();
   await s.locator(`[data-key]:visible`).getByText("Key refused").waitFor();
-  expect(await s.locator(`[data-sent="${provider}"]`).isVisible()).toBe(true);
+  await s.locator(`[data-terms="${provider}"]:visible`).waitFor();
   await s.locator("#settings-back").click();
   await s.locator('[data-job="thinks"]').waitFor();
   await askToFixKey(s);
@@ -323,7 +323,7 @@ test("the link from a key the Keychain denies opens its service; a key that work
   const provider = await answeringWithKey(e, "denied");
   const s = await e.open("settings", "settings.html#quick-setup");
   await s.locator(`[data-key]:visible`).getByText("Keychain denied access").waitFor();
-  expect(await s.locator(`[data-sent="${provider}"]`).isVisible()).toBe(true);
+  await s.locator(`[data-terms="${provider}"]:visible`).waitFor();
   await answeringWithKey(e, "present");
   const answered = Promise.withResolvers<void>();
   await e.context.route((u) => u.pathname === "/settings/remote-models", async (route) => {

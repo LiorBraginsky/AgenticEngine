@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { DEFAULT_STT, hearsAtLast, isKeptLocal, recommendedVoice, VOICE_HELPERS, VOICE_LIBRARIES, VOICE_MODELS, voiceMode, type VoiceServiceView } from "@agentic/contracts";
+import { pointsIn } from "../../ui/tooltip/tooltip.test-util.js";
 import { LANGUAGE_PACKS } from "../../onboarding/language.js";
 import { sampleView } from "../fixtures.test-util.js";
 import type { ModelState, VoiceLanguage } from "../types.js";
@@ -111,8 +112,11 @@ test("over random states, every language whose hearing or voice a press changes 
         },
       };
       const shown = p.live.show(PAGES[stage], view, view.settings, cb as Callbacks);
-      const lead = shown.querySelector(".st-lead")?.textContent ?? "";
-      const said = sentences(shown.querySelector('[data-note="moves"]:not([hidden])')?.textContent ?? "");
+      const points = pointsIn(shown.querySelector(".v-before"));
+      const lead = [shown.querySelector(".v-mine")?.textContent, ...points.filter((x) => x.title === "You speak").map((x) => x.text)].join(" ");
+      const said = sentences(points.filter((x) => x.title !== "You speak").map((x) => x.text).join(" "));
+      const inSight = [...shown.querySelectorAll('[data-note="in-sight"]')].map((n) => n.textContent).join(" ");
+      for (const x of said) if (/will not hear|Engine will download|has downloaded|you download|drops your older|can also download/.test(x) && !inSight.includes(x)) wrong.push(`only in the tooltip: ${stage} page, "${x}"`);
       const rows = [...shown.querySelectorAll<HTMLElement>('.v-pick [data-item][aria-pressed="false"]:not([aria-disabled])')];
       const fetchedHere = new Set<string>();
       let helpersMost = 0;

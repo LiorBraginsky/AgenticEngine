@@ -15,6 +15,15 @@ export function languagesText(languages: readonly VoiceLanguage[]): string {
 
 export const NOT_LISTED = "Languages not listed";
 
+const MOST_WORDS = 6;
+const isShort = (text: string): boolean => text.split(" ").length <= MOST_WORDS;
+
+export function shortLanguages(languages: readonly string[], mine: readonly VoiceLanguage[]): string {
+  const lacking = mine.filter((l) => !languages.includes(l));
+  const names = `${listed(lacking.map(languageName))} not listed`;
+  return [languagesLine(languages, mine), names].find(isShort) ?? `${lacking.length} of your languages not listed`;
+}
+
 export function languagesLine(languages: readonly string[], mine: readonly VoiceLanguage[]): string {
   const known = languages.flatMap((l) => parseVoiceLanguage(l) ?? []);
   const all = known.length < languages.length ? `${languages.length} languages` : languagesText(known);

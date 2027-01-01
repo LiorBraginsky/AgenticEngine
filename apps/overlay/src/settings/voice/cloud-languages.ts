@@ -42,7 +42,10 @@ export function cloudLanguages(s: Screen, at: "speaks-with" | "speak-choice" = "
       }),
     });
     const who = isLocal ? "A voice on this Mac speaks it." : "Its voice speaks it anyway. If it sounds bad, pick a voice on this Mac.";
-    return setting(at, field(languageName(lang), box, `${unlisted.includes(lang) ? `${unlistedNote(label)}. ` : ""}${who}`));
+    const full = `${unlisted.includes(lang) ? `${unlistedNote(label)}. ` : ""}${who}`;
+    if (at === "speaks-with") return setting(at, field(languageName(lang), box, full));
+    const short = `${unlisted.includes(lang) ? "Not listed. " : ""}${isLocal ? "This Mac speaks it" : "Its voice speaks it"}`;
+    return setting(at, field(languageName(lang), box, short, false, [{ title: languageName(lang), text: full }]));
   }
 
   return ownRowLanguages(s.voice, service).map((lang) => row(lang, now.name, service.label));

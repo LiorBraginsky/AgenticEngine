@@ -1,6 +1,6 @@
 import { formatSize } from "../../onboarding/language.js";
 import { background } from "../../lifecycle/background.js";
-import { ask, button, type ButtonOptions } from "../../ui/index.js";
+import { ask, button, tooltip, type ButtonOptions } from "../../ui/index.js";
 import { h } from "../dom.js";
 import type { VoiceModel } from "../types.js";
 import type { Screen } from "./live.js";
@@ -92,7 +92,12 @@ function parts(s: LoadScreen, c: LoadControl, load: Load): (Node | null)[] {
       return [progress(s, c), act({ text: "Stop", look: "quiet", name, about: `Stop downloading ${c.what}`, press: () => run(s.models.stop(load.ids)) })];
     case "here":
       if (load.ids.some((id) => s.isInUse(id))) {
-        const said = word(c.here ?? (c.look === "row" ? IN_USE : loadNote(load)));
+        if (c.here === undefined && c.look === "row") {
+          const line = tooltip(word("In use"), { about: c.what, points: [{ title: "In use", text: "Choose another model before you delete it" }] });
+          line.classList.add("v-in-use");
+          return [line];
+        }
+        const said = word(c.here ?? loadNote(load));
         said.title = IN_USE;
         return [said];
       }

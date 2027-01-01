@@ -76,7 +76,7 @@ describe("what is not known", () => {
     expect(p.legend()).toStrictEqual([["big", "100%", "$1.50"], ["blind", "Cost unknown"], ["All", "$1.50"]]);
     expect(p.words(".us-foot")[0]).toContain(" 1 call in this time has no known price and is not in the sum: blind. ");
     p.pick("list");
-    expect(p.words(".us-name small")).toStrictEqual(["Anthropic · 2 calls · 1,234 tokens · 30 from cache · 4 saved to cache", "Anthropic · 1 call · tokens unknown"]);
+    expect(p.words(".us-name small")).toStrictEqual(["Claude · 2 calls · 1,234 tokens · 30 from cache · 4 saved to cache", "Claude · 1 call · tokens unknown"]);
   });
 
   test("is said in the list of a day that is partly priced, as in the chart", async () => {
@@ -121,9 +121,9 @@ test("the dearest comes first, one model from two places has two lines, and what
   await p.panel.refresh();
   expect(p.legend()).toStrictEqual([["Tasks", "32%", "$1.50"], ["Conversation", "63%", "$3.00"], ["Memory", "5%", "$0.25"], ["All", "$4.75"]]);
   p.pick("model");
-  expect(p.legend()).toStrictEqual([["big, mine", "63%", "$3.00"], ["big, Anthropic", "37%", "$1.75"], ["small", "Free, on this Mac"], ["planned", "In your plan"], ["All", "$4.75"]]);
+  expect(p.legend()).toStrictEqual([["big, mine", "63%", "$3.00"], ["big, Claude", "37%", "$1.75"], ["small", "Free, on this Mac"], ["planned", "In your plan"], ["All", "$4.75"]]);
   p.pick("service");
-  expect(p.legend().map(([name]) => name)).toStrictEqual(["mine", "Anthropic", "On this Mac", sourceName(PLAN, sampleView().catalog), "All"]);
+  expect(p.legend().map(([name]) => name)).toStrictEqual(["mine", "Claude", "On this Mac", sourceName(PLAN, sampleView().catalog), "All"]);
 });
 
 test("a server Engine offers is called by its name, another by the person's own", () => {
@@ -135,7 +135,7 @@ test("a server Engine offers is called by its name, another by the person's own"
 
 test("a service with no server of its own is called what the catalogue calls it, once the catalogue is here", () => {
   const catalog = { ...sampleView().catalog, providers: [{ vendor: "xai", label: "xAI (Grok)", name: "Grok", connection: "api-key" as const, suggestedModels: [] }] };
-  expect([sourceName(row({ provider: "xai" }), catalog), sourceName(row({ provider: "xai" })), sourceName(row(), catalog)]).toStrictEqual(["Grok", "xai", "Anthropic"]);
+  expect([sourceName(row({ provider: "xai" }), catalog), sourceName(row({ provider: "xai" })), sourceName(row(), catalog)]).toStrictEqual(["Grok", "xai", "Claude"]);
 });
 
 describe("one reply", () => {

@@ -1,11 +1,11 @@
+import { voiceMode } from "@agentic/contracts";
 import { background } from "../lifecycle/background.js";
-import { button, controlOf, dropdown, hasOpenList, icon, type IconName } from "../ui/index.js";
+import { button, controlOf, dropdown, hasOpenList, icon, tooltip, type IconName } from "../ui/index.js";
 import { loadSettings, type SettingsApiDeps } from "./api.js";
-import { termsNote } from "./data-notice.js";
 import { field, h, heading, setting, yesNo } from "./dom.js";
 import { change, type ListChange } from "./my-models.js";
 import { consentFor, doesNow, FIRST_CHOICE, isAsApplied, missingNow, partRows, partsOn, putBack, touchedBy, type Choice, type Known, type Offer, type Part, type PartRow, type Touched } from "./one-key.js";
-import { applyService, movesOf, named, offerOf, partsOf } from "./service-offer.js";
+import { applyService, movesOf, named, offerOf, partsOf, VOICE_SETUP } from "./service-offer.js";
 import type { EngineSettings, SettingsView, VoiceModelsView } from "./types.js";
 import { loadControl, type LoadScreen } from "./voice/load-control.js";
 import { createVoiceModels } from "./voice/models-store.js";
@@ -29,6 +29,8 @@ export interface OneKey {
   draw(view: SettingsView, provider: string, browse?: BrowseModels): HTMLElement;
   known(view: SettingsView): Known;
   readonly loads: LoadScreen;
+  hasServices(): boolean;
+  choiceFor(provider: string): Choice | undefined;
   refresh(): void;
   recheck(): void;
   destroy(): void;
@@ -177,7 +179,10 @@ export function createOneKey({ api, onSaved, onModels, onChange }: OneKeyDeps): 
   }
 
   function rowOf(row: PartRow, offer: Offer): HTMLElement {
-    const el = field(row.title, controlFor(row, offer), row.line);
+    const title = [...offer.uses].some((part) => part === row.id) ? "Now" : row.isOn === undefined && row.pick === undefined ? "Why" : "What changes";
+    const control = controlFor(row, offer);
+    const el = field(row.title, control, row.short, false, row.line === row.short ? [] : [{ title, text: row.line }]);
+    if (row.now !== undefined) control.before(h("span", { className: "sp-now", text: row.now }));
     const job = JOB_ICONS[row.id];
     el.dataset["part"] = row.id;
     el.classList.add("sp-row");
@@ -185,16 +190,12 @@ export function createOneKey({ api, onSaved, onModels, onChange }: OneKeyDeps): 
     return el;
   }
 
-  function changes(k: Known, offer: Offer): HTMLElement | null {
-    const { details, terms } = consentFor(k, offer, choice);
-    if (details.length === 0) return null;
-    const moves = movesOf(k, provider, choice);
-    return h("div", { className: "sp-changes hint", attrs: { "data-note": "changes" } }, [
-      ...(moves.length === 0 ? [] : [h("h3", { text: "What will change" }), ...moves.map((text) => h("p", { attrs: { "data-note": "moves" }, text }))]),
-      h("h3", { text: "What will be sent" }),
-      ...details.map((text) => h("p", { text })),
-      ...terms.map((t) => termsNote(t, api)),
-    ]);
+  function changes(k: Known): HTMLElement | null {
+    const points = movesOf(k, provider, choice);
+    if (points.length === 0) return null;
+    const isEasyOff = voiceMode(k.view.settings.voice) === "easy" && points.some((p) => p.title === VOICE_SETUP);
+    const line = h("span", { className: "hint", text: isEasyOff ? "This turns Easy off" : "Other settings change too" });
+    return h("div", { className: "sp-moves", attrs: { "data-note": "moves", "data-tip-row": "" } }, [tooltip(line, { about: "what will change", points })]);
   }
 
   function saying(k: Known, offer: Offer, hasBack: boolean): string {
@@ -218,7 +219,7 @@ export function createOneKey({ api, onSaved, onModels, onChange }: OneKeyDeps): 
     const above = offer === undefined ? [] : [
       heading(`What ${label} does for you`),
       h("div", { attrs: { role: "group", "aria-label": `What ${label} does for you` } }, partRows(k, offer, choice).filter(isShown).map((row) => rowOf(row, offer))),
-      count === 0 ? null : changes(k, offer),
+      count === 0 ? null : changes(k),
     ];
     const problem = failed === undefined ? null : h("p", { className: "error", attrs: { role: "alert", "data-note": "one-key-failed" }, text: failed });
     const missing = offer === undefined ? [] : missingNow(k, offer).map((m) => h("div", { className: "field", attrs: { "data-missing": m.key } }, [h("p", { className: "hint field-text", text: m.text }), loadControl(loads, { ...m, look: "row" })]));
@@ -251,6 +252,8 @@ export function createOneKey({ api, onSaved, onModels, onChange }: OneKeyDeps): 
     },
     known,
     loads,
+    hasServices: () => services.loaded(),
+    choiceFor: (at) => (at === provider ? choice : undefined),
     refresh: () => background(services.refresh().finally(() => {
       if (isSettled) return;
       isSettled = true;

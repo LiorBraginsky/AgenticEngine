@@ -8,6 +8,10 @@ export const service: SettingsPage = {
   cards: (view, _draft, _ui, cb) => cb.models?.show("service", view, cb) ?? [],
 };
 
+export const serviceData: SettingsPage = {
+  cards: (view, _draft, _ui, cb) => cb.models?.show("service-data", view, cb) ?? [],
+};
+
 export const serviceKey: SettingsPage = {
   cards: (view, _draft, _ui, cb) => cb.models?.show("service-key", view, cb) ?? [],
 };

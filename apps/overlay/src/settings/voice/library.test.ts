@@ -126,7 +126,7 @@ test("polling stops after repeated failures and resumes on the next refresh", as
 test("a model in use has no Delete and says why; another one asks first and then only it is removed", async () => {
   const view = { inUse: [EAR] };
   const p = await open({ states: { [EAR]: here(1615) }, view, voice: { mode: "manual", stt: "engine-parakeet" } });
-  expect([p.load(`model ${EAR}`)?.textContent, p.has(`load model ${EAR}`)]).toEqual(["In use. Choose another model before you delete it", false]);
+  expect([p.load(`model ${EAR}`)?.textContent, p.has(`load model ${EAR}`)]).toEqual(["In useIn use Choose another model before you delete it", false]);
   view.inUse = [];
   p.live.refresh();
   await settle();

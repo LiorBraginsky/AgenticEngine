@@ -95,9 +95,13 @@ test("with the orb a skipped phrase takes the place of the words being heard, wi
   t.buttons()[0]!.click();
   expect(t.answered).toEqual(["t2"]);
   t.v.caption({ type: "user", text: "They had been waiting." });
-  t.v.setState("thinking");
   expect(t.lines()).toEqual(["They had been waiting."]);
   expect(t.buttons()).toEqual([]);
+  t.v.setState("thinking");
+  expect(t.lines()).toEqual(["They had been waiting."]);
+  expect(t.bubbles).toEqual([true]);
+  t.v.setState("listening");
+  expect(t.lines()).toEqual([]);
 });
 
 test("with the orb the bubble goes when the time of the phrase is over, and keeps what Engine is saying", () => {

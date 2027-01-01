@@ -87,6 +87,7 @@ struct ThisCall {
     same_page: Option<bool>,
     went_out: bool,
     stopped: Option<&'static str>,
+    unread: Option<String>,
     before: Option<Vec<Node>>,
     is_on_now: bool,
 }
@@ -150,8 +151,8 @@ impl Hands {
             self.left = None;
             self.done(call, &mut this)
         };
-        let ThisCall { on, look, lines, holds, same_page, went_out, stopped, .. } = this;
-        Answered { result, on, look, lines, holds, same_page, went_out, stopped, unread: self.unread.take() }
+        let ThisCall { on, look, lines, holds, same_page, went_out, stopped, unread, .. } = this;
+        Answered { result, on, look, lines, holds, same_page, went_out, stopped, unread: unread.or_else(|| self.unread.take()) }
     }
 
     fn done(&mut self, call: Call, this: &mut ThisCall) -> Result<String, Failed> {

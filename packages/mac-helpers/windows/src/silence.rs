@@ -11,6 +11,7 @@ const MAY_BE_EMPTY: [(&str, &str); 3] = [("AXGroup", "AXApplicationLog"), ("AXLi
 pub struct Told {
     pub kind: Kind,
     pub children: Option<usize>,
+    pub is_busy: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -38,12 +39,14 @@ pub enum Blind {
 pub fn blind(window: &Rect, nodes: &[Node], told: &[Told]) -> Option<Blind> {
     let parents: HashSet<usize> = nodes.iter().filter_map(|n| n.parent).collect();
     let page = |node: &Node| std::iter::successors(node.parent, |p| nodes[*p].parent).find(|p| nodes[*p].role == "AXWebArea");
-    let speaks = |node: &Node| node.role.starts_with("AXText") || !node.label.is_empty() || !node.value.trim().is_empty();
+    let has_words = |node: &Node| !node.label.is_empty() || !node.value.trim().is_empty();
+    let speaks = |node: &Node| node.role.starts_with("AXText") || has_words(node);
+    let is_loading = |node: &Node| std::iter::successors(Some(node.n), |n| nodes[*n].parent).any(|n| told[n].is_busy);
     let leaves: Vec<&Node> = nodes.iter().filter(|n| !parents.contains(&n.n)).collect();
-    let awake: HashSet<usize> = leaves.iter().filter(|n| speaks(n)).filter_map(|n| page(n)).collect();
+    let awake: HashSet<usize> = leaves.iter().filter(|n| has_words(n)).filter_map(|n| page(n)).collect();
     let is_empty = |node: &Node| {
-        let Told { kind, children } = &told[node.n];
-        *children == Some(0) && MAY_BE_EMPTY.contains(&(kind.role.as_str(), kind.subrole.as_str())) && page(node).is_some_and(|p| awake.contains(&p))
+        let Told { kind, children, .. } = &told[node.n];
+        *children == Some(0) && !is_loading(node) && MAY_BE_EMPTY.contains(&(kind.role.as_str(), kind.subrole.as_str())) && page(node).is_some_and(|p| awake.contains(&p))
     };
     let seen: Vec<Leaf> = leaves.iter().map(|n| Leaf { rect: n.rect, says_something: speaks(n) || is_empty(n) }).collect();
     if !is_blind(window, &seen) {
@@ -53,7 +56,7 @@ pub fn blind(window: &Rect, nodes: &[Node], told: &[Told]) -> Option<Blind> {
         return Some(Blind::SaysNothing);
     }
     let (node, _) = leaves.iter().zip(&seen).filter(|(_, l)| !l.says_something).max_by(|(a, _), (b, _)| a.rect.area().total_cmp(&b.rect.area()))?;
-    let Told { kind, children } = told[node.n].clone();
+    let Told { kind, children, .. } = told[node.n].clone();
     let share = (node.rect.area() / window.area() * 100.0).round() as u32;
     Some(Blind::Part(Silent { kind, children, share, in_page: page(node).is_some() }))
 }
@@ -91,7 +94,7 @@ mod tests {
         let n = nodes.len();
         let shown = if role == "AXGroup" && !subrole.is_empty() { subrole } else { role };
         let node = Node { n, parent, role: shown.into(), label: label.into(), value: String::new(), rect: Rect { h: tall, ..WINDOW }, marks: vec![] };
-        nodes.push((node, Told { kind: Kind { role: role.into(), subrole: subrole.into() }, children }));
+        nodes.push((node, Told { kind: Kind { role: role.into(), subrole: subrole.into() }, children, is_busy: false }));
         n
     }
 
@@ -148,6 +151,26 @@ mod tests {
         let frame = part(&mut framed, Some(page), "AXWebArea", "", "", 460.0, Some(1));
         part(&mut framed, Some(frame), "AXList", "", "", 460.0, Some(0));
         assert!(judged(framed).is_some());
+    }
+
+    #[test]
+    fn a_list_that_is_still_loading_or_stands_beside_an_empty_field_alone_stays_unread() {
+        let list = |busy: Option<usize>, beside: (&str, &str)| {
+            let mut nodes = Vec::new();
+            let window = part(&mut nodes, None, "AXWindow", "", "Chat", 1000.0, Some(2));
+            part(&mut nodes, Some(window), "AXButton", "", "Back", 20.0, Some(0));
+            let page = part(&mut nodes, Some(window), "AXWebArea", "", "Chat", 900.0, Some(2));
+            part(&mut nodes, Some(page), "AXList", "", "", 460.0, Some(0));
+            part(&mut nodes, Some(page), beside.0, "", beside.1, 40.0, Some(0));
+            if let Some(n) = busy {
+                nodes[n].1.is_busy = true;
+            }
+            judged(nodes)
+        };
+        assert_eq!(list(None, ("AXTextArea", "Message")), None);
+        assert!(list(None, ("AXTextArea", "")).is_some());
+        assert!(list(Some(2), ("AXTextArea", "Message")).is_some());
+        assert!(list(Some(3), ("AXTextArea", "Message")).is_some());
     }
 
     #[test]

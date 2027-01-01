@@ -139,8 +139,16 @@ impl Element {
     }
 
     pub fn set(&self, attribute: &str, on: bool) -> bool {
+        self.write(attribute, on) == AXError::Success
+    }
+
+    pub fn has_answered_to(&self, attribute: &str) -> bool {
+        !matches!(self.write(attribute, true), AXError::CannotComplete | AXError::Failure)
+    }
+
+    fn write(&self, attribute: &str, on: bool) -> AXError {
         let value: &CFType = CFBoolean::new(on).as_ref();
-        unsafe { self.0.set_attribute_value(&CFString::from_str(attribute), value) == AXError::Success }
+        unsafe { self.0.set_attribute_value(&CFString::from_str(attribute), value) }
     }
 
     pub fn can(&self, action: &str) -> bool {

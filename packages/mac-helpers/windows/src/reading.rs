@@ -27,7 +27,7 @@ const SMALLEST: (f64, f64) = (120.0, 80.0);
 const PANEL: (f64, f64) = (480.0, 320.0);
 const SAME_PLACE: f64 = 3.0;
 
-const ATTRIBUTES: [&str; 13] = [
+const ATTRIBUTES: [&str; 14] = [
     "AXRole",
     "AXSubrole",
     "AXTitle",
@@ -41,6 +41,7 @@ const ATTRIBUTES: [&str; 13] = [
     "AXSelected",
     "AXEnabled",
     "AXHelp",
+    "AXElementBusy",
 ];
 
 const WITH_VALUE: [&str; 13] = [
@@ -232,11 +233,8 @@ fn read(front: Front, closed: fn(&str) -> Option<Closed>) -> Result<Seen, Unseen
     let is_up = running.as_ref().is_some_and(|a| a.isFinishedLaunching());
     let app = Element::app(front.pid);
     let was_told = TOLD_TO_SPEAK.with_borrow(|told| told.contains(&front.pid));
-    if !was_told {
-        app.turn_on("AXManualAccessibility");
-        if is_up {
-            TOLD_TO_SPEAK.with_borrow_mut(|told| told.insert(front.pid));
-        }
+    if !was_told && app.has_answered_to("AXManualAccessibility") && is_up {
+        TOLD_TO_SPEAK.with_borrow_mut(|told| told.insert(front.pid));
     }
     let window = window_of(&app, &front).ok_or(Unseen::NoWindow)?;
     let mut read = Reading::of(&window, &front);
@@ -334,7 +332,7 @@ impl Reading {
                     rect,
                     marks: marks.iter().filter(|(_, on)| *on).map(|(name, _)| *name).collect(),
                 });
-                read.parts.push(Part { element: next.element.clone(), range: None, viewport: next.viewport.clone(), page: page.clone(), told: Told { kind: Kind { role: role.clone(), subrole }, children: v.count(6) } });
+                read.parts.push(Part { element: next.element.clone(), range: None, viewport: next.viewport.clone(), page: page.clone(), told: Told { kind: Kind { role: role.clone(), subrole }, children: v.count(6), is_busy: v.is_true(13) } });
                 if !secret && WITH_VALUE.contains(&role.as_str()) {
                     read.text_of(at, &role, &next.clip);
                 }

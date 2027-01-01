@@ -33,6 +33,7 @@ impl Hands {
         let begun = match self.begin(&target, &call, left, this) {
             Ok(Some(begun)) => begun,
             Ok(None) => {
+                this.unread = self.unread.clone();
                 let done = self.done(call, this);
                 this.same_page = done.is_ok().then_some(false);
                 this.stopped = Some("unread");
@@ -61,7 +62,10 @@ impl Hands {
                     self.left = Some(Left { reading: begun.reading, nodes });
                     return Ok((*what).to_string());
                 }
-                Err(why) => this.stopped = Some(why),
+                Err(why) => {
+                    this.stopped = Some(why);
+                    this.unread = self.unread.clone();
+                }
             }
         }
         this.same_page = done.is_ok().then_some(false);
@@ -113,16 +117,16 @@ impl Hands {
         }
         let since = Instant::now();
         sleep(SETTLE);
-        let mut last = self.page_now(begun.reading).ok_or("not_seen")?;
+        let mut last = self.page_now(begun.reading)?;
         while since.elapsed() < SETTLED_WITHIN {
             sleep(SETTLE);
-            let now = self.page_now(begun.reading).ok_or("not_seen")?;
+            let now = self.page_now(begun.reading)?;
             let settled = !differs(&last, &now);
             last = now;
             if !settled || (begun.step == Step::Set && begun.element.text("AXValue") == begun.value) {
                 continue;
             }
-            let seen = self.readings.iter().find(|r| r.id == begun.reading).ok_or("not_seen")?;
+            let seen = self.readings.iter().find(|r| r.id == begun.reading).ok_or("other_page")?;
             if goes_on(&begun.step, &begun.target, &seen.nodes, &begun.before, &last) {
                 return Ok(last);
             }
@@ -133,9 +137,12 @@ impl Hands {
         Err("not_settled")
     }
 
-    fn page_now(&mut self, reading: u64) -> Option<Vec<Node>> {
-        let (now, _) = self.see().ok()?;
-        let seen = self.readings.iter().find(|r| r.id == reading)?;
-        (now.whole && seen.whole && now.sight.shows_the_same_page(&seen.sight)).then_some(now.nodes)
+    fn page_now(&mut self, reading: u64) -> Result<Vec<Node>, &'static str> {
+        let (now, _) = self.see().map_err(|e| e.code)?;
+        let seen = self.readings.iter().find(|r| r.id == reading).ok_or("other_page")?;
+        if !now.sight.shows_the_same_page(&seen.sight) {
+            return Err("other_page");
+        }
+        if now.whole && seen.whole { Ok(now.nodes) } else { Err("unread") }
     }
 }

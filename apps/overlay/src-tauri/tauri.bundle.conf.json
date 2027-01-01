@@ -11,6 +11,7 @@
       "target/sidecar/mac-helpers/": "mac-helpers/"
     },
     "macOS": {
+      "minimumSystemVersion": "14.0",
       "hardenedRuntime": false
     }
   }

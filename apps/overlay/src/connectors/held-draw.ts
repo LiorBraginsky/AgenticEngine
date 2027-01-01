@@ -4,7 +4,7 @@ export interface HeldDraw {
   pressed(): boolean;
   hold(): void;
   done(): void;
-  listClosed(): void;
+  closed(): void;
   release(): void;
   stop(): void;
 }
@@ -37,7 +37,7 @@ export function heldDraw(list: HTMLElement, busy: () => boolean, draw: () => voi
     pressed: () => pressed,
     hold: () => { held = true; },
     done: () => { held = false; },
-    listClosed: afterThisClick,
+    closed: afterThisClick,
     release,
     stop: () => listening.abort(),
   };

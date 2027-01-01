@@ -149,7 +149,9 @@ export function mountVoice(opts: MountVoiceOptions): MountedVoice {
     if (ask === undefined || isActive()) return;
     const mine = ++markRun;
     const done = (on: boolean | undefined): void => {
-      if (mine === markRun) markOff(on === false);
+      if (mine !== markRun) return;
+      markOff(on === false);
+      if (on === true && last.detail === VOICE_DISABLED) render("idle");
     };
     ask().then(done, () => done(undefined));
   };

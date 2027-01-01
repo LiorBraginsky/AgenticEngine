@@ -16,12 +16,13 @@ export function takesNoKey(address: string): boolean {
   return isLoopbackUrl(address) && new URL(address).hostname !== "localhost";
 }
 
-export function startForm(s: Screen, service: VoiceServiceView): ConnectForm {
+function savedFields(s: Screen, service: VoiceServiceView): Record<TextField, string> {
   const custom = service.custom === true ? cloudOf(s.voice).custom : undefined;
-  return {
-    service: service.id, key: "", note: "", saving: false,
-    baseUrl: custom?.baseUrl ?? "", hearModel: custom?.hearModel ?? "", speakModel: custom?.speakModel ?? "", voice: custom?.voice ?? "",
-  };
+  return { key: "", baseUrl: custom?.baseUrl ?? "", hearModel: custom?.hearModel ?? "", speakModel: custom?.speakModel ?? "", voice: custom?.voice ?? "" };
+}
+
+export function startForm(s: Screen, service: VoiceServiceView): ConnectForm {
+  return { service: service.id, note: "", saving: false, ...savedFields(s, service) };
 }
 
 export function privacyWords({ label, hears, speaks }: VoiceServiceView): string {
@@ -74,11 +75,13 @@ async function save(s: Screen, service: VoiceServiceView, form: ConnectForm): Pr
 }
 
 export function connectForm(s: Screen, service: VoiceServiceView, form: ConnectForm): HTMLElement {
+  const saved = savedFields(s, service);
   const input = (label: string, field: TextField, name: string, placeholder: string): HTMLElement => {
     const i = textField({
       name, placeholder,
       type: field === "key" ? "password" : "text",
       value: form[field],
+      saved: saved[field],
       disabled: form.saving,
       onInput: (v) => { form[field] = v; },
       attrs: { autocomplete: "off", spellcheck: "false" },

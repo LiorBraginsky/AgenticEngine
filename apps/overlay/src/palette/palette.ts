@@ -11,6 +11,7 @@ import type { TasksPanel } from "../tasks/panel.js";
 import { rowId } from "../tasks/panel-list.js";
 import { tasksActions } from "../tasks/palette-actions.js";
 import { background } from "../lifecycle/background.js";
+import { createStopButton, type ControlNow } from "./stop-button.js";
 import { shortcutEl } from "./shortcut-keys.js";
 
 export type PaletteView = "root" | "chat" | "rituals" | "memory" | "tasks";
@@ -22,6 +23,7 @@ export interface PaletteDeps {
   onCopy(text: string): void;
   talkingToClaudeCode?(): boolean;
   busy(): boolean;
+  control?: ControlNow;
   rituals?: { readonly element: HTMLElement; refresh(): Promise<void> | void };
   feed?: ConversationFeed;
   markers?: FeedMarkers;
@@ -85,6 +87,7 @@ export interface Palette {
   handleKey(e: KeyLike): boolean;
   focus(): void;
   setStatus(label: string): void;
+  lookAtControl(): void;
   requestStarted(prompt: string | undefined, keepDraft?: boolean): void;
   turnStartedElsewhere(): void;
   answer(text: string): void;
@@ -109,6 +112,7 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
   let view: PaletteView = "root";
   let selected = 0;
   let thinking = false;
+  const stop = createStopButton(deps.control, () => renderFooter());
   let error: HTMLElement | undefined;
   let noteText: string | undefined;
 
@@ -373,6 +377,8 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
   function renderFooter(): void {
     primary.replaceChildren();
     let label: string;
+    const toStop = view === "chat" && thinking ? stop.label() : undefined;
+    if (toStop) { primary.append(toStop, ...(toStop === "Stop" ? [shortcutEl("esc", "pl-foot-keys")] : [])); return; }
     if (view === "chat") label = thinking ? "Working…" : "Send";
     else if (view === "memory") { primary.append(document.createTextNode("Back"), shortcutEl("esc", "pl-foot-keys")); return; }
     else {
@@ -438,7 +444,7 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
   backChip.addEventListener("click", () => { if (view === "tasks") backInTasks(); else setView("root"); input.focus(); });
   primary.addEventListener("click", () => {
     if (view === "memory") { memory?.back(); return; }
-    handleKey({ key: "Enter" });
+    if (view === "chat" && thinking && stop.label()) stop.press(); else handleKey({ key: "Enter" });
     input.focus();
   });
   actionsBtn.addEventListener("click", () => { toggleActions(); input.focus(); });
@@ -516,7 +522,9 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
       const t = chat.querySelector(".pl-thinking-label");
       if (t !== null) t.textContent = statusLabel.textContent;
     },
+    lookAtControl: () => { if (thinking) stop.look(); },
     requestStarted(prompt: string | undefined, keepDraft = false): void {
+      stop.reset();
       noteRead();
       noteStored();
       if (prompt !== undefined) feed.appendLive("user", prompt);

@@ -171,6 +171,40 @@ test("no ask while busy; a failure keeps the prompt and shows the error", () => 
   expect([...p.root.querySelectorAll(".pl-chat .turn")].map((t) => t.textContent)).toEqual(["hello"]);
 });
 
+test("while Engine may control the Mac the footer offers Stop, once for each request", async () => {
+  let active = true;
+  const answers = [false, true];
+  let stops = 0;
+  const { p } = setup({ control: { active: () => Promise.resolve(active), stop: () => { stops += 1; return Promise.resolve(answers.shift() ?? true); } } });
+  const primary = p.root.querySelector<HTMLButtonElement>(".pl-primary")!;
+  const settle = async (): Promise<void> => { for (let i = 0; i < 5; i++) await Promise.resolve(); };
+  const look = async (): Promise<string | null> => { p.lookAtControl(); await settle(); return primary.textContent; };
+  p.requestStarted("write to Ann");
+  expect(primary.textContent).toContain("Working…");
+  expect(await look()).toBe("Stopesc");
+  active = false;
+  expect(await look()).toContain("Working…");
+  active = true;
+  await look();
+  primary.click();
+  expect(primary.textContent).toBe("Stopping…");
+  await settle();
+  expect(primary.textContent).toBe("Stopesc");
+  primary.click();
+  primary.click();
+  active = false;
+  expect([await look(), stops]).toEqual(["Stopping…", 2]);
+  p.answer("Stopped.");
+  expect(primary.textContent).toContain("Send");
+  active = true;
+  p.lookAtControl();
+  p.requestStarted("go on");
+  p.lookAtControl();
+  p.requestStarted("something else");
+  await settle();
+  expect(primary.textContent).toContain("Working…");
+});
+
 test("a failure Settings can help with has a button that opens them; the next failure without one has none", () => {
   const { p } = setup();
   let opened = 0;

@@ -12,6 +12,7 @@ import { background } from "../lifecycle/background.js";
 export const SAVE_DELAY_CHOICE_MS = 0;
 export const SAVE_DELAY_TYPING_MS = 600;
 export const TOAST_MS = 6000;
+export const OFFER_MS = 20_000;
 const UNDO_DEPTH = 20;
 
 export interface Timers {
@@ -68,10 +69,28 @@ export function createSettingsController(deps: SettingsControllerDeps): Settings
   let toastTimer: unknown = null;
   let chain: Promise<void> | null = null;
   let nextIsUndo = false;
+  let joins: UndoEntry | null = null;
   let saveGen = 0;
+  let passed: HTMLElement | undefined;
+  let changed: HTMLElement | undefined;
 
   const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
   const isDirty = (): boolean => view !== null && draft !== null && !same(view.settings, draft);
+
+  const isInNotice = (el: Element | null): boolean => el !== null && el.closest("[data-toast]") !== null;
+
+  function placeOf(el: Element | null): HTMLElement | undefined {
+    const control = controlOf(el);
+    return control instanceof HTMLElement && deps.root.contains(control) ? control : undefined;
+  }
+
+  function byName(name: string | null | undefined): (HTMLElement & Partial<HTMLInputElement>) | undefined {
+    return [...deps.root.querySelectorAll<HTMLElement & Partial<HTMLInputElement>>("[name]")].find((n) => n.getAttribute("name") === name && (n.type !== "radio" || n.checked));
+  }
+
+  deps.root.addEventListener("focusin", ({ target }) => {
+    if (target instanceof Element && !isInNotice(target)) passed = placeOf(target) ?? passed;
+  });
 
   function setConn(c: ConnState): void {
     if (ui.conn === c) return;
@@ -84,12 +103,18 @@ export function createSettingsController(deps: SettingsControllerDeps): Settings
     toastTimer = null;
     ui.toast = t;
     if (t && t.kind !== "error") {
-      toastTimer = timers.set(() => {
-        toastTimer = null;
-        ui.toast = null;
-        updateToast(deps.root, ui, cb);
-      }, TOAST_MS);
+      hideLater(t.more === undefined ? TOAST_MS : OFFER_MS);
     }
+  }
+
+  function hideLater(ms: number): void {
+    toastTimer = timers.set(() => {
+      toastTimer = null;
+      const box = deps.root.querySelector("[data-toast]");
+      if (box?.matches(":hover") === true || box?.contains(document.activeElement) === true) return hideLater(TOAST_MS);
+      ui.toast = null;
+      updateToast(deps.root, ui, cb);
+    }, ms);
   }
 
   function schedule(ms: number): void {
@@ -103,8 +128,10 @@ export function createSettingsController(deps: SettingsControllerDeps): Settings
   const cb = {
     edit(mutate: (d: EngineSettings) => void, rerender = true): void {
       if (!draft) return;
+      if (!isInNotice(document.activeElement)) changed = placeOf(document.activeElement);
       mutate(draft);
       ui.dirty = isDirty();
+      if (!ui.dirty) joins = null;
       if (!ui.dirty && (ui.issues.length || ui.toast?.kind === "error")) {
         ui.issues = [];
         showToast(null);
@@ -116,8 +143,23 @@ export function createSettingsController(deps: SettingsControllerDeps): Settings
     undo(): void {
       undo();
     },
+    more(): void {
+      const more = ui.toast?.more;
+      if (more === undefined) return;
+      const before = structuredClone(draft);
+      cb.edit(more.press);
+      if (ui.dirty && !same(before, draft)) joins = undoStack.at(-1) ?? null;
+    },
+    goBack(): void {
+      for (const place of [changed, passed]) {
+        const el = place?.isConnected === true ? place : byName(place?.getAttribute("name"));
+        el?.focus({ preventScroll: true });
+        if (el !== undefined && document.activeElement === el) return;
+      }
+    },
     discard(): void {
       if (!view || ui.saving) return;
+      joins = null;
       if (saveTimer !== null) timers.clear(saveTimer);
       saveTimer = null;
       draft = structuredClone(view.settings);
@@ -148,7 +190,7 @@ export function createSettingsController(deps: SettingsControllerDeps): Settings
     const caret = typeof active?.selectionStart === "number" ? active.selectionStart : null;
     render(deps.root, view, draft, ui, cb);
     if (name === null || document.activeElement === holder) return;
-    const again = [...deps.root.querySelectorAll<HTMLElement & Partial<HTMLInputElement>>("[name]")].find((n) => n.getAttribute("name") === name && (n.type !== "radio" || n.checked));
+    const again = byName(name);
     if (!again) return;
     again.focus({ preventScroll: true });
     if (caret !== null && typeof again.setSelectionRange === "function") {
@@ -220,10 +262,14 @@ export function createSettingsController(deps: SettingsControllerDeps): Settings
       ui.issues = [];
       setConn("connected");
       if (!undoing && !same(latest.view.settings, r.view.settings)) {
-        undoStack.push({ before: structuredClone(latest.view.settings), after: structuredClone(r.view.settings) });
+        const first = joins !== null && undoStack.at(-1) === joins ? undoStack.pop() : undefined;
+        const before = first === undefined ? latest.view.settings : mergeEdits(first.after, first.before, latest.view.settings);
+        undoStack.push({ before: structuredClone(before), after: structuredClone(r.view.settings) });
         if (undoStack.length > UNDO_DEPTH) undoStack.shift();
       }
-      showToast({ kind: undoing ? "undone" : "saved", text: undoing ? "Undone" : "Saved" });
+      joins = null;
+      const told = undoing ? undefined : deps.voice?.told?.(latest.view.settings, r.view.settings);
+      showToast({ kind: undoing ? "undone" : "saved", text: undoing ? "Undone" : "Saved", ...told });
       deps.onSaved?.(structuredClone(r.view.settings));
       if (statusChanged || !same(before, draft)) paint();
       else updateToast(deps.root, ui, cb);

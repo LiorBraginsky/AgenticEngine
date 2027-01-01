@@ -143,6 +143,25 @@ test("a chosen voice service that lost its key stays on Listens, and leads to it
   await waitFor("the button it came from focused", isFocused(fix));
 }, T);
 
+test("a service chosen on Listens offers its voice in the same notice, and one Undo puts both jobs back", async () => {
+  const e = (engine = await startFull({ voice: { enabled: true, mode: "easy", tts: { default: "macos-say", languages: {} } } }));
+  await fakeVoice(e, { services: [{ id: "northwind", label: "Northwind", hears: true, speaks: true, listsVoices: true, key: "present", connected: false, starter: { id: "v1", name: "Ada", languages: ["en"] } }] });
+  const s = await modelsPage(e);
+  await openInner(s, "listens");
+  const voice = async () => (await engineApi<SettingsView>(e, "GET", "/settings")).body.settings.voice;
+  const before = await voice();
+  await s.locator('[data-item="service northwind"]:visible').click();
+  await s.getByText("Northwind listens now.").waitFor();
+  await s.getByRole("button", { name: "Use its voice too" }).press("Enter");
+  await s.getByText("Northwind listens and speaks now.").waitFor();
+  expect((await voice()).cloud).toMatchObject({ hear: { service: "northwind" }, speak: { service: "northwind", voice: "v1" } });
+  await waitFor("Undo focused", isFocused(s.getByRole("button", { name: "Undo" })));
+  await s.keyboard.press("Enter");
+  await s.getByText("Undone").waitFor();
+  await waitFor("the chosen service focused again", isFocused(s.locator('[data-item="service northwind"]:visible')));
+  expect(await voice()).toEqual(before);
+}, T);
+
 test("search finds services and models by name, and each leads to its own page", async () => {
   const e = (engine = await startFull());
   const s = await modelsPage(e);

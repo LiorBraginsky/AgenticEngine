@@ -35,6 +35,7 @@ export interface OpenOptions {
   isDown?: boolean;
   refuseSave?: (voice: VoiceSettings) => boolean;
   answer?: (path: string, body: unknown) => Response | undefined;
+  clock?: boolean;
 }
 
 export const json = (status: number, body: unknown): Response => new Response(JSON.stringify(body), { status });
@@ -80,7 +81,10 @@ export async function openVoice(o: OpenOptions = {}) {
       return json(pathname.endsWith("download") ? 202 : 200, modelsView());
     }
     if (pathname === "/settings" && init?.method === "PUT" && o.refuseSave?.((JSON.parse(String(init.body)) as SettingsView["settings"]).voice) === true) return json(400, { error: "invalid", issues: [{ path: "voice.cloud", message: "refused" }] });
-    if (pathname === "/settings") return engine.fetchFn(url, init);
+    if (pathname === "/settings") {
+      if (init?.method === "PUT") await slow;
+      return engine.fetchFn(url, init);
+    }
     gets.push(`${pathname}${search}`);
     if (!up) return json(500, {});
     if (pathname === "/settings/voice-models") return json(200, modelsView());
@@ -91,6 +95,8 @@ export async function openVoice(o: OpenOptions = {}) {
   };
   const api: SettingsApiDeps = { fetchFn, baseUrl: "http://127.0.0.1:7777", token: "TOK", timeoutMs: 1000 };
   const timers: (() => void)[] = [];
+  let slow: Promise<void> | undefined;
+  const clock = createClock();
   let opened = 0;
   let toVoice = 0;
   const fixed: string[] = [];
@@ -107,7 +113,7 @@ export async function openVoice(o: OpenOptions = {}) {
   });
   const host = document.createElement("div");
   document.body.appendChild(host);
-  const c = createSettingsController({ api, root: host, voice: live, onSaved: (settings) => live.saved(settings) });
+  const c = createSettingsController({ api, root: host, voice: live, onSaved: (settings) => live.saved(settings), ...(o.clock === true ? { timers: clock } : {}) });
   pages.add(() => { live.destroy(); host.remove(); });
   live.refresh();
   await c.load();
@@ -134,6 +140,14 @@ export async function openVoice(o: OpenOptions = {}) {
   return {
     host, main, library, listens, speaks, named, click, openList, pickRow, posts, gets, timers, live, c,
     voice: () => engine.get().voice,
+    saves: () => engine.puts.filter((x) => x.status === 200).length,
+    hold: (until: Promise<void>) => { slow = until; },
+    pass: (ms: number) => clock.pass(ms),
+    elsewhere: (change: (settings: SettingsView["settings"]) => void) => {
+      const next = structuredClone(engine.get());
+      change(next);
+      engine.set(next);
+    },
     opened: () => opened,
     toVoice: () => toVoice,
     fixed: () => fixed,
@@ -181,6 +195,24 @@ export async function openVoice(o: OpenOptions = {}) {
     async tick() {
       timers.shift()?.();
       await settle();
+    },
+  };
+}
+
+function createClock() {
+  let now = 0;
+  const waiting = new Map<object, { at: number; run: () => void }>();
+  return {
+    set(run: () => void, ms: number): object {
+      const id = {};
+      if (ms === 0) queueMicrotask(() => { if (waiting.delete(id)) run(); });
+      waiting.set(id, { at: now + ms, run });
+      return id;
+    },
+    clear: (id: unknown) => { waiting.delete(id as object); },
+    pass(ms: number) {
+      now += ms;
+      for (const [id, { at, run }] of [...waiting]) if (at <= now && waiting.delete(id)) run();
     },
   };
 }

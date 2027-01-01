@@ -290,7 +290,10 @@ test.each([["paused", { paused: true }, "paused this AI"], ["off for tasks", { t
   mine = ["fake:m", "fake:one", "fake:two"];
   marks = { "fake:one": mark };
   expect(tasks.tools.promptSection!("th", true)).toContain('1. [fake:m] "fake:m from Fake"\n2. [fake:two]');
-  expect(tasks.tools.promptSection!("th", true)).not.toContain("fake:one");
+  const section = tasks.tools.promptSection!("th", true);
+  expect(section).not.toContain("[fake:one]");
+  expect(section.split("\n").find((l) => l.startsWith('- "fake:one from Fake"'))).toContain(words);
+  expect(tasks.tools.promptSection!("th", false)).not.toContain("fake:one");
   const refused = await start("fake:one");
   expect(refused.error).toContain(words);
   expect(refused.models?.map((m) => m.id)).toStrictEqual(["fake:m", "fake:two"]);

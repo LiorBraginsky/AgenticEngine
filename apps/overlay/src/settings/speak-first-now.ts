@@ -99,7 +99,7 @@ function createPanel(api: ProactiveSettingsCallbacks): { element: HTMLElement; r
     silenced.replaceChildren(...s.silenced.map(silencedRow));
     if (!element.contains(line)) element.replaceChildren(line, never, checks, silenced);
     const active = document.activeElement;
-    if (focused && (!element.contains(active) || (active === unmute && unmute.hidden))) why.focus();
+    if (focused && (!element.contains(active) || (active === unmute && unmute.hidden))) why.focus({ preventScroll: true });
   }
 
   async function refresh(): Promise<void> {

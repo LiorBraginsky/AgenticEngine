@@ -42,7 +42,7 @@ flowchart LR
 See it step by step in [How Engine works](docs/how-it-works.md). Decisions and their reasons are in the [ADRs](orchestration/docs/adr/README.md). Hard-won lessons are in [GOTCHAS.md](GOTCHAS.md).
 
 ## Run it
-You need a Mac with Apple silicon, [Bun](https://bun.sh) 1.4, Rust, the Xcode command line tools and `uv` for voice.
+You need a Mac with Apple silicon and macOS 14 or newer, [Bun](https://bun.sh) 1.4, Rust, the Xcode command line tools and `uv` for voice.
 ```bash
 git clone https://github.com/LiorBraginsky/AgenticEngine.git && cd AgenticEngine
 bun install --frozen-lockfile

@@ -1,8 +1,11 @@
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { homeDir } from "@agentic/kernel";
 import { LOCAL_SIGNING_NAME, chooseSigningIdentity, signingEnv } from "./build-app-signing.js";
+import { filesWithBuildPaths, withoutBuildPaths } from "./build-sidecar-lib.js";
 
 const overlayDir = resolve(dirname(fileURLToPath(import.meta.url)), "../../../apps/overlay");
+const place = { home: homeDir(), repo: resolve(overlayDir, "../..") };
 
 function listIdentities(): string | null {
   if (process.platform !== "darwin") return null;
@@ -11,7 +14,7 @@ function listIdentities(): string | null {
 }
 
 const choice = chooseSigningIdentity(process.env, listIdentities());
-const env = signingEnv(choice, process.env);
+const env = { ...withoutBuildPaths(signingEnv(choice, process.env), place), CARGO_TARGET_DIR: undefined };
 if (choice.source === "ad-hoc") {
   if (process.platform === "darwin") {
     console.log(
@@ -25,4 +28,10 @@ if (choice.source === "ad-hoc") {
 }
 
 const p = Bun.spawnSync([process.execPath, "run", "build:app"], { cwd: overlayDir, env, stdout: "inherit", stderr: "inherit" });
-process.exit(p.exitCode ?? 1);
+if (p.exitCode !== 0) process.exit(p.exitCode ?? 1);
+
+const leaking = filesWithBuildPaths(resolve(overlayDir, "src-tauri/target/release/bundle/macos/Engine.app"), place);
+if (leaking.length > 0) {
+  console.error(`[build-app] these files of Engine.app hold folder paths of this Mac: ${leaking.join(", ")}. Do not give this build to anyone.`);
+  process.exit(1);
+}

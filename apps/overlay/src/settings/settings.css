@@ -84,7 +84,7 @@ main[data-tab="get-voice"] [data-tab]:not([data-tab="get-voice"]) { display: non
   z-index: 5;
 }
 .st-toast[hidden] { display: none; }
-.st-shell #settings-main[data-notice-room] { --st-end: max(72px, calc(var(--st-notice, 0px) + 2 * var(--ds-space-4))); }
+.st-shell #settings-main[data-notice-room] { --st-over: calc(var(--st-notice, 0px) + 2 * var(--ds-space-4)); --st-end: max(72px, var(--st-over)); scroll-padding-bottom: var(--st-over); }
 .st-toast[data-more] { justify-content: flex-end; }
 .st-toast[data-more] > :is(.st-toast-text, .hint) { flex: 1 0 100%; }
 .st-toast[data-kind="error"] { color: var(--ds-bad); }

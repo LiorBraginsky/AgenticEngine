@@ -69,7 +69,7 @@ function keepInSight(root: HTMLElement, notice: HTMLElement, isNewPage: boolean)
   pane.setAttribute(ROOM, "");
   pane.style.setProperty("--st-notice", `${notice.offsetHeight}px`);
   const active = document.activeElement;
-  if (active === null || active === pane || !pane.contains(active) || notice.contains(active) || !active.matches(":focus-visible")) return;
+  if (active === null || active === pane || !pane.contains(active) || notice.contains(active) || !active.matches(":focus-visible") || (active.closest("label") ?? active).matches(":hover")) return;
   const at = active.getBoundingClientRect();
   const over = notice.getBoundingClientRect();
   if (at.right > over.left && at.bottom > over.top) pane.scrollTop += at.bottom - over.top + 12;

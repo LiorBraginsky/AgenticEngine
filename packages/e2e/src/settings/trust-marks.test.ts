@@ -88,6 +88,12 @@ test.each([["of one line", 0], ["of several lines", 150]])("the end of a page ca
   expect(await reset.boundingBox()).toEqual(before);
   await main.evaluate((n) => { n.scrollTop = 0; });
   await waitFor("the room given back", async () => (await space()) === usual || undefined);
+  await main.locator('[name="hotkey-voice"]').click();
+  await s.keyboard.press("Alt+K");
+  await notice.getByRole("button", { name: "Undo" }).waitFor();
+  await s.locator("#settings-sidebar").getByText("Models", { exact: true }).click();
+  await notice.waitFor({ state: "hidden" });
+  expect(await space()).toBe(usual);
 }, T);
 
 test("a field in use from the keyboard is not left under the notice", async () => {
@@ -102,6 +108,27 @@ test("a field in use from the keyboard is not left under the notice", async () =
   await notice.getByRole("button", { name: "Undo" }).waitFor();
   const at = (await toggle.boundingBox())!;
   expect(at.y + at.height).toBeLessThanOrEqual((await notice.boundingBox())!.y);
+}, T);
+
+test("with the notice open, Tab brings the next field above it, and a mouse press on a field in use scrolls nothing", async () => {
+  const e = (engine = await startFull());
+  const s = await open(e, "Look");
+  const main = s.locator("#settings-main");
+  const notice = s.locator("[data-toast]");
+  const toggle = main.getByRole("switch", { name: "Same colour everywhere" });
+  const low = (): Promise<number> => toggle.evaluate((n) => { const pane = n.closest("main")!; pane.scrollTop += n.getBoundingClientRect().bottom - pane.getBoundingClientRect().bottom + 20; return pane.scrollTop; });
+  await main.locator('[data-setting="theme"] label', { hasText: "Light" }).click();
+  await notice.getByRole("button", { name: "Undo" }).waitFor();
+  await low();
+  for (let i = 0; i < 20 && !(await toggle.evaluate((n) => n === n.ownerDocument.activeElement)); i++) await s.keyboard.press("Tab");
+  const at = (await toggle.boundingBox())!;
+  expect(at.y + at.height).toBeLessThanOrEqual((await notice.boundingBox())!.y);
+  await notice.waitFor({ state: "hidden", timeout: 20_000 });
+  const from = await low();
+  const spot = (await toggle.boundingBox())!;
+  await s.mouse.click(spot.x + spot.width / 2, spot.y + spot.height / 2);
+  await notice.getByRole("button", { name: "Undo" }).waitFor();
+  expect(await main.evaluate((n) => n.scrollTop)).toBe(from);
 }, T);
 
 test("a button of the model catalogue that grows under the pointer makes no sideways scroll", async () => {

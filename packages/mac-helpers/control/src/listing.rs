@@ -1,4 +1,4 @@
-use mac_windows::geometry::{has_hidden, is_blank, shortened};
+use mac_windows::geometry::{has_hidden, shortened};
 use mac_windows::window::{takes_text, Kind, Node};
 
 const MAX_NAME: usize = 100;
@@ -275,12 +275,14 @@ pub enum Arrived {
     Unsure,
 }
 
-pub fn arrived(field: Option<&str>, first_line: &str) -> Arrived {
-    match field {
-        Some(text) if text.contains(first_line.trim()) => Arrived::There,
-        Some(text) if is_blank(text) => Arrived::NotSeen,
-        _ => Arrived::Unsure,
+pub fn arrived(before: Option<&str>, now: Option<&str>, typed: &str, replace: bool) -> Arrived {
+    let first = typed.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or_default();
+    let Some(now) = now else { return Arrived::Unsure };
+    let is_as_before = before == Some(now) && !first.is_empty() && !(replace && same_text(now, typed));
+    if is_as_before || (now.trim().is_empty() && !first.is_empty()) {
+        return Arrived::NotSeen;
     }
+    if now.contains(first) { Arrived::There } else { Arrived::Unsure }
 }
 
 #[derive(Debug, PartialEq)]
@@ -600,11 +602,16 @@ mod tests {
 
     #[test]
     fn typed_text_counts_only_when_the_field_shows_it() {
-        assert_eq!(arrived(Some("hello there"), " hello "), Arrived::There);
-        assert_eq!(arrived(Some(""), "hello"), Arrived::NotSeen);
-        assert_eq!(arrived(Some(" \n"), "hello"), Arrived::NotSeen);
-        assert_eq!(arrived(Some("hel"), "hello"), Arrived::Unsure);
-        assert_eq!(arrived(None, "hello"), Arrived::Unsure);
-        assert_eq!(arrived(Some(""), ""), Arrived::There);
+        assert_eq!(arrived(Some(""), Some("hello there"), " hello ", false), Arrived::There);
+        assert_eq!(arrived(Some(""), Some("\nhello"), "\nhello", false), Arrived::There);
+        assert_eq!(arrived(Some(""), Some(""), "hello", false), Arrived::NotSeen);
+        assert_eq!(arrived(None, Some(" \n"), "hello", false), Arrived::NotSeen);
+        assert_eq!(arrived(Some("old"), Some("old"), "hello", false), Arrived::NotSeen);
+        assert_eq!(arrived(Some("hello bob"), Some("hello bob"), "hello", true), Arrived::NotSeen);
+        assert_eq!(arrived(Some("hello"), Some("hello"), "hello", true), Arrived::There);
+        assert_eq!(arrived(Some("old"), Some(""), "", true), Arrived::There);
+        assert_eq!(arrived(Some(""), Some("hel"), "hello", false), Arrived::Unsure);
+        assert_eq!(arrived(Some(""), Some("\u{fffc}"), "\u{1f44d}", false), Arrived::Unsure);
+        assert_eq!(arrived(Some(""), None, "hello", false), Arrived::Unsure);
     }
 }

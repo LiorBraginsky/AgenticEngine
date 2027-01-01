@@ -9,7 +9,7 @@ use crate::second_look::{clickable_between, looks_final};
 const FRAME_GOES: Duration = Duration::from_millis(600);
 const PAGE_SHARE: f64 = 0.8;
 const HIDDEN: &str = "Nothing was done. Another window lies over this element: ask the user to move it, then call read_window again.";
-const NOTHING_WRITTEN: &str = "Nothing was pressed. The text typed last did not arrive, its field is still empty, so this press could send an empty message. Type it again first. If this press has nothing to do with that field, repeat it.";
+const NOTHING_WRITTEN: &str = "Nothing was pressed. The text typed last is not in its field, so this press could send an empty message or an old one. Look at the window and type the text again if it is not there. If this press has nothing to do with that text, or the window does show it, press again.";
 const FILE_PANELS: [&str; 2] = ["open-panel", "save-panel"];
 
 fn is_on_top(held: &Held, rect: &Rect) -> bool {
@@ -84,7 +84,8 @@ impl Hands {
                 return failed("second_look", "Nothing was pressed. This press may do something that cannot be taken back: use press_final.");
             }
         }
-        if how == Press::Allowed && self.written.borrow_mut().is_sent_empty(line.as_ref().and_then(Lineage::window).unwrap_or(held.sight.window())) {
+        let window = line.as_ref().and_then(Lineage::window).unwrap_or(held.sight.window());
+        if (how == Press::Allowed || held.node.role == "AXButton") && self.written.borrow_mut().may_send_nothing(window, held.element.clone()) {
             return failed("nothing_written", NOTHING_WRITTEN);
         }
         self.in_time()?;

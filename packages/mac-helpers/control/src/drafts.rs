@@ -2,6 +2,7 @@ use mac_windows::window::Holds;
 
 pub trait Field {
     fn holds(&self) -> Holds;
+    fn value(&self) -> Option<String>;
     fn is_gone(&self) -> bool;
     fn same(&self, other: &Self) -> bool;
 }
@@ -23,12 +24,14 @@ pub struct Place<'a, F> {
 
 pub struct Drafts<F> {
     waiting: Vec<Draft<F>>,
-    lost: Option<Lost<F>>,
+    lost: Vec<Lost<F>>,
 }
 
 struct Lost<F> {
     field: F,
     window: F,
+    before: Option<String>,
+    refused: Vec<F>,
 }
 
 impl<F: Field> Draft<F> {
@@ -41,27 +44,40 @@ impl<F: Field> Draft<F> {
     }
 }
 
+impl<F: Field> Lost<F> {
+    fn is_still_lost(&self) -> bool {
+        match self.field.value() {
+            Some(now) => now.trim().is_empty() || self.before.as_ref() == Some(&now),
+            None => self.field.holds() == Holds::Silent,
+        }
+    }
+}
+
 impl<F: Field> Drafts<F> {
     pub fn new() -> Self {
-        Drafts { waiting: Vec::new(), lost: None }
+        Drafts { waiting: Vec::new(), lost: Vec::new() }
     }
 
     pub fn wrote(&mut self, field: F, window: Option<F>, page: Option<F>, is_document: bool) {
         self.waiting.retain(|d| !d.field.same(&field));
-        self.lost = None;
         let readable = field.holds() != Holds::Nothing;
         self.waiting.push(Draft { field, window, page, is_document, readable, taken: false });
     }
 
-    pub fn did_not_arrive(&mut self, field: F, window: F) {
-        self.lost = Some(Lost { field, window });
+    pub fn is_not_seen(&mut self, field: F, window: F, before: Option<String>) {
+        self.is_seen(&field);
+        self.lost.push(Lost { field, window, before, refused: Vec::new() });
     }
 
-    pub fn is_sent_empty(&mut self, window: &F) -> bool {
-        if !self.lost.as_ref().is_some_and(|lost| lost.window.same(window)) {
-            return false;
-        }
-        self.lost.take().is_some_and(|lost| lost.field.holds() == Holds::Blank)
+    pub fn is_seen(&mut self, field: &F) {
+        self.lost.retain(|lost| !lost.field.same(field));
+    }
+
+    pub fn may_send_nothing(&mut self, window: &F, pressed: F) -> bool {
+        self.lost.retain(|lost| lost.is_still_lost());
+        let Some(lost) = self.lost.iter_mut().find(|lost| lost.window.same(window) && !lost.refused.iter().any(|e| e.same(&pressed))) else { return false };
+        lost.refused.push(pressed);
+        true
     }
 
     pub fn taken(&mut self, field: &F) {
@@ -82,6 +98,7 @@ impl<F: Field> Drafts<F> {
     }
 
     pub fn allowed_in(&mut self, window: &F) {
+        self.lost.retain(|lost| !lost.window.same(window));
         self.waiting.retain(|d| d.readable || !d.is_in(window));
         for d in self.waiting.iter_mut().filter(|d| d.is_in(window)) {
             d.taken = false;
@@ -101,6 +118,13 @@ mod tests {
     impl Field for Fake {
         fn holds(&self) -> Holds {
             self.1.get()
+        }
+        fn value(&self) -> Option<String> {
+            match self.1.get() {
+                Holds::Text => Some("text".into()),
+                Holds::Blank => Some(String::new()),
+                _ => None,
+            }
         }
         fn is_gone(&self) -> bool {
             self.1.get() == Holds::Gone
@@ -203,27 +227,42 @@ mod tests {
         assert!(!waits(&mut drafts, &fake("other window"), Some(&fake("page"))));
     }
 
-    #[test]
-    fn a_press_is_refused_once_while_the_text_typed_last_did_not_arrive() {
-        let (field, window) = (fake("field"), fake("window"));
-        field.1.set(Holds::Blank);
-        let mut drafts = Drafts::new();
-        assert!(!drafts.is_sent_empty(&window));
-        drafts.did_not_arrive(field.clone(), window.clone());
-        assert!(!drafts.is_sent_empty(&fake("other window")));
-        assert!(drafts.is_sent_empty(&window));
-        assert!(!drafts.is_sent_empty(&window));
+    fn lost(holds: Holds, before: Option<&str>) -> (Drafts<Fake>, Fake, Fake) {
+        let (field, window, mut drafts) = (fake("field"), fake("window"), Drafts::new());
+        field.1.set(holds);
+        drafts.is_not_seen(field.clone(), window.clone(), before.map(String::from));
+        (drafts, field, window)
     }
 
     #[test]
-    fn a_press_goes_on_when_the_text_came_late_or_was_typed_again() {
-        let (field, window) = (fake("field"), fake("window"));
-        let mut drafts = Drafts::new();
-        drafts.did_not_arrive(field.clone(), window.clone());
-        assert!(!drafts.is_sent_empty(&window));
-        field.1.set(Holds::Blank);
-        drafts.did_not_arrive(field.clone(), window.clone());
-        drafts.wrote(field, Some(window.clone()), None, false);
-        assert!(!drafts.is_sent_empty(&window));
+    fn a_press_is_refused_once_for_each_button_while_the_typed_text_is_not_in_its_field() {
+        for (holds, before) in [(Holds::Blank, Some("")), (Holds::Blank, None), (Holds::Text, Some("text")), (Holds::Silent, None)] {
+            let (mut drafts, _, window) = lost(holds, before);
+            assert!(!drafts.may_send_nothing(&fake("other window"), fake("send")), "{holds:?}");
+            assert!(drafts.may_send_nothing(&window, fake("attach")), "{holds:?}");
+            assert!(drafts.may_send_nothing(&window, fake("send")), "{holds:?}");
+            assert!(!drafts.may_send_nothing(&window, fake("send")), "{holds:?}");
+        }
+    }
+
+    #[test]
+    fn a_press_goes_on_when_the_text_came_late_or_its_field_never_tells() {
+        for (holds, before) in [(Holds::Text, Some("")), (Holds::Text, None), (Holds::Nothing, None), (Holds::Gone, Some(""))] {
+            let (mut drafts, _, window) = lost(holds, before);
+            assert!(!drafts.may_send_nothing(&window, fake("send")), "{holds:?}");
+        }
+    }
+
+    #[test]
+    fn a_lost_text_is_forgotten_when_its_own_field_shows_text_or_something_was_sent() {
+        let (mut drafts, field, window) = lost(Holds::Blank, Some(""));
+        drafts.wrote(fake("subject"), Some(window.clone()), None, false);
+        drafts.is_seen(&fake("subject"));
+        assert!(drafts.may_send_nothing(&window, fake("send")));
+        drafts.is_seen(&field);
+        assert!(!drafts.may_send_nothing(&window, fake("other send")));
+        let (mut drafts, _, window) = lost(Holds::Blank, Some(""));
+        drafts.allowed_in(&window);
+        assert!(!drafts.may_send_nothing(&window, fake("send")));
     }
 }

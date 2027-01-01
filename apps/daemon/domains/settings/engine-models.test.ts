@@ -122,3 +122,18 @@ test("usedBytes counts Engine's model files that are really on disk, a half down
   const remove = new Request("http://x", { method: "POST", body: JSON.stringify({ model: first.id }) });
   expect(await used(routes["settings.engine-models-remove"](remove))).toBe(30);
 });
+
+test("parts left by a cut-off download are dropped, models and other files stay, and a running download is not touched", async () => {
+  const t = setup();
+  const names = (): string[] => listFiles(dir).map((f) => f.name);
+  for (const name of ["a.gguf", "b.gguf.part", "notes.part"]) writeFileSync(join(dir, name), "x");
+  t.lib.dropForgottenParts();
+  expect(names()).toEqual(["a.gguf", "notes.part"]);
+  t.lib.request(first.id);
+  await flush();
+  writeFileSync(join(dir, `${first.file}.part`), "x");
+  t.lib.dropForgottenParts();
+  expect(names()).toContain(`${first.file}.part`);
+  t.finish();
+  await flush();
+});

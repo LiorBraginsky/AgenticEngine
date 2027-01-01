@@ -82,6 +82,17 @@ export class EngineModelLibrary {
     return ours.reduce((sum, f) => sum + f.bytes, 0);
   }
 
+  dropForgottenParts(): void {
+    if (this.busy.size > 0) return;
+    for (const f of listFiles(this.opts.modelsDir).filter((f) => f.name.endsWith(`${MODEL_FILE_SUFFIX}.part`))) {
+      try {
+        removeFile(join(this.opts.modelsDir, f.name));
+      } catch {
+        this.opts.log?.("[engine-models] a part of an earlier download stays on the disk");
+      }
+    }
+  }
+
   request(id: string): boolean {
     const m = this.catalogue().find((e) => e.id === id);
     const st = this.states()[id];

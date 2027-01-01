@@ -851,3 +851,19 @@ test("a cloud service that listens or speaks needs no local models for it; one t
   expect(voiceModelsInUse(cloud({ hear: { service: "nobody" }, services: ["nobody"] }))).toEqual(local);
   expect(voiceModelsInUse({ ...cloud({ hear, speak }), voice: { ...cloud({ hear, speak }).voice, mode: "manual" } })).toEqual(local);
 });
+
+test("parts of a download that was cut off are dropped at start, unless the model is chosen, still downloading or not Engine's", () => {
+  const ids = ["forgotten", "chosen", "fresh", "foreign", "whole"] as const;
+  const models = VOICE_MODELS.filter((m) => m.source).slice(0, ids.length);
+  const repoOf = Object.fromEntries(ids.map((id, i) => [id, models[i]!.source!.repo])) as Record<(typeof ids)[number], string>;
+  const part = (id: (typeof ids)[number]): string => join(repoDir(dir, repoOf[id]), "blobs", "bbb.incomplete");
+  const long = new Date(Date.now() - 60 * 60 * 1000);
+  for (const id of ids) {
+    fakeRepo(dir, repoOf[id], { incomplete: id !== "whole" });
+    if (id !== "foreign" && id !== "whole") writeFileSync(join(repoDir(dir, repoOf[id]), ".engine-unfinished"), "");
+    if (id !== "fresh" && id !== "whole") utimesSync(part(id), long, long);
+  }
+  new VoiceModelLibrary({ env: { HF_HUB_CACHE: dir } }).dropForgottenParts([models[1]!.id]);
+  expect(ids.filter((id) => existsSync(part(id)))).toEqual(["chosen", "fresh", "foreign"]);
+  expect(ids.filter((id) => existsSync(join(repoDir(dir, repoOf[id]), "blobs", "aaa")))).toEqual([...ids]);
+});

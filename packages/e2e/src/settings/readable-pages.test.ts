@@ -44,6 +44,32 @@ const LOOK = `(() => {
   const filled = [...main.querySelectorAll(${JSON.stringify(FILLED)})].filter(seen).map(words);
   return { seen: under.length, wrapped: under.filter(wraps).map((n) => words(n).slice(0, 40).trim()), filled: filled.length > 1 ? [...new Set(filled)] : [] };
 })()`;
+const SAMPLE = "Engine reads what you say and keeps it on this Mac, 24 hours a day.";
+const INTER = { sample: 32.3, zero: 0.630859375 };
+const SAME_WIDTH_IN_ANY_FONT = `(() => {
+  const widthOf = (text) => {
+    const probe = document.createElement("span");
+    Object.assign(probe.style, { position: "absolute", whiteSpace: "nowrap", font: "400 100px var(--ds-font)", letterSpacing: "0" });
+    probe.textContent = text;
+    document.body.append(probe);
+    const width = probe.getBoundingClientRect().width / 100;
+    probe.remove();
+    return width;
+  };
+  const zero = ${INTER.zero} / widthOf("0");
+  const space = (${INTER.sample} - widthOf(${JSON.stringify(SAMPLE)})) / ${SAMPLE.length};
+  const fit = (rules) => {
+    for (const rule of rules) {
+      if (/^[\\d.]+ch$/.test(rule.style?.maxWidth ?? "")) rule.style.maxWidth = parseFloat(rule.style.maxWidth) * zero + "ch";
+      if (rule.cssRules) fit(rule.cssRules);
+      if (rule.styleSheet) fit(rule.styleSheet.cssRules);
+    }
+  };
+  for (const sheet of document.styleSheets) fit(sheet.cssRules);
+  const even = new CSSStyleSheet();
+  even.replaceSync("#settings-main * { letter-spacing: " + space + "em !important; }");
+  document.adoptedStyleSheets = [...document.adoptedStyleSheets, even];
+})()`;
 interface Found { seen: number; wrapped: string[]; filled: string[] }
 const LOADED: Partial<Record<PageId, number>> = { "get-models": 8, "add-for-tasks": 8 };
 
@@ -52,6 +78,7 @@ async function openSettings(settings: Record<string, unknown> = {}): Promise<Pag
   const s = await e.open("settings", "settings.html");
   await s.setViewportSize({ width: 960, height: 720 });
   await s.getByText("Engine connected").waitFor();
+  await s.evaluate(SAME_WIDTH_IN_ANY_FONT);
   return s;
 }
 

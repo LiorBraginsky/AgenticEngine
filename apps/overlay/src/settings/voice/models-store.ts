@@ -30,6 +30,12 @@ function wordsOf(r: Exclude<VoiceModelsResult, { kind: "ok" }>): string {
   return r.kind === "unauthorized" ? "The engine did not accept this app's token." : "Engine unreachable. Is it running?";
 }
 
+async function removeUnused(api: SettingsApiDeps, id: string): Promise<VoiceModelsResult> {
+  const now = await loadVoiceModels(api);
+  if (now.kind !== "ok") return now;
+  return now.view.inUse.includes(id) ? { kind: "refused", detail: "Not deleted: Engine started to use it." } : removeVoiceModel(api, id);
+}
+
 export function createVoiceModels(deps: VoiceModelsDeps): VoiceModelsStore {
   const setTimer = deps.setTimer ?? ((fn, ms) => setTimeout(fn, ms));
   const clearTimer = deps.clearTimer ?? ((id) => clearTimeout(id as ReturnType<typeof setTimeout>));
@@ -102,7 +108,7 @@ export function createVoiceModels(deps: VoiceModelsDeps): VoiceModelsStore {
       deps.onChange();
     },
     stop: (ids) => each(ids, stopVoiceModel),
-    remove: (ids) => each(ids, removeVoiceModel),
+    remove: (ids) => each(ids, removeUnused),
     destroy() {
       destroyed = true;
       if (timer !== null) clearTimer(timer);

@@ -158,8 +158,8 @@ export function createGetModels({ api, view, onChange, schedule }: GetModelsDeps
         said.hidden = true;
         loading.hidden = false;
         offers.replaceChildren();
+        narrow();
       }
-      narrow();
       panel.refresh();
       await load();
     },

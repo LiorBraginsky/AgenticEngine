@@ -339,6 +339,7 @@ test("with nothing downloaded and a cloud model, the page offers no local model 
   expect(await s.locator("#installed-models-root").isVisible()).toBe(false);
   expect(await s.locator(".em-row[data-model]:visible").count()).toBe(0);
   expect((await engineApi<VoiceModelsView>(e, "GET", "/settings/voice-models")).body.speech).toBe("off");
+  await s.locator('[data-job="listens"]').getByText("Voice is off").waitFor();
   expect(await words(s.locator('[data-job="listens"]'))).toEqual(["Listens", "Voice is off"]);
   await s.locator('[data-service="On this Mac"]').click();
   await s.locator('[data-action="recheck"]').waitFor();

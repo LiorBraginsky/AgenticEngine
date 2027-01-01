@@ -20,6 +20,7 @@ export function ask({ title, text, yes, onYes }: AskOptions): HTMLDialogElement 
   box.setAttribute("role", "alertdialog");
   box.setAttribute("aria-labelledby", name.id);
   box.setAttribute("aria-describedby", words.id);
+  box.dataset["question"] = "";
   let said = false;
   const cancel = button("Cancel", { onClick: () => box.close(), attrs: { name: "ask-cancel" } });
   const agree = button(yes, { kind: "danger", onClick: () => { said = true; box.close(); }, attrs: { name: "ask-yes" } });

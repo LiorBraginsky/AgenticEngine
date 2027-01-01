@@ -32,10 +32,13 @@ windows: when the wanted element was missing, it pressed another one instead of 
 4. **One send, and only as the last step.** It gets today's checks. Paying and deleting need the
    button, and the plan stops there.
 5. **The plan stops at a surprise**: a step without effect, an unexpected dialog, another app in front,
-   the person speaks or stops it. The model then gets what was done, by the names found on the
-   screen, and the window as it is.
-6. **What was done is recorded from the helper's report**, never from the plan, because the check
-   before a send relies on it.
+   the person speaks or stops it. The model then gets each step by its tool and its outcome (done, failed,
+   not known, not run) and the answer to the last step that ran. That answer holds the window as it is, if
+   the helper could still read it. When the person began to speak between two steps, there is no window,
+   and the model reads it again before it goes on.
+6. **What was done is recorded only after the helper reports that the step ran**, never from the plan
+   ahead of time, because the check before a send relies on it. The text, the app and the name of what was
+   opened come from that step's own arguments; the chat of a send comes from what the helper saw.
 7. **A live window** is kept in memory from Accessibility notifications, with a read before each step
    as the fallback. Only the front window, only during a conversation, and only while seeing is on or
    work is allowed.

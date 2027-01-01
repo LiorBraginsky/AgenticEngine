@@ -105,6 +105,8 @@ const SECRET_SHAPES: readonly SecretShape[] = [
   { name: "aws-key-id", pattern: new RegExp(`${B}(?:AKIA|ASIA)[A-Z0-9]{16}\\b`, "g") },
   { name: "jwt", pattern: new RegExp(`${B}eyJ[A-Za-z0-9_-]{8,1024}\\.[A-Za-z0-9_-]{8,}(?:\\.[A-Za-z0-9_-]*)?`, "g") },
   { name: "url-query-secret", pattern: /([?&](?:code|sig|key|state)=)[^\s&#"']{6,}/gi },
+  { name: "json-parse-word", pattern: /(JSON Parse error: Unexpected identifier \\{0,6}")[^"\\\n]+/g },
+  { name: "json-parse-escape", pattern: /(JSON Parse error: \\{0,6}"\\{1,12}u).{1,16}?(?=\\{0,6}" is not a valid unicode escape)/g },
   { name: "named-secret-quoted", pattern: new RegExp(`${KV_HEAD}${Q})${DONE}[^"'\\\\\\n]{6,}`, "gi") },
   { name: "named-secret-bare", pattern: new RegExp(`${KV_HEAD})${DONE}(?!\\d+(?:\\.\\d+)?(?![^\\s"',;&\\\\\\]})]))[^\\s"',;&\\\\\\]})]{6,}`, "gi") },
 ];

@@ -128,7 +128,7 @@ test("a folder that the system holds back stops neither other folders nor a file
     const saved = await replaceUserFile(dir + "/free/new", "x", { mode: undefined, seen: undefined });
     process.stdout.write(JSON.stringify([read.size, saved]));
     process.exit(0);`;
-  const run = Bun.spawnSync([process.execPath, "-e", child, dir], { timeout: 4_000 });
+  const run = Bun.spawnSync([process.execPath, "-e", child, dir], { env: { ...process.env, HOME: dir }, timeout: 4_000 });
   expect({ out: run.stdout.toString(), err: run.stderr.toString() }).toStrictEqual({ out: "[1,true]", err: "" });
   expect(await replaceUserFile(at("free", "later"), "x", { mode: undefined, seen: undefined, stillAllowed: () => false })).toBe(false);
   expect(readdirSync(at("free")).sort()).toStrictEqual(["f", "new"]);

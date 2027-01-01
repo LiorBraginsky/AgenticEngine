@@ -1,14 +1,23 @@
+import type { VoiceServiceView } from "@agentic/contracts";
 import { background } from "../../lifecycle/background.js";
 import type { SettingsApiDeps } from "../api.js";
 import { controlOf, pickList, type PickList, type PickListOptions } from "../../ui/index.js";
+import { knownBadge } from "../data-line.js";
+import { dataConditionOf } from "../data-notice.js";
 import { h } from "../dom.js";
+import { formatSize } from "../../onboarding/language.js";
+import { NOTHING_KNOWN, type ServiceState } from "../remote-models.js";
 import type { EngineSettings, SettingsView } from "../types.js";
-import type { Callbacks } from "../ui-types.js";
+import type { Callbacks, Told } from "../ui-types.js";
+import { toldAfter } from "./both-jobs.js";
 import type { VoiceSettings } from "./choices.js";
+import { loadOf } from "./load.js";
 import { createVoiceModels, type VoiceModelsStore } from "./models-store.js";
+import { speakingServices } from "./pick.js";
 import { createPlayer, type Player } from "./player.js";
 import { createServices, type ServicesStore } from "./services-store.js";
 import type { StageOrb } from "./stage-orb.js";
+import { isInUse, whatStops } from "./what-stops.js";
 
 export interface ConnectForm {
   service: string;
@@ -22,9 +31,10 @@ export interface ConnectForm {
 }
 
 export interface VoiceUi {
-  asking: string | null;
   connecting: ConnectForm | null;
   library: "stt" | "tts";
+  find: string;
+  mine: boolean;
 }
 
 export interface Screen {
@@ -44,10 +54,17 @@ export interface Screen {
   list(options: PickListOptions): HTMLElement;
   fetch(ids: readonly string[]): void;
   flush(): Promise<boolean>;
-  openLibrary(): void;
+  openLibrary(kind?: VoiceUi["library"]): void;
+  openService(service: VoiceServiceView): void;
+  openVoice(): void;
+  openSent(provider: string): void;
+  stateOf(provider: string): ServiceState;
+  stops(ids: readonly string[]): string;
+  isInUse(id: string): boolean;
 }
 
-export type VoicePart = "main" | "library";
+const PARTS = ["main", "listens", "speaks", "library"] as const;
+export type VoicePart = (typeof PARTS)[number];
 export type DrawVoice = (screen: Screen) => (Node | null)[];
 
 export interface VoiceLiveDeps {
@@ -55,7 +72,10 @@ export interface VoiceLiveDeps {
   draw: Readonly<Record<VoicePart, DrawVoice>>;
   fallbacks: { slot(lang: string): HTMLElement; update(view: NonNullable<ReturnType<VoiceModelsStore["view"]>>): void };
   orb: StageOrb;
-  openLibrary(): void;
+  openLibrary(from: string): void;
+  openVoice?(): void;
+  openService?(view: SettingsView, service: VoiceServiceView): void;
+  openSent?(view: SettingsView, provider: string): void;
   flush(): Promise<boolean>;
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (id: unknown) => void;
@@ -63,12 +83,21 @@ export interface VoiceLiveDeps {
 
 export interface VoiceLive {
   show(part: VoicePart, view: SettingsView, draft: EngineSettings, cb: Callbacks): HTMLElement;
-  browse(kind: VoiceUi["library"]): void;
+  browse(kind: VoiceUi["library"], from?: string): void;
+  redraw(): void;
+  opened(part: VoicePart): void;
+  left(): void;
+  saved(settings: EngineSettings): void;
+  told(before: EngineSettings, after: EngineSettings): Told | undefined;
   refresh(): void;
   retry(model: string): void;
   hush(): void;
   destroy(): void;
 }
+
+export const GET_VOICE = "get-voice";
+const NO_FILTER = { find: "", mine: false } as const satisfies Partial<VoiceUi>;
+const each = <T>(make: () => T): Record<VoicePart, T> => ({ main: make(), listens: make(), speaks: make(), library: make() });
 
 type Named = HTMLElement & Partial<HTMLInputElement>;
 
@@ -99,11 +128,12 @@ interface Island {
 }
 
 export function createVoiceLive(deps: VoiceLiveDeps): VoiceLive {
-  const hosts: Record<VoicePart, HTMLElement> = { main: h("div", { className: "v-page" }), library: h("div", { className: "v-page" }) };
-  const islands: Record<VoicePart, Island[]> = { main: [], library: [] };
-  const lists: Record<VoicePart, Map<string, PickList>> = { main: new Map(), library: new Map() };
+  const hosts: Record<VoicePart, HTMLElement> = each(() => h("div", { className: "v-page" }));
+  const islands: Record<VoicePart, Island[]> = each(() => []);
+  const lists: Record<VoicePart, Map<string, PickList>> = each(() => new Map());
   let last: { view: SettingsView; draft: EngineSettings; cb: Callbacks } | null = null;
-  let ui: VoiceUi = { asking: null, connecting: null, library: "stt" };
+  let ui: VoiceUi = { connecting: null, library: "stt", ...NO_FILTER };
+  let shown: VoicePart | undefined;
 
   const timers = { ...(deps.setTimer ? { setTimer: deps.setTimer } : {}), ...(deps.clearTimer ? { clearTimer: deps.clearTimer } : {}) };
   const models = createVoiceModels({ api: deps.api, onChange: () => { onModels(); }, ...timers });
@@ -140,15 +170,25 @@ export function createVoiceLive(deps: VoiceLiveDeps): VoiceLive {
 
   function update(): void {
     if (last === null) return;
-    for (const part of ["main", "library"] as const) keepingFocus(hosts[part], () => updatePart(part));
+    for (const part of PARTS) keepingFocus(hosts[part], () => updatePart(part));
   }
 
   function onServices(): void {
     if (services.list().length > 0 || last?.draft.voice.mode === "cloud") paint();
+    if (shown === "speaks") askVoices();
+  }
+
+  function askVoices(): void {
+    if (last === null) return;
+    const lists = speakingServices(last.draft.voice, services.list()).filter((x) => x.listsVoices).map((x) => x.id);
+    if (lists.length === 0) return;
+    services.search(lists, "");
+    update();
   }
 
   function onVoices(): void {
     for (const one of lists.main.values()) one.refresh();
+    update();
   }
 
   function onModels(): void {
@@ -157,22 +197,44 @@ export function createVoiceLive(deps: VoiceLiveDeps): VoiceLive {
     update();
   }
 
+  function fetch(ids: readonly string[]): void {
+    const view = models.view();
+    if (view?.canDownload !== true) return;
+    const missing = ids.filter((id) => ["missing", "failed"].includes(view.states[id]?.state ?? ""));
+    if (missing.length > 0) background(models.download(missing), "settings/voice");
+  }
+
+  function told(before: EngineSettings, after: EngineSettings): Told | undefined {
+    if (shown !== "listens" && shown !== "speaks") return undefined;
+    const helpers = models.view()?.helpers.map((x) => x.id) ?? [];
+    const load = loadOf(models.view(), { ids: [], helpers });
+    const badgeOf = (x: VoiceServiceView): string => {
+      if (x.custom === true || last === null) return "";
+      const { keyProvider = "" } = x;
+      return knownBadge({ label: x.label, terms: x.terms, condition: dataConditionOf(last.view, keyProvider), state: last.cb.models?.stateOf?.(keyProvider) ?? NOTHING_KNOWN });
+    };
+    const said = toldAfter({ before, after, badgeOf, page: shown, services: services.list(), earDownload: load.at === "missing" || load.at === "failed" ? formatSize(load.mb) : undefined });
+    const more = said?.more;
+    if (said === undefined || more === undefined || shown === "listens") return said;
+    return { ...said, more: { ...more, press: (next) => { more.press(next); fetch(helpers); } } };
+  }
+
   function screen(now: NonNullable<typeof last>, part: VoicePart, before: ReadonlyMap<string, PickList>): Screen {
     return {
       ...now, voice: now.draft.voice, ui, api: deps.api, models, services, player, orb: deps.orb,
       island: (read, draw) => island(part, read, draw),
       list: (options) => list(part, before, options),
       fallbacks: (lang) => deps.fallbacks.slot(lang),
-      openLibrary: deps.openLibrary,
+      openLibrary: (kind = ui.library) => browse(kind),
+      openVoice: () => deps.openVoice?.(),
+      openService: (service) => deps.openService?.(now.view, service),
+      openSent: (provider) => deps.openSent?.(now.view, provider),
+      stateOf: (provider) => now.cb.models?.stateOf?.(provider) ?? NOTHING_KNOWN,
+      stops: (ids) => whatStops(now.draft.voice, ids),
+      isInUse: (id) => isInUse(now.draft.voice, models.view(), id),
       flush: deps.flush,
-      fetch(ids) {
-        const view = models.view();
-        if (view?.canDownload !== true) return;
-        const missing = ids.filter((id) => ["missing", "failed"].includes(view.states[id]?.state ?? ""));
-        if (missing.length > 0) background(models.download(missing), "settings/voice");
-      },
+      fetch,
       edit(change, focus) {
-        ui = { ...ui, asking: null };
         now.cb.edit((d) => change(d.voice));
         focusOn(focus);
       },
@@ -186,7 +248,7 @@ export function createVoiceLive(deps: VoiceLiveDeps): VoiceLive {
 
   function focusOn(name: string | undefined): void {
     if (name === undefined) return;
-    for (const host of Object.values(hosts)) byName(host, name)?.focus();
+    for (const host of Object.values(hosts)) byName(host, name)?.focus({ preventScroll: true });
   }
 
   function fill(part: VoicePart): void {
@@ -200,7 +262,13 @@ export function createVoiceLive(deps: VoiceLiveDeps): VoiceLive {
   }
 
   function paint(): void {
-    for (const part of ["main", "library"] as const) keepingFocus(hosts[part], () => fill(part));
+    for (const part of PARTS) keepingFocus(hosts[part], () => fill(part));
+  }
+
+  function browse(kind: VoiceUi["library"], from = GET_VOICE): void {
+    ui = { ...ui, library: kind };
+    paint();
+    deps.openLibrary(from);
   }
 
   function hush(): void {
@@ -216,10 +284,23 @@ export function createVoiceLive(deps: VoiceLiveDeps): VoiceLive {
       fill(part);
       return hosts[part];
     },
-    browse(kind) {
-      ui = { ...ui, library: kind };
+    browse,
+    told,
+    redraw: update,
+    opened(part) {
+      if (shown !== part && part === "speaks") askVoices();
+      shown = part;
+    },
+    saved(settings) {
+      if (last === null) return;
+      last = { ...last, view: { ...last.view, settings } };
+      for (const part of ["listens", "speaks"] as const) keepingFocus(hosts[part], () => fill(part));
+    },
+    left() {
+      shown = undefined;
+      ui = { ...ui, ...NO_FILTER };
       paint();
-      deps.openLibrary();
+      hush();
     },
     refresh() {
       player.forget();

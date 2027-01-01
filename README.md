@@ -47,7 +47,7 @@ You need a Mac with Apple silicon, [Bun](https://bun.sh) 1.4, Rust, the Xcode co
 git clone https://github.com/LiorBraginsky/AgenticEngine.git && cd AgenticEngine
 bun install --frozen-lockfile
 bun run build:app
-open apps/overlay/src-tauri/target/release/bundle/macos/overlay.app
+open apps/overlay/src-tauri/target/release/bundle/macos/Engine.app
 ```
 
 The first run asks for your languages, which turns voice on, then for a model, a look and a colour, shows the two shortcuts, and asks what to remember. Then press `⌘⇧Space` to type, or `⌃⌘O` to talk. Voice models are a download of several GB. Development, tests and logs: [RUNNING.md](RUNNING.md).

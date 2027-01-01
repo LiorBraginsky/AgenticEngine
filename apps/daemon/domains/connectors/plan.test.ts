@@ -46,6 +46,7 @@ for await (const line of console) {
     : mark === "last" && name === "Out" ? ${helper("fixtures/went-out.json")}
     : mark === true && name !== "Menu" ? ${helper("fixtures/step-of-a-plan.json")}
     : says("Done. The window now.", { code: null, ...(mark ? { same_page: false } : {}) });
+  if (name === "Framed") console.log(JSON.stringify(${helper("fixtures/working-at.json")}));
   console.log(JSON.stringify({ jsonrpc: "2.0", id, result }));
 }
 `,
@@ -296,4 +297,30 @@ test("the words for the end are not said when the person has begun to speak or s
     expect(calls()).toContain("press_same_place");
     expect(turn.lastWords).toBeUndefined();
   }
+});
+
+test("the program tells which element it works with, before it answers", async () => {
+  allow();
+  const { call } = await open();
+  const places: unknown[] = [];
+  manager.approvals.work.onPlace = (rect) => places.push(rect);
+  expect(await call("press", at("Framed"))).toContain("Done.");
+  expect(places).toEqual([{ x: 10.5, y: 20, w: 300, h: 24 }]);
+});
+
+test("on Stop the place of work is taken back at once, also while a question to the model still runs", async () => {
+  allow();
+  const { work } = manager.approvals;
+  const places: unknown[] = [];
+  work.onPlace = (rect) => places.push(rect === null ? null : "somewhere");
+  sends();
+  manager.approvals.whatItDoes = async () => {
+    work.worksAt({ x: 1, y: 1, w: 1, h: 1 });
+    work.end();
+    work.worksAt({ x: 2, y: 2, w: 1, h: 1 });
+    return { does: "sends" };
+  };
+  const { call } = await open("write Ann");
+  await call("press_final", at("Send"));
+  expect(places).toEqual(["somewhere", null]);
 });

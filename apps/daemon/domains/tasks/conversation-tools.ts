@@ -6,6 +6,7 @@ import { addressesIn } from "./addresses.js";
 import { visibleText } from "./card.js";
 import { comparable, type TaskLookUp } from "./look-up.js";
 import { aiText, namedModel, saysModel, type NamedModelDeps } from "./named-model.js";
+import { NOT_ALLOWED_STATE } from "./news.js";
 import type { TaskRunner } from "./runner.js";
 import type { Task, TaskStore } from "./store.js";
 
@@ -286,7 +287,7 @@ export class ConversationTools implements EngineToolPort {
   }
 
   private stateOf(task: Task): string {
-    return this.deps.runner.waitsForLimit(task) ? OVER_LIMIT : STATE_WORDS[task.status];
+    return this.deps.runner.waitsForLimit(task) ? OVER_LIMIT : this.deps.store.endedNotAllowed(task) ? NOT_ALLOWED_STATE : STATE_WORDS[task.status];
   }
 
   private toChange(name: string): Task[] {

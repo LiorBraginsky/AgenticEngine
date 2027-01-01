@@ -123,7 +123,7 @@ test("Manual with a voice of its own, then Cloud through a custom provider, then
   await page.locator('[data-service="custom"][data-connected="true"]').waitFor();
   await control("menu cloud-hear").click();
   await page.locator('[data-pick="custom"]').click();
-  await page.getByText("Your voice goes to Custom provider.").waitFor();
+  await page.getByText("Your voice goes to Custom provider.", { exact: true }).waitFor();
   const chosen = { services: ["custom"], custom: { baseUrl: ADDRESS, hearModel: "ear-1" }, hear: { service: "custom" } };
   await waitFor("Cloud in the file", () => (Bun.deepEquals(file(), { ...manual, mode: "cloud", cloud: chosen }) ? true : undefined));
   expect(readFileSync(join(dir, "settings.json"), "utf8")).not.toContain(TYPED);

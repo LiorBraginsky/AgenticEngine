@@ -59,7 +59,7 @@ test("Spending says what this calendar month cost, who pays, and how much of the
   b.limit.show(b.draft);
   expect([b.says(), b.bar()]).toStrictEqual([["Counting…"], "hidden"]);
   b.count([]);
-  expect(b.says()).toStrictEqual(["Nothing spent in December", "Paid by your keys. Models on this Mac are free"]);
+  expect(b.says()).toStrictEqual(["Nothing spent in December", "Paid by your keys"]);
   b.count(SPENT);
   expect([b.says()[0], b.bar()]).toStrictEqual(["About $2.68 in December", "hidden"]);
   b.pick("$20");
@@ -81,7 +81,7 @@ test("a month whose every price is unknown says that its cost is not known, not 
   const b = band();
   b.set({ usd: { total: 20 } });
   b.count([paid("task", null, 3)]);
-  expect([b.says(), b.bar(), b.held()]).toStrictEqual([["Cost not known in December", "Paid by your keys. Models on this Mac are free"], "hidden", []]);
+  expect([b.says(), b.bar(), b.held()]).toStrictEqual([["Cost not known in December", "Paid by your keys"], "hidden", []]);
   b.count([paid("task", null, 3), paid("memory", 0.5)]);
   expect([b.says()[0], b.bar()]).toStrictEqual(["About $0.50 of $20 in December", "2.5%"]);
 });
@@ -107,7 +107,7 @@ test("the row to the other limits tells what they are and which one is reached, 
     return [b.kinds.textContent, b.limit.toShow()];
   };
   expect(b.limit.known()).toBe(false);
-  expect(said({ usd: { total: 1 } })).toStrictEqual(["Tasks, conversation and memory have no limits of their own", "total"]);
+  expect(said({ usd: { total: 1 } })).toStrictEqual(["No limits of their own", "total"]);
   expect(b.limit.known()).toBe(true);
   expect(said({ usd: { task: 10, conversation: 2 } })).toStrictEqual(["Tasks $10 · Conversation $2", "total"]);
   expect(said({ usd: { total: 20, task: 1 } })).toStrictEqual(["Tasks wait · Tasks $1, reached", "task"]);

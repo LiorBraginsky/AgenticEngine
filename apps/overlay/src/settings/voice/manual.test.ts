@@ -57,7 +57,7 @@ test("a tile offers only voices that speak its language, and picking one sets th
   expect(p.voice().tts).toEqual({ default: "macos-say", languages: { en: "kokoro-en", uk: "zonos3-mini" } });
   expect(p.posts).toEqual([{ path: "/settings/voice-models/download", body: { model: "zonos3-mini" } }]);
   expect(document.activeElement).toBe(p.named("menu speak uk"));
-  expect(p.main().querySelector('[data-note="downloads"]')?.textContent).toBe("A model you pick here downloads right away.");
+  expect(p.main().querySelector('[data-note="downloads"]')?.textContent).toBe("A model you pick here downloads right away. To delete the one in use, pick another first.");
 });
 
 test("a language's own listening model is saved for it, and the model that hears first means no entry", async () => {
@@ -134,7 +134,7 @@ test("a saved Automatic choice shows as the model of every language it served, a
   expect(p.main().querySelector('[data-note="other-languages"]')?.textContent).toContain("the voice you are talking with says it when it can");
 });
 
-test("a menu closes on Escape and on a press outside, and its last item opens All voice models", async () => {
+test("a menu closes on Escape and on a press outside, and its last item opens Get more voice models", async () => {
   const p = await openVoice({ voice: { mode: "manual" } });
   await p.click("menu speak en");
   document.activeElement!.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
@@ -156,10 +156,10 @@ test("the note of a model follows its download while the list is open, and the k
   const list = p.openList();
   const note = () => p.pickRow("zonos3-mini").querySelector(".dd-note")?.textContent;
   await p.key("End");
-  expect([note(), p.atKeyboard()]).toEqual(["Downloading", "All voice models…"]);
+  expect([note(), p.atKeyboard()]).toEqual(["Downloading", "Get more voice models…"]);
   p.set({ "zonos3-mini": { state: "installed", bytes: 1e6 } });
   await p.tick();
-  expect([note(), p.atKeyboard(), p.openList()]).toEqual(["Downloaded", "All voice models…", list]);
+  expect([note(), p.atKeyboard(), p.openList()]).toEqual(["Downloaded", "Get more voice models…", list]);
 });
 
 test("only one list is open at a time, and removing its language closes it", async () => {

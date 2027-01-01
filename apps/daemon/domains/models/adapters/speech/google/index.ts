@@ -71,13 +71,22 @@ function soundOf({ data, mime_type, sample_rate }: NonNullable<SpokenEvent["delt
 // https://ai.google.dev/api/interactions-api
 export const googleSpeech: SpeechAdapter = {
   id: "google",
-  label: "Google",
+  label: "Gemini",
   note: "It does not list Ukrainian, Finnish, Lithuanian, Slovenian, Swedish or Thai for its voices. Its voice speaks those too; how well differs.",
   keyPage: "https://aistudio.google.com/api-keys",
   starter: { id: "Kore", name: "Kore" },
   terms: {
     text: "On the free tier Google uses what you send and what it answers to improve its products, and people may read both, so say nothing personal there. With billing on, or in the EEA, Switzerland or the UK, it does not, but keeps them for a limited time to check for misuse. Engine can't see which tier your key has.",
     at: "https://ai.google.dev/gemini-api/terms",
+    brief: {
+      badge: "Free tier: not private",
+      line: "People may read what you send",
+      points: [
+        { title: "Free tier", text: "Google uses what you send and what it answers to improve its products. People may read both, so say nothing personal." },
+        { title: "Billing on, or in the EEA, Switzerland or the UK", text: "Not used to improve products. Kept for a limited time to check for misuse." },
+        { title: "Which one is yours", text: "Engine can't see it. Look in Google AI Studio." },
+      ],
+    },
   },
   refusal: GOOGLE_MODELS.refusal,
   secret: () => "GOOGLE_API_KEY",

@@ -1,18 +1,32 @@
 import type { EngineSettings, MemorySwitches } from "../settings/types.js";
 import { group, row, toggle } from "../ui/ds.js";
+import type { TooltipPoint } from "../ui/index.js";
+
+interface MemorySwitch {
+  key: keyof MemorySwitches;
+  label: string;
+  line: Readonly<Record<"on" | "off", string>>;
+  points: readonly TooltipPoint[];
+}
 
 export const MEMORY_SWITCHES = [
   {
     key: "facts",
     label: "Remember facts about me",
-    hint: "Engine notices things like your name or your plans and uses them later.",
+    line: { off: "Like your name or your plans", on: "Like your name or your plans" },
+    points: [{ title: "What it does", text: "Engine notices things like your name or your plans and uses them later." }],
   },
   {
     key: "summaries",
     label: "Summarise my days",
-    hint: "So a long conversation keeps its thread, and you can ask “What did I do last Tuesday?” Your AI gets your conversations to write the summaries and a short page of what matters now, and reads that page with every message. Both are saved on this Mac. If you turn this off, the page is erased.",
+    line: { off: "Your AI reads your conversations", on: "Turning off erases the current page" },
+    points: [
+      { title: "Why", text: "A long conversation keeps its thread, and you can ask “What did I do last Tuesday?”" },
+      { title: "Who reads what", text: "Your AI gets your conversations to write the summaries and a short page of what matters now, and reads that page with every message." },
+      { title: "Where they are kept", text: "Both are saved on this Mac. If you turn this off, the page is erased." },
+    ],
   },
-] as const satisfies readonly { key: keyof MemorySwitches; label: string; hint: string }[];
+] as const satisfies readonly MemorySwitch[];
 
 export type MemoryAnswer = Partial<Record<keyof MemorySwitches, "on" | "off">> & { confirmed?: true };
 
@@ -59,12 +73,26 @@ export function createMemoryStep(): MemoryStep {
       const text = document.createElement("p");
       text.className = "ob-text";
       text.textContent = "Both use your AI in the background, so your provider may charge you. You can change this in Settings.";
-      const rows = MEMORY_SWITCHES.map(({ key, label, hint }) => {
-        const control = toggle({ checked: shown(key) === "on", onChange: (on) => { picked = { ...picked, [key]: on ? "on" : "off" }; } });
+      const rows = MEMORY_SWITCHES.map(({ key, label, line }) => {
+        const control = toggle({ checked: shown(key) === "on", onChange: (on) => {
+          picked = { ...picked, [key]: on ? "on" : "off" };
+          if (sub) sub.textContent = line[shown(key)];
+        } });
         control.name = `memory-${key}`;
-        return row({ label, sub: hint, control });
+        const el = row({ label, sub: line[shown(key)], control });
+        const sub = el.querySelector(".ds-row-sub");
+        return el;
       });
-      body.append(title, text, group({ foot: "With both off, your conversation is still kept, but Engine saves no facts, even if you ask." }, rows));
+      const details = document.createElement("div");
+      details.append(...MEMORY_SWITCHES.map(({ label, points }) => {
+        const p = document.createElement("p");
+        p.className = "ob-fine";
+        const name = document.createElement("strong");
+        name.textContent = `${label}. `;
+        p.append(name, points.map(({ text: said }) => said).join(" "));
+        return p;
+      }));
+      body.append(title, text, group({ foot: "With both off, your conversation is still kept, but Engine saves no facts, even if you ask." }, rows), details);
     },
     confirm(): void {
       picked = { ...picked, confirmed: true };

@@ -43,7 +43,7 @@ const DOES: Readonly<Record<VoicePart, (voice: VoiceSettings, s: VoiceServiceVie
   listens: canHear,
   speaks: (voice, s) => canSpeak(voice, s) && s.starter !== undefined,
 };
-const speechGoesTo = (service: string): string => `What Engine says aloud goes to ${service}.`;
+export const speechGoesTo = (service: string): string => `What Engine says aloud goes to ${service}.`;
 const CLOUD_PART = { listens: "hear", speaks: "speak" } as const;
 
 function serviceNow(voice: VoiceSettings, services: readonly VoiceServiceView[], part: VoicePart): VoiceServiceView | undefined {
@@ -205,14 +205,19 @@ export interface PartRow {
   id: string;
   title: string;
   line: string;
+  short: string;
+  now?: string;
   isUnder?: true;
   isOn?: boolean;
   pick?: { value: string; options: DropdownOption[] };
 }
 
 const TITLES: Readonly<Record<Part, string>> = { thinks: "Thinks", listens: "Listens", speaks: "Speaks", remembers: "Remembers" };
+const SENDS: Readonly<Record<Part, string>> = { thinks: "Sends messages, rules and memory", listens: "Sends your voice", speaks: "Sends Engine's answers", remembers: "Sends talks and facts" };
+const GETS: Readonly<Record<VoicePart, string>> = { listens: "gets your voice", speaks: "gets Engine's answers" };
 const LACKS: Readonly<Record<VoicePart, string>> = { listens: "can't listen", speaks: "can't speak" };
 
+const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 const keepsDoing = (now = ""): string => `${now} keeps doing this`;
 const MANUAL_TOO = "In Voice, Manual will use it too";
 
@@ -273,21 +278,27 @@ export function partRows(k: Known, offer: Offer, choice: Choice): PartRow[] {
   function switched(part: Part): PartRow {
     const now = nowName(k, part);
     const on = isOn(view, offer, choice, part);
-    const row = { id: part, title: TITLES[part] };
+    const row = { id: part, title: TITLES[part], short: SENDS[part], ...(now === undefined ? {} : { now }) };
     const offered = `${newName(offer, part)}${now === undefined ? "" : ` instead of ${now}`}`;
-    if (part === "remembers" && followsThinking(view) && on) return { ...row, line: `${offer.model.name}. It follows the model that thinks` };
-    if (part === "listens" && on) return { ...row, isOn: on, line: say(offered, toGet(k, [], helpersOf(k)) && `Engine needs ${toGet(k, [], helpersOf(k)) ?? ""} to hear when you talk`) };
+    if (part === "remembers" && followsThinking(view) && on) return { ...row, short: "Follows the model that thinks", line: `${offer.model.name}. It follows the model that thinks` };
+    if (part === "listens" && on) {
+      const size = toGet(k, [], helpersOf(k));
+      return { ...row, isOn: on, short: size === undefined ? row.short : `Sends voice. ${size}`, line: say(offered, size && `Engine needs ${size} to hear when you talk`) };
+    }
     if ((part === "listens" || part === "speaks") && !on && change !== undefined) {
       const [table, size] = standInNotes(part);
-      return { ...row, isOn: on, line: say(offered, table === undefined && size === undefined ? undefined : keepsDoing(now), table, size) };
+      return { ...row, isOn: on, short: size === undefined ? row.short : `Stays here. ${size}`, line: say(offered, table === undefined && size === undefined ? undefined : keepsDoing(now), table, size) };
     }
     return { ...row, isOn: on, line: offered };
   }
 
   function lacking(part: VoicePart): PartRow {
     const line = `${service.label} ${LACKS[part]}`;
-    if (change === undefined) return { id: part, title: TITLES[part], line: say(line, keepsDoing(nowName(k, part))) };
-    return { id: part, title: TITLES[part], line: say(`${line}, so this does`, ...standInNotes(part)), pick: { value: change[part], options: standIns(k, offer, part, change[part]) } };
+    const short = capital(LACKS[part]);
+    if (change === undefined) return { id: part, title: TITLES[part], short, line: say(line, keepsDoing(nowName(k, part))) };
+    const [table, size] = standInNotes(part);
+    const another = k.services.find((s) => SERVICE + s.id === change[part])?.label ?? (change[part] === NOW ? serviceNow(voice, k.services, part)?.label : undefined);
+    return { id: part, title: TITLES[part], short: `${short}. ${another === undefined ? (size ?? "This does it instead") : `${another} ${GETS[part]}`}`, line: say(`${line}, so this does`, table, size), pick: { value: change[part], options: standIns(k, offer, part, change[part]) } };
   }
 
   function languageRow(l: VoiceLanguage, speaker: VoiceServiceView): PartRow {
@@ -296,56 +307,64 @@ export function partRows(k: Known, offer: Offer, choice: Choice): PartRow[] {
     const own = { value: SERVICE + speaker.id, label: `${speaker.label}'s voice ${speaker.starter?.name ?? ""}`, note: speechGoesTo(speaker.label) };
     const note = isUnlisted(speaker, l) ? unlistedNote(speaker.label) : undefined;
     const line = model === undefined ? say(note, `Its voice speaks it${note === undefined ? "" : " anyway"}`) : say(note, "This speaks it", speaksWith(voice, l) === model ? undefined : MANUAL_TOO, toGet(k, [model]));
-    return { id: l, title: LANGUAGE_PACKS[l].english, line, isUnder: true, pick: { value: model === undefined ? own.value : MODEL + model, options: [own, ...locals.map((m) => modelOption(k, m.id))] } };
+    const size = model === undefined ? undefined : toGet(k, [model]);
+    const short = `${note === undefined ? "" : "Not listed. "}${size ?? (model === undefined ? "Its voice speaks it" : "This speaks it")}`;
+    return { id: l, title: LANGUAGE_PACKS[l].english, line, short, isUnder: true, pick: { value: model === undefined ? own.value : MODEL + model, options: [own, ...locals.map((m) => modelOption(k, m.id))] } };
   }
 
   return PARTS.flatMap((part): PartRow[] => {
     const isVoicePart = part === "listens" || part === "speaks";
-    const row = offer.uses.has(part) ? { id: part, title: TITLES[part], line: `${nowName(k, part) ?? service.label} does this already` }
+    const row = offer.uses.has(part) ? { id: part, title: TITLES[part], short: SENDS[part], now: nowName(k, part) ?? service.label, line: `${nowName(k, part) ?? service.label} does this already` }
       : isVoicePart && !DOES[part](voice, service) ? lacking(part)
       : offer.can.has(part) ? switched(part)
-      : { id: part, title: TITLES[part], line: FORCED[part] ?? "" };
+      : { id: part, title: TITLES[part], short: "An environment variable decides this", line: FORCED[part] ?? "" };
     const { speaker } = change ?? {};
     return [row, ...(part === "speaks" && speaker !== undefined ? ownRowLanguages(voice, speaker).map((l) => languageRow(l, speaker)) : [])];
   });
 }
 
+export interface Fact {
+  title: string;
+  text: string;
+}
+
 export interface Consent {
   sent: string;
-  details: string[];
+  facts: Fact[];
   terms: (ServiceTerms & { label: string })[];
 }
 
 const SENT: Readonly<Record<Part, string>> = { thinks: "your messages", listens: "your voice", speaks: "what Engine says aloud", remembers: "the talks and facts Engine remembers" };
-const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
+
+export const whenItThinks = (view: SettingsView, isMemoryApart: boolean): Fact[] => [
+  { title: "When it thinks", text: `With your messages go your rules, what Engine remembers about you and your past days, and what it reads to answer${isMemoryApart ? ", even with Remembers off" : ""}.` },
+  { title: "Tasks and rituals", text: "Tasks and rituals use the model that thinks, so what they read goes there too." },
+  ...(view.settings.voice.enabled ? [{ title: "People or a TV nearby", text: "While Engine listens, words it hears from other people or a TV can go there as text too." }] : []),
+];
 
 export function consentFor(k: Known, offer: Offer, choice: Choice): Consent {
   const on = partsOn(k.view, offer, choice);
-  if (on.length === 0) return { sent: "Nothing is switched on, so nothing goes anywhere.", details: [], terms: [] };
+  if (on.length === 0) return { sent: "Nothing is switched on, so nothing goes anywhere.", facts: [], terms: [] };
   const { label } = offer.service;
   const change = voiceChange(k, offer, choice);
   const another = (part: VoicePart): VoiceServiceView | undefined => k.services.find((s) => s.id !== offer.service.id && SERVICE + s.id === change?.[part]);
   const [ears, speaker] = [another("listens"), another("speaks")];
   const isMany = on.length > 1 || on[0] === "thinks" || on[0] === "remembers";
+  const facts: Fact[] = [
+    ...(on.includes("thinks") ? whenItThinks(k.view, offer.can.has("remembers") && !on.includes("remembers")) : []),
+    ...(change !== undefined && !k.view.settings.voice.enabled ? [{ title: "While Voice is off", text: "Voice is off now. Listening and speaking start when Voice is on." }] : []),
+    { title: "Before you press", text: "Nothing changes until you press the button." },
+  ];
   return {
     sent: [
       `${capital(listed(on.map((p) => SENT[p])))} will go to ${label} and ${isMany ? "are" : "is"} paid with your key.`,
       ...(ears === undefined ? [] : [voiceGoesTo(ears.label)]),
       ...(speaker === undefined ? [] : [speechGoesTo(speaker.label)]),
     ].join(" "),
-    details: [
-      ...(on.includes("thinks") ? [
-        `With your messages go your rules, what Engine remembers about you and your past days, and what it reads to answer${offer.can.has("remembers") && !on.includes("remembers") ? ", even with Remembers off" : ""}.`,
-        "Tasks and rituals use the model that thinks, so what they read goes there too.",
-        ...(k.view.settings.voice.enabled ? ["While Engine listens, words it hears from other people or a TV can go there as text too."] : []),
-      ] : []),
-      ...(change !== undefined && !k.view.settings.voice.enabled ? ["Voice is off now. Listening and speaking start when Voice is on."] : []),
-      "Nothing changes until you press the button.",
-    ],
+    facts,
     terms: [...new Set([offer.service, ears, speaker])].flatMap((s) => (s?.terms === undefined ? [] : [{ ...s.terms, label: s.label }])),
   };
 }
-
 
 export function doesNow(view: SettingsView, { uses }: Offer): string {
   const { enabled } = view.settings.voice;

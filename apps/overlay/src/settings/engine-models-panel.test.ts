@@ -72,6 +72,19 @@ test("lists Engine's models with size and licence; only a vetted one says Recomm
   expect(rows.every((r) => r.querySelector('[data-action="engine-download"]')?.textContent === "Download")).toBe(true);
 });
 
+test("the same search again keeps the rows, and with them the button under the pointer or the keyboard", async () => {
+  const { el } = mount(fakeDaemon({ get: () => json(200, viewWith({})) }).api);
+  panel!.refresh();
+  await flush();
+  const press = el.querySelector<HTMLElement>('[data-action="engine-download"]')!;
+  press.focus();
+  panel!.search("");
+  expect(document.activeElement).toBe(press);
+  panel!.search("b");
+  panel!.search("b");
+  expect([...el.querySelectorAll<HTMLElement>(".em-row")].map((r) => r.dataset["model"])).toEqual(["b"]);
+});
+
 test("Download asks for the model, shows progress while it runs, and reports when it is in Engine", async () => {
   let now: EngineModelsView = viewWith({});
   const d = fakeDaemon({

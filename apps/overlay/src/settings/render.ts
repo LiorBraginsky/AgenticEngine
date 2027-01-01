@@ -1,5 +1,5 @@
 import { button } from "../ui/index.js";
-import { h, section } from "./dom.js";
+import { h, put, section } from "./dom.js";
 import { PAGE_IDS, type PageId } from "./page-list.js";
 import { PAGES } from "./pages/index.js";
 import type { EngineSettings, SettingsView } from "./types.js";
@@ -31,7 +31,12 @@ function toast(ui: UiState, cb: Callbacks): HTMLElement {
   if (t) {
     box.dataset["kind"] = t.kind;
     box.appendChild(h("span", { className: "st-toast-text", text: t.text }));
-    if (t.kind === "saved") box.appendChild(button("Undo", { kind: "plain", tight: true, onClick: () => cb.undo(), attrs: { "data-action": "undo" } }));
+    if (t.more) {
+      box.dataset["more"] = "";
+      const about = h("span", { className: "hint", text: t.more.text, attrs: { id: "st-toast-more" } });
+      box.append(about, button(t.more.label, { kind: "plain", tight: true, onClick: () => cb.more?.(), attrs: { name: "toast-more", "aria-describedby": about.id } }));
+    }
+    if (t.kind === "saved") box.appendChild(button("Undo", { kind: "plain", tight: true, onClick: () => cb.undo(), attrs: { name: "toast-undo", "data-action": "undo" } }));
     if (t.discard) box.appendChild(button("Discard", { kind: "plain", tight: true, onClick: () => cb.discard(), attrs: { "data-action": "discard" } }));
   }
   if (ui.issues.length) {
@@ -44,8 +49,14 @@ function toast(ui: UiState, cb: Callbacks): HTMLElement {
 export function updateToast(root: HTMLElement, ui: UiState, cb: Callbacks): void {
   const old = root.querySelector("[data-toast]");
   const next = toast(ui, cb);
+  const held = old?.contains(document.activeElement) === true ? document.activeElement?.getAttribute("name") : undefined;
   if (old) old.replaceWith(next);
   else root.appendChild(next);
+  if (held === undefined) return;
+  const buttons = [...next.querySelectorAll("button")];
+  const button = buttons.find((b) => b.getAttribute("name") === held) ?? buttons[0];
+  if (button === undefined) cb.goBack?.();
+  else button.focus({ preventScroll: true });
 }
 
 export function pageHost(root: HTMLElement, id: PageId): HTMLElement {
@@ -59,10 +70,10 @@ export function pageHost(root: HTMLElement, id: PageId): HTMLElement {
 }
 
 export function render(root: HTMLElement, view: SettingsView | null, draft: EngineSettings | null, ui: UiState, cb: Callbacks): void {
-  const put = (host: Element | null, cards: readonly (HTMLElement | null)[]): void => host?.replaceChildren(...cards.filter((c) => c !== null));
+  const show = (host: Element | null, cards: readonly (HTMLElement | null)[]): void => { if (host !== null) put(host, cards.filter((c) => c !== null)); };
   for (const id of PAGE_IDS) {
-    put(pageHost(root, id).querySelector(`[data-cards="${id}"]`), view && draft ? (PAGES[id].cards?.(view, draft, ui, cb) ?? []) : []);
+    show(pageHost(root, id).querySelector(`[data-cards="${id}"]`), view && draft ? (PAGES[id].cards?.(view, draft, ui, cb) ?? []) : []);
   }
-  put(root.querySelector('[data-cards="status"]'), [statusSection(view, ui)]);
+  show(root.querySelector('[data-cards="status"]'), [statusSection(view, ui)]);
   updateToast(root, ui, cb);
 }

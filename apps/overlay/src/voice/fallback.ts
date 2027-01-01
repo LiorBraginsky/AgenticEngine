@@ -9,12 +9,22 @@ const DONE_MS = 2_500;
 const POLL_MS = 1_000;
 const WATCH_MS = 5_000;
 
+const bare = (label: string): string => label.replace(/ \([^)]*\)$/, "");
+
+function serviceTrouble(label: string, why: string): string | undefined {
+  const [who, ...rest] = why.split(" ");
+  if (who !== "its" && who !== "it") return undefined;
+  return `${label}${who === "its" ? "'s" : ""} ${rest.join(" ")}.`;
+}
+
 const labelOf = (view: VoiceModelsView, id: string): string => view.models.find((m) => m.id === id)?.label ?? id;
 
 export function fallbackText(view: VoiceModelsView, f: VoiceFallbackView): { stands: string | null; reason: string } {
   const label = f.label ?? labelOf(view, f.model);
   const files = view.states[f.model]?.state;
+  const trouble = f.label === undefined ? undefined : serviceTrouble(label, f.why);
   const reason = files !== undefined && !ON_DISK.has(files) ? `${label} is not downloaded yet.`
+    : trouble !== undefined ? trouble
     : f.during === "speaking" ? `${label} stopped while speaking (${f.why}).`
     : `${label} did not load (${f.why}).`;
   return { stands: f.fallback === null ? null : labelOf(view, f.fallback), reason };
@@ -51,7 +61,7 @@ export function createFallbackSlots(retry: (model: string) => void, languageOf?:
       ]),
       again,
     );
-    if (focused) again.focus();
+    if (focused) again.focus({ preventScroll: true });
   }
 
   return {
@@ -92,7 +102,7 @@ export async function createFallbackCard(model: string, deps: FallbackCardDeps):
 
   const card = el("div", "rule-note");
   card.dataset["kind"] = "voice-fallback";
-  const head = el("p", "rule-note-head", [`I speak with the ${words.stands} for now`]);
+  const head = el("p", "rule-note-head", [`${bare(words.stands)} speaks for now`]);
   const text = el("p", "rule-note-text", [words.reason]);
   const problem = el("p", "rule-note-problem");
   problem.hidden = true;

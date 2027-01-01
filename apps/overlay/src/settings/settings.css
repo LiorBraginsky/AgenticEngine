@@ -34,9 +34,12 @@ main[data-tab="general"] [data-tab]:not([data-tab="general"]),
 main[data-tab="look"] [data-tab]:not([data-tab="look"]),
 main[data-tab="voice"] [data-tab]:not([data-tab="voice"]),
 main[data-tab="models"] [data-tab]:not([data-tab="models"]),
+main[data-tab="thinks"] [data-tab]:not([data-tab="thinks"]),
+main[data-tab="get-models"] [data-tab]:not([data-tab="get-models"]),
 main[data-tab="connect"] [data-tab]:not([data-tab="connect"]),
 main[data-tab="service"] [data-tab]:not([data-tab="service"]),
 main[data-tab="service-key"] [data-tab]:not([data-tab="service-key"]),
+main[data-tab="service-data"] [data-tab]:not([data-tab="service-data"]),
 main[data-tab="connectors"] [data-tab]:not([data-tab="connectors"]),
 main[data-tab="memory"] [data-tab]:not([data-tab="memory"]),
 main[data-tab="permissions"] [data-tab]:not([data-tab="permissions"]),
@@ -47,7 +50,9 @@ main[data-tab="now"] [data-tab]:not([data-tab="now"]),
 main[data-tab="history"] [data-tab]:not([data-tab="history"]),
 main[data-tab="facts"] [data-tab]:not([data-tab="facts"]),
 main[data-tab="rules"] [data-tab]:not([data-tab="rules"]),
-main[data-tab="voice-models"] [data-tab]:not([data-tab="voice-models"]) { display: none !important; }
+main[data-tab="listens"] [data-tab]:not([data-tab="listens"]) { display: none !important; }
+main[data-tab="speaks"] [data-tab]:not([data-tab="speaks"]) { display: none !important; }
+main[data-tab="get-voice"] [data-tab]:not([data-tab="get-voice"]) { display: none !important; }
 
 .card { background: none; border: 0; padding: 0; margin: 0; }
 .card-head { display: flex; align-items: center; justify-content: space-between; gap: var(--ds-space-4); min-height: var(--ds-ctl-h); padding-bottom: 4px; }
@@ -74,6 +79,8 @@ main[data-tab="voice-models"] [data-tab]:not([data-tab="voice-models"]) { displa
   z-index: 5;
 }
 .st-toast[hidden] { display: none; }
+.st-toast[data-more] { justify-content: flex-end; }
+.st-toast[data-more] > :is(.st-toast-text, .hint) { flex: 1 0 100%; }
 .st-toast[data-kind="error"] { color: var(--ds-bad); }
 
 h3 { font: 600 var(--ds-text-body)/1.3 var(--ds-font); margin: 0; }

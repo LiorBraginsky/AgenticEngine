@@ -117,7 +117,7 @@ export function filesWithBuildPaths(app: string, { home, repo }: BuildPlace): st
 const LICENCE_FILE = /licen[cs]e|^(?:notice|credits)(?:\.|$)/i;
 const WITH_LICENCES = ["apps/overlay/src", "packages/voice-worker"];
 export const LICENCES_DIR = "target/licenses";
-const IN_APP = "Contents/Resources/licenses";
+export const LICENCES_IN_APP = "Contents/Resources/licenses";
 
 export function licenceFiles(repo: string): string[] {
   const inside = WITH_LICENCES.flatMap((dir) => filesUnder(join(repo, dir))).filter((file) => LICENCE_FILE.test(basename(file)) && !/\.(?:ts|css)$/.test(file));
@@ -135,7 +135,7 @@ export function gatherLicences(repo: string, srcTauri: string): void {
 
 export function licencesMissingIn(app: string, repo: string): string[] {
   return licenceFiles(repo).filter((file) => {
-    const carried = join(app, IN_APP, file);
+    const carried = join(app, LICENCES_IN_APP, file);
     return !pathExists(carried) || readText(carried) !== readText(join(repo, file));
   });
 }

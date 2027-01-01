@@ -162,6 +162,118 @@ test("a service chosen on Listens offers its voice in the same notice, and one U
   expect(await voice()).toEqual(before);
 }, T);
 
+test("a switch on the page of a service saves at once, keeps the focus, is still on after Back, and Undo restores what was there", async () => {
+  const e = (engine = await startFull({ voice: { enabled: true, mode: "easy", tts: { default: "macos-say", languages: {} } } }));
+  const { catalog } = (await engineApi<SettingsView>(e, "GET", "/settings")).body;
+  const paid = catalog.providers.find((p) => p.connection === "api-key" && p.suggestedModels.length > 1)!.keyProvider!;
+  await fakeVoice(e, { services: [{ id: "northwind", label: "Northwind", keyProvider: paid, hears: true, speaks: false, listsVoices: false, key: "present", connected: false }] });
+  const s = await modelsPage(e);
+  await s.setViewportSize({ width: 640, height: 480 });
+  const saved = async () => (await engineApi<SettingsView>(e, "GET", "/settings")).body.settings;
+  const before = await saved();
+  const service = s.locator(`[name="open ${paid}"]`);
+  await service.click();
+  const listens = s.locator('[name="one-key listens"]');
+  await listens.focus();
+  await s.keyboard.press("Space");
+  await s.getByText(/listens now\.$/).waitFor();
+  expect((await saved()).voice).toMatchObject({ mode: "cloud", cloud: { hear: { service: "northwind" } } });
+  expect([await listens.isChecked(), await isFocused(listens)()]).toEqual([true, true]);
+  expect(await s.locator("#settings-main").evaluate((n) => n.scrollWidth <= n.clientWidth)).toBe(true);
+  await s.locator("#settings-back").click();
+  await service.click();
+  await listens.waitFor();
+  expect(await listens.isChecked()).toBe(true);
+  await s.locator('[name="one-key-back"]').press("Enter");
+  await s.getByText("Undone.").waitFor();
+  expect([await saved(), await listens.isChecked()]).toEqual([before, false]);
+  await waitFor("the switch focused", isFocused(listens));
+}, T);
+
+const overlap = (one: Locator, other: Locator) => async (): Promise<boolean> => {
+  const [a, b] = [await one.boundingBox(), await other.boundingBox()];
+  if (a === null || b === null) throw new Error("not in the page");
+  return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+};
+
+test.each([[640, 480], [960, 640]])("at %i x %i the notice after a press covers neither the switch that was pressed nor the download it brought", async (width, height) => {
+  const e = (engine = await startFull({ voice: { enabled: true, mode: "easy", tts: { default: "macos-say", languages: {} } } }));
+  const { catalog } = (await engineApi<SettingsView>(e, "GET", "/settings")).body;
+  const paid = catalog.providers.find((p) => p.connection === "api-key" && p.suggestedModels.length > 1)!.keyProvider!;
+  await fakeVoice(e, { services: [{ id: "northwind", label: "Northwind", keyProvider: paid, hears: true, speaks: true, listsVoices: false, key: "present", connected: false, starter: { id: "v1", name: "Ada", languages: ["en"] } }] });
+  const s = await modelsPage(e);
+  await s.setViewportSize({ width, height });
+  await s.locator(`[name="open ${paid}"]`).click();
+  const notice = s.locator(".sp-said");
+  for (const [part, said] of [["thinks", "thinks"], ["listens", "listens"], ["speaks", "speaks"], ["listens", "listens"], ["speaks", "speaks"]] as const) {
+    const flip = s.locator(`[name="one-key ${part}"]`);
+    await flip.evaluate((n) => { n.closest(".sp-row")!.scrollIntoView({ block: "end" }); });
+    await flip.click();
+    await notice.getByText(new RegExp(` ${said}( and remembers)? now`)).waitFor();
+    await waitFor("the switch free", async () => (await flip.getAttribute("aria-busy")) === null || undefined);
+    await notice.locator("button").waitFor();
+    expect([part, await overlap(notice, flip)()]).toEqual([part, false]);
+    for (const button of await s.locator("[data-missing] button").all()) expect([part, await overlap(notice, button)()]).toEqual([part, false]);
+  }
+}, T);
+
+interface Frames { requestAnimationFrame(next: () => void): void }
+interface Watched { seen: Set<string>; stop: boolean }
+
+test.each([[640, 480], [840, 560], [960, 640]])("at %i x %i nothing under the pointer moves when a switch is pressed, taken back or refused", async (width, height) => {
+  const e = (engine = await startFull({ voice: { enabled: true, mode: "easy", tts: { default: "macos-say", languages: { uk: "macos-say" } } } }));
+  const { catalog } = (await engineApi<SettingsView>(e, "GET", "/settings")).body;
+  const paid = catalog.providers.find((p) => p.connection === "api-key" && p.suggestedModels.length > 1)!.keyProvider!;
+  await fakeVoice(e, { services: [{ id: "northwind", label: "Northwind", keyProvider: paid, hears: true, speaks: true, listsVoices: false, key: "present", connected: false, starter: { id: "v1", name: "Ada", languages: ["en"] } }] });
+  let isRefusing = false;
+  await e.context.route((u) => u.pathname === "/settings", (route) => (isRefusing && route.request().method() === "PUT" ? route.fulfill({ status: 400, headers: { "access-control-allow-origin": "*" }, json: { issues: ["voice.cloud: this service did not accept the change, so nothing was saved"] } }) : route.fallback()));
+  const s = await modelsPage(e);
+  await s.setViewportSize({ width, height });
+  await s.locator(`[name="open ${paid}"]`).click();
+  const places = async (act: () => Promise<void>): Promise<string[]> => {
+    const watched = await s.locator("[data-one-key]").evaluateHandle((box) => {
+      const page = globalThis as unknown as Frames;
+      const w: Watched = { seen: new Set(), stop: false };
+      const look = (): void => {
+        w.seen.add([...box.querySelectorAll('[role="switch"]')].map((n) => `${(n.getAttribute("name") ?? "").replace("one-key ", "")} ${Math.round(n.getBoundingClientRect().top)}`).join(", "));
+        if (!w.stop) page.requestAnimationFrame(look);
+      };
+      look();
+      return w;
+    });
+    await act();
+    return watched.evaluate(async (w) => {
+      const page = globalThis as unknown as Frames;
+      await new Promise<void>((resolve) => { page.requestAnimationFrame(() => { page.requestAnimationFrame(() => { resolve(); }); }); });
+      w.stop = true;
+      return [...w.seen];
+    });
+  };
+  const press = async (part: string, said: string): Promise<void> => {
+    const { x, y, width: w, height: h } = (await s.locator(`[name="one-key ${part}"]`).boundingBox())!;
+    await s.mouse.click(x + w / 2, y + h / 2);
+    await s.locator("[data-one-key]").getByText(said).first().waitFor();
+    await waitFor("the switch free", async () => (await s.locator("[data-one-key] [aria-busy]").count()) === 0 || undefined);
+  };
+  await s.locator('[name="one-key listens"]').waitFor();
+  for (const part of ["thinks", "listens", "speaks", "listens", "speaks"]) {
+    await s.locator(`[name="one-key ${part}"]`).evaluate((n) => { n.closest(".sp-row")!.scrollIntoView({ block: "end" }); });
+    const [, ...moved] = await places(() => press(part, ` ${part} now.`));
+    expect([part, ...moved]).toEqual([part]);
+  }
+  await s.locator('[name="one-key-back"]').focus();
+  const [, ...afterUndo] = await places(async () => { await s.keyboard.press("Enter"); await s.getByText("Undone.").waitFor(); });
+  expect(afterUndo).toEqual([]);
+  for (const part of ["listens", "speaks", "listens"]) {
+    await s.locator(`[name="one-key ${part}"]`).evaluate((n) => { n.closest(".sp-row")!.scrollIntoView({ block: "start" }); });
+    const [, ...moved] = await places(() => press(part, ` ${part} now.`));
+    expect(["at the top of the window", part, ...moved]).toEqual(["at the top of the window", part]);
+  }
+  isRefusing = true;
+  const [, ...refused] = await places(() => press("listens", "Not saved. voice.cloud"));
+  expect(refused).toEqual([]);
+}, T);
+
 test("search finds services and models by name, and each leads to its own page", async () => {
   const e = (engine = await startFull());
   const s = await modelsPage(e);
@@ -282,6 +394,40 @@ test("Connect a service is a page: a service connected there is told to work, st
   expect(await s.locator(`[data-item="${id}"]:visible`).count()).toBe(0);
   await s.locator("#settings-back").click();
   await s.locator(`[data-item="${id}"]:visible`).waitFor();
+}, T);
+
+test("right after a key was added, the line that says so gets shorter with Thinks, and the switches stay where they are", async () => {
+  const e = (engine = await startFull());
+  const { catalog } = (await engineApi<SettingsView>(e, "GET", "/settings")).body;
+  const paid = catalog.providers.find((p) => p.connection === "api-key" && p.suggestedModels.length > 1)!.keyProvider!;
+  let isStored = false;
+  const json = async (route: Route, method: string): Promise<void> => {
+    const response = await route.fetch({ url: `http://127.0.0.1:${e.port}/settings`, method });
+    const view = await response.json() as SettingsView;
+    await route.fulfill({ response, json: { ...view, keyEntry: true, status: { ...view.status, keys: view.status.keys.map((k) => (k.provider === paid ? { ...k, state: isStored ? "present" : "missing" } : k)) } } });
+  };
+  await e.context.route((u) => u.pathname === "/settings", (route) => (["GET", "PUT"].includes(route.request().method()) ? json(route, route.request().method()) : route.fallback()));
+  await e.context.route((u) => u.pathname === "/settings/key", (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    isStored = true;
+    return json(route, "GET");
+  });
+  await e.context.route((u) => u.pathname === "/settings/remote-models", (route) => route.fulfill({ json: { reachable: true, models: [] } }));
+  const s = await modelsPage(e);
+  await s.setViewportSize({ width: 640, height: 480 });
+  await s.locator("[data-action=connect]").click();
+  await s.locator(`[data-item="${paid}"]:visible`).click();
+  await s.locator('[name="setup-key"]').fill("only a test");
+  await s.locator('[name="setup-key"]').press("Enter");
+  const connected = s.locator('[data-note="connected"]');
+  await connected.getByText("Nothing answers you until you switch the model").waitFor();
+  const thinks = s.locator('[name="one-key thinks"]');
+  await thinks.scrollIntoViewIfNeeded();
+  const before = await thinks.boundingBox();
+  await thinks.click();
+  await connected.getByText("answers you now").waitFor();
+  await s.getByText(/thinks now\.$/).waitFor();
+  expect(await thinks.boundingBox()).toEqual(before);
 }, T);
 
 test("a model whose key is gone: the band says it, and Add a key opens the page of its own service at the field", async () => {

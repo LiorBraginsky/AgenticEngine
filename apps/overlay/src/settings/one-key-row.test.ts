@@ -3,7 +3,7 @@ import type { VoiceServiceView } from "@agentic/contracts";
 import { pointsIn } from "../ui/tooltip/tooltip.test-util.js";
 import { revisioned } from "./fixtures.test-util.js";
 import type { BrowseModels } from "./one-key-row.js";
-import { EARS_ONLY, modelsView, NORTH, service, TALKING, viewWith } from "./one-key.test-util.js";
+import { modelsView, NORTH, service, TALKING, viewWith } from "./one-key.test-util.js";
 import { openModels, tick } from "./service-page.test-util.js";
 import type { ModelState, SettingsView } from "./types.js";
 
@@ -14,8 +14,6 @@ const json = (status: number, body: unknown): Promise<Response> => Promise.resol
 
 const turned = (value: unknown): unknown =>
   typeof value === "object" && value !== null && !Array.isArray(value) ? Object.fromEntries(Object.entries(value).reverse().map(([k, v]) => [k, turned(v)])) : value;
-
-const ON_OFFER = "Your messages, your voice and what Engine says aloud will go to Northwind and are paid with your key.";
 
 async function openRow({ browse, view = viewWith(), services = [service()], states = {}, canDownload = true }: { browse?: BrowseModels; view?: SettingsView; services?: VoiceServiceView[]; states?: Record<string, ModelState>; canDownload?: boolean } = {}) {
   const engine = revisioned(view);
@@ -41,11 +39,28 @@ async function openRow({ browse, view = viewWith(), services = [service()], stat
   return {
     engine, posts, answers, box, find, c: m.controller, oneKey: m.oneKey, m,
     text: () => box().textContent,
-    line: () => box().querySelector('[data-note="sent"]')?.textContent,
+    said: () => box().querySelector('[role="status"][data-note="said"]')?.textContent,
+    why: () => box().querySelector('[data-note="one-key-failed"]')?.textContent,
+    sight: () => [...box().querySelectorAll(".sp-before")].map((n) => n.textContent),
+    isOn: (part: string): boolean | undefined => (find(`one-key ${part}`) as HTMLInputElement | undefined)?.checked,
     part: (id: string) => box().querySelector<HTMLElement>(`[data-part="${id}"]`),
     short: (id: string) => box().querySelector(`[data-part="${id}"] .field-text > .hint`)?.textContent,
     full: (id: string) => pointsIn(box().querySelector(`[data-part="${id}"]`))[0]?.text,
-    moves: () => pointsIn(box().querySelector('[data-note="moves"]')).map((x) => x.text),
+    points: (id: string) => pointsIn(box().querySelector(`[data-part="${id}"]`)).map((x) => x.text),
+    aside: (id: string) => box().querySelector(`[data-part="${id}"] .sp-now`)?.textContent,
+    hold() {
+      let go = (): void => undefined;
+      const wait = new Promise<void>((resolve) => { go = resolve; });
+      answers.put = async (body) => {
+        await wait;
+        return engine.fetchFn("/settings", { method: "PUT", body: JSON.stringify(body), headers: {} });
+      };
+      return async (): Promise<void> => {
+        delete answers.put;
+        go();
+        await tick();
+      };
+    },
     gets: () => {
       m.went.length = 0;
       m.card("service").querySelector<HTMLElement>(`[name="sent ${NORTH}"]`)!.click();
@@ -63,23 +78,23 @@ async function openRow({ browse, view = viewWith(), services = [service()], stat
   };
 }
 
-async function pickPokka(p: Awaited<ReturnType<typeof openRow>>): Promise<void> {
-  await p.press("one-key uk");
-  [...document.querySelectorAll<HTMLElement>('.dd-panel[data-open] [role="option"]')].find((n) => n.textContent.includes("Pokka"))!.click();
+async function pick(p: Awaited<ReturnType<typeof openRow>>, name: string, label: string): Promise<void> {
+  await p.press(name);
+  [...document.querySelectorAll<HTMLElement>('.dd-panel[data-open] [role="option"]')].find((n) => n.textContent.includes(label))!.click();
   await tick();
 }
 
-test("the page of a service lists what it can do, all of it at once; turning a part on or off saves nothing", async () => {
+const SPEAKS_ON = { mode: "cloud" as const, cloud: { services: ["north"], speak: { service: "north", voice: "v1", name: "Ada" } } };
+const MISSING: ModelState = { state: "missing", bytes: 0 };
+const plain = (value: unknown): unknown => JSON.parse(JSON.stringify(value));
+
+test("the page of a service lists what it can do, each with a switch that shows what is true now", async () => {
   const p = await openRow();
   expect(p.box().querySelector("h2")?.textContent).toBe("What Northwind does for you");
-  expect([...p.box().querySelectorAll<HTMLElement>("[data-part] .field-label")].map((n) => n.textContent)).toEqual(["Thinks", "Listens", "Speaks", "Ukrainian", "Remembers"]);
-  expect([...p.box().querySelectorAll<HTMLInputElement>('[role="switch"]')].map((n) => n.checked)).toEqual([true, true, true, false]);
+  expect([...p.box().querySelectorAll<HTMLElement>("[data-part] .field-label")].map((n) => n.textContent)).toEqual(["Thinks", "Listens", "Speaks", "Remembers"]);
+  expect([...p.box().querySelectorAll<HTMLInputElement>('[role="switch"]')].map((n) => n.checked)).toEqual([false, false, false, false]);
   expect(p.box().querySelectorAll(".ds-disclosure")).toHaveLength(0);
-  await p.press("one-key speaks");
-  expect([p.find("one-key-apply")?.textContent, document.activeElement === p.find("one-key speaks")]).toEqual(["Use Northwind for these 2", true]);
-  for (const part of ["thinks", "listens"]) await p.press(`one-key ${part}`);
-  expect([p.find("one-key-apply"), p.line(), p.moves()]).toStrictEqual([undefined, "Nothing is switched on, so nothing goes anywhere.", []]);
-  expect(p.engine.puts).toEqual([]);
+  expect([p.find("one-key-back"), p.said(), p.engine.puts]).toStrictEqual([undefined, "", []]);
 });
 
 test("a service that has no voice lists only what it can do", async () => {
@@ -87,112 +102,205 @@ test("a service that has no voice lists only what it can do", async () => {
   p.m.open(TALKING.split(":")[0]!);
   await tick();
   expect([...p.box().querySelectorAll<HTMLElement>("[data-part] .field-label")].map((n) => n.textContent)).toEqual(["Thinks", "Remembers"]);
-  expect([p.find("one-key-apply"), p.box().querySelector('[role="switch"]')]).toStrictEqual([undefined, null]);
-  expect(p.full("thinks")).toContain("does this already");
+  expect([p.isOn("thinks"), p.isOn("remembers")]).toStrictEqual([true, undefined]);
+  expect(p.short("remembers")).toBe("Follows the model that thinks");
 });
 
-test("before the press the page names every setting that will change, what is sent and the data terms", async () => {
+test("before a press each row says what goes out, who does it now and all that will change", async () => {
   const p = await openRow();
   for (const n of p.box().querySelectorAll<HTMLElement>('[role="switch"]')) {
     expect(document.getElementById(n.getAttribute("aria-labelledby") ?? "")?.textContent).toBe(n.closest("[data-part]")?.querySelector(".field-label")?.textContent ?? "-");
     expect(document.getElementById(n.getAttribute("aria-describedby") ?? "")?.textContent).not.toBe("");
   }
-  expect(p.find("one-key uk")?.getAttribute("aria-label")).toBe("Speaks Ukrainian: Northwind's voice Ada");
-  expect(p.line()).toBe(ON_OFFER);
   const now = "claude-sonnet-4-6";
-  expect(p.moves()).toEqual(["Voice setup moves from Easy to Cloud.", `Memory stays with ${now}. Its setting changes from Same as talking to ${now}.`, "North Big joins My models."]);
-  expect(p.box().querySelector('[data-note="moves"] .hint')?.textContent).toBe("This turns Easy off");
+  expect(["thinks", "listens", "speaks", "remembers"].map((id) => [p.short(id), p.aside(id)])).toEqual([
+    ["Sends messages, rules and memory", now], ["Sends your voice", "Whisper large-v3-turbo"], ["Sends answers. Ukrainian not listed", "Pokka"], ["Sends talks and facts", now],
+  ]);
+  expect(p.points("thinks")).toEqual([`North Big instead of ${now}.`, `Memory stays with ${now}. Its setting changes from Same as talking to ${now}.`, "North Big joins My models."]);
+  expect(p.points("listens")).toContain("Voice setup moves from Easy to Cloud.");
+  expect(p.sight()).toEqual(["Listens and Speaks turn Easy off", "Paid with your key"]);
   expect(p.gets().some((x) => x.startsWith("With your messages go your rules, what Engine remembers about you"))).toBe(true);
   expect(p.gets().at(-1)).toBe("Northwind keeps recordings for 9 days. Northwind data terms");
-  expect(p.box().querySelector('[data-note="moves"]')!.compareDocumentPosition(p.find("one-key-apply")!) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
-  await p.press("one-key thinks");
-  expect(p.moves()).toEqual(["Voice setup moves from Easy to Cloud."]);
   p.m.card("service").querySelector<HTMLElement>(`[name="sent ${NORTH}"]`)!.click();
   p.m.card("service-data").querySelector<HTMLElement>('[name="terms Northwind"]')!.click();
   await tick();
   expect(p.posts.map((x) => x.body)).toEqual([{ url: "https://north.invalid/data" }]);
 });
 
-test("what was named before the press is what the press changes, and nothing else", async () => {
-  const p = await openRow();
-  const { voice, models, ...rest } = structuredClone(p.engine.get());
-  await p.press("one-key-apply");
-  const after = p.engine.get();
-  expect(after).toMatchObject({ ...rest, myModels: [{ ref: TALKING }, { ref: "north:big" }] });
-  expect([voice.mode, after.voice.mode, models.memory, after.models.memory]).toEqual(["easy", "cloud", null, TALKING]);
-});
-
-test("one yes is one save; the page then says what the key does and puts it back exactly", async () => {
+test("one press is one save: the switch keeps the focus, the page says what changed, and Undo puts it back exactly", async () => {
   const p = await openRow();
   const before = structuredClone(p.engine.get());
-  await p.press("one-key-apply");
+  await p.press("one-key listens");
   expect(p.engine.puts.map((x) => x.status)).toEqual([200]);
-  expect(p.engine.get()).toMatchObject({ models: { brain: "north:big", memory: TALKING }, voice: { mode: "cloud", enabled: true } });
-  expect(p.line()).toBe("Thinks, listens and speaks for you.");
-  expect(p.find("one-key-apply")).toBeUndefined();
-  expect(document.activeElement).toBe(p.find("one-key-back")!);
+  expect(p.engine.get()).toMatchObject({ models: before.models, voice: { mode: "cloud", enabled: true, cloud: { hear: { service: "north" } } } });
+  expect(p.engine.get().voice.cloud).not.toHaveProperty("speak");
+  expect([p.said(), p.isOn("listens"), p.isOn("speaks")]).toEqual(["Northwind listens now.", true, false]);
+  expect(document.activeElement).toBe(p.find("one-key listens")!);
+  expect(p.aside("listens")).toBe("Off: Whisper large-v3-turbo");
   await p.press("one-key-back");
   expect(p.engine.get()).toEqual(before);
-  expect(p.line()).toBe(ON_OFFER);
+  expect([p.said(), p.isOn("listens"), p.find("one-key-back")]).toStrictEqual(["Undone.", false, undefined]);
+  expect(document.activeElement).toBe(p.find("one-key listens")!);
 });
 
-test("Put back goes away once something it would restore was changed elsewhere", async () => {
+test("a job switched on stays on after the page was left, and Undo still puts back exactly what was there", async () => {
   const p = await openRow();
-  await p.press("one-key-apply");
+  const before = structuredClone(p.engine.get());
+  await p.press("one-key listens");
+  p.m.open(TALKING.split(":")[0]!);
+  await tick();
+  expect(p.find("one-key-back")).toBeUndefined();
+  p.m.open(NORTH);
+  await tick();
+  expect([p.isOn("listens"), p.said(), p.engine.get().voice.cloud?.hear?.service]).toEqual([true, "Northwind listens now.", "north"]);
+  await p.press("one-key-back");
+  expect(p.engine.get()).toEqual(before);
+});
+
+test("leaving before a slow answer comes saves the press too, and says it only on the page of that service", async () => {
+  const p = await openRow();
+  const answer = p.hold();
+  await p.press("one-key listens");
+  p.m.open(TALKING.split(":")[0]!);
+  await answer();
+  expect([p.engine.get().voice.mode, p.said(), p.find("one-key-back")]).toStrictEqual(["cloud", "", undefined]);
+  p.m.open(NORTH);
+  await tick();
+  expect([p.isOn("listens"), p.said()]).toEqual([true, "Northwind listens now."]);
+});
+
+test("the same switch takes a job back as well, to what did it before", async () => {
+  const p = await openRow();
+  const before = structuredClone(p.engine.get());
+  await p.press("one-key thinks");
+  expect(p.engine.get().models).toEqual({ brain: "north:big", fast: "north:big", memory: TALKING });
+  await p.press("one-key thinks");
+  expect(plain(p.engine.get())).toEqual(plain(before));
+  expect(p.said()).toBe("claude-sonnet-4-6 thinks now.");
+  await p.press("one-key-back");
+  expect(p.engine.get().models.brain).toBe("north:big");
+});
+
+test("two quick presses of one switch end as the last one says", async () => {
+  const p = await openRow();
+  const before = structuredClone(p.engine.get());
+  const answer = p.hold();
+  await p.press("one-key listens");
+  expect([p.isOn("listens"), p.find("one-key listens")?.getAttribute("aria-busy")]).toEqual([true, "true"]);
+  await p.press("one-key listens");
+  expect(p.isOn("listens")).toBe(false);
+  expect(p.find("one-key-back")).toBeUndefined();
+  await answer();
+  expect(plain(p.engine.get())).toEqual(plain(before));
+  expect([p.isOn("listens"), p.find("one-key listens")?.hasAttribute("aria-busy")]).toEqual([false, false]);
+  expect(document.activeElement).toBe(p.find("one-key listens")!);
+});
+
+test("three quick presses leave it on, with one save", async () => {
+  const p = await openRow();
+  const answer = p.hold();
+  for (let i = 0; i < 3; i++) await p.press("one-key listens");
+  await answer();
+  expect([p.isOn("listens"), p.engine.puts.length]).toEqual([true, 1]);
+});
+
+test("two switches pressed one after the other are both saved, and the focus stays where the person went", async () => {
+  const p = await openRow();
+  const answer = p.hold();
+  await p.press("one-key listens");
+  await p.press("one-key speaks");
+  await answer();
+  expect(p.engine.get().voice.cloud).toMatchObject({ hear: { service: "north" }, speak: { service: "north", voice: "v1" } });
+  expect([p.isOn("listens"), p.isOn("speaks"), p.said()]).toEqual([true, true, "Northwind speaks now."]);
+  expect(document.activeElement).toBe(p.find("one-key speaks")!);
+});
+
+test("a refused save puts the switch back and says so in its row, with the reason under the switches; the next press works", async () => {
+  const p = await openRow();
+  p.answers.put = () => json(400, { issues: ["voice.cloud: refused"] });
+  const before = structuredClone(p.engine.get());
+  await p.press("one-key listens");
+  expect([p.engine.get(), p.isOn("listens")]).toEqual([before, false]);
+  expect([p.short("listens"), p.box().querySelector('[role="alert"]')?.textContent]).toEqual(["Not saved", "Not saved. voice.cloud: refused"]);
+  expect(document.activeElement).toBe(p.find("one-key listens")!);
+  delete p.answers.put;
+  await p.press("one-key listens");
+  expect([p.isOn("listens"), p.why(), p.short("listens")]).toStrictEqual([true, undefined, "Sends your voice"]);
+});
+
+test("settings that changed meanwhile elsewhere are left alone, and the row says to look again", async () => {
+  const p = await openRow();
+  const before = structuredClone(p.engine.get());
+  const theirs = { ...before, voice: { ...before.voice, stt: "parakeet-tdt-0.6b-v3" } };
+  p.engine.hooks.beforePut = () => {
+    delete p.engine.hooks.beforePut;
+    p.engine.set(theirs);
+  };
+  await p.press("one-key listens");
+  expect(p.engine.get()).toEqual(theirs);
+  expect([p.isOn("listens"), p.why()]).toEqual([false, "Not saved. These settings changed meanwhile. Look at the list again."]);
+});
+
+test("Undo goes away once something it would restore was changed elsewhere", async () => {
+  const p = await openRow();
+  await p.press("one-key listens");
   const now = structuredClone(p.engine.get());
   p.engine.set({ ...now, voice: { ...now.voice, mode: "easy" } });
   await p.press("one-key-back");
   expect(p.engine.get().voice.mode).toBe("easy");
-  expect(p.box().querySelector('[data-note="one-key-failed"]')?.textContent).toContain("Not saved.");
-  expect(p.find("one-key-back")).toBeUndefined();
-  expect(p.line()).toBe("Your voice and what Engine says aloud will go to Northwind and are paid with your key.");
+  expect(p.why()).toContain("Not saved.");
+  expect([p.find("one-key-back"), p.isOn("listens")]).toStrictEqual([undefined, false]);
 });
 
-test("a refused save and settings that changed meanwhile change nothing, and the list says so", async () => {
-  const p = await openRow();
-  p.answers.put = () => json(400, { issues: ["voice.cloud: refused"] });
-  const before = structuredClone(p.engine.get());
-  await p.press("one-key-apply");
-  expect(p.engine.get()).toEqual(before);
-  expect(p.box().querySelector('[data-note="one-key-failed"]')?.textContent).toBe("Not saved. voice.cloud: refused");
-  expect(document.activeElement).toBe(p.find("one-key-apply")!);
-  delete p.answers.put;
-  p.engine.hooks.beforePut = () => {
-    delete p.engine.hooks.beforePut;
-    p.engine.set({ ...before, voice: { ...before.voice, stt: "parakeet-tdt-0.6b-v3" } });
-  };
-  await p.press("one-key-apply");
-  expect(p.engine.get()).toEqual({ ...before, voice: { ...before.voice, stt: "parakeet-tdt-0.6b-v3" } });
-  expect(p.box().querySelector('[data-note="one-key-failed"]')?.textContent).toBe("Not saved. These settings changed meanwhile. Look at the list again.");
+test("Thinks is never switched off when nobody else can answer: the page Thinks opens instead", async () => {
+  const view = viewWith({}, { models: { brain: "north:big", fast: "north:big", memory: null }, myModels: [{ ref: "north:big", name: "North Big" }] });
+  const p = await openRow({ view });
+  expect(p.aside("thinks")).toBe("Off: choose another model");
+  p.m.went.length = 0;
+  await p.press("one-key thinks");
+  expect([p.m.went, p.engine.puts]).toEqual([["thinks"], []]);
+  p.m.open(NORTH);
+  await tick();
+  expect(p.isOn("thinks")).toBe(true);
 });
 
-test("a stand-in picked in the list is saved with the yes and downloaded only after it", async () => {
-  const p = await openRow({ services: [EARS_ONLY], states: { "holos-uk": { state: "missing", bytes: 0 }, pokka: { state: "missing", bytes: 0 } } });
-  expect([p.short("speaks"), p.full("speaks")]).toEqual(["Can't speak. 497 MB to download", "Northwind can't speak, so this does. 497 MB to download."]);
+test("a model that is not on this Mac is downloaded only after the press that needs it, with its size in sight before", async () => {
+  const p = await openRow({ view: viewWith(SPEAKS_ON), states: { pokka: MISSING } });
+  expect(p.short("speaks")).toBe("Sends answers. Off: 497 MB download");
+  expect(p.posts).toEqual([]);
   await p.press("one-key speaks");
-  const zonos = [...document.querySelectorAll<HTMLElement>('.dd-panel[data-open] [role="option"]')].find((n) => n.textContent.includes("ZONOS3"))!;
-  zonos.click();
-  await tick();
-  expect(document.activeElement).toBe(p.find("one-key speaks")!);
-  expect(p.full("speaks")).toBe("Northwind can't speak, so this does. In Voice, Manual will use it too.");
-  await p.press("one-key speaks");
-  [...document.querySelectorAll<HTMLElement>('.dd-panel[data-open] [role="option"]')].find((n) => n.textContent.includes("Pokka"))!.click();
-  await tick();
-  expect([p.posts, p.engine.puts]).toEqual([[], []]);
-  await p.press("one-key-apply");
   expect(p.posts).toEqual([{ path: "/settings/voice-models/download", body: { model: "pokka" } }]);
-  expect(p.box().querySelector("[data-missing]")?.textContent).toContain("Pokka is not on this Mac yet, so the macOS voice speaks.");
+  expect(p.said()).toBe("Pokka speaks now.");
+  expect(p.box().querySelector("[data-missing]")?.textContent).toContain("Pokka is not on this Mac yet, so the macOS voice speaks");
   expect(p.box().querySelector("[data-missing] button")?.textContent).toBe("Download");
 });
 
-test("the list holds what is on this Mac and the voice of Easy; more models open on their own page and the list waits", async () => {
-  const states: Record<string, ModelState> = { "holos-uk": { state: "missing", bytes: 0 }, pokka: { state: "missing", bytes: 0 } };
+test("nothing is asked to download where Engine can't download", async () => {
+  const p = await openRow({ view: viewWith(SPEAKS_ON), canDownload: false, states: { pokka: MISSING } });
+  await p.press("one-key speaks");
+  expect(p.box().querySelector("[data-missing]")).not.toBeNull();
+  expect(p.posts).toEqual([]);
+});
+
+test("a voice picked for a language saves at once, keeps the focus and can be undone", async () => {
+  const p = await openRow({ view: viewWith(SPEAKS_ON) });
+  const before = structuredClone(p.engine.get());
+  expect(p.find("one-key uk")?.getAttribute("aria-label")).toBe("Speaks Ukrainian: Northwind's voice Ada");
+  await pick(p, "one-key uk", "Holos");
+  expect(p.engine.get().voice).toMatchObject({ mode: "cloud", tts: { languages: { uk: "holos-uk" } }, cloud: { localLanguages: ["uk"] } });
+  expect([p.said(), p.posts]).toEqual(["HolosTTS speaks Ukrainian now.", []]);
+  expect(document.activeElement).toBe(p.find("one-key uk")!);
+  await p.press("one-key-back");
+  expect(p.engine.get()).toEqual(before);
+});
+
+test("the list holds what is on this Mac and the voice of Easy; more models open on their own page", async () => {
+  const states: Record<string, ModelState> = { "holos-uk": MISSING, pokka: MISSING };
   const asked: string[] = [];
-  const p = await openRow({ states, browse: (kind) => asked.push(kind) });
+  const p = await openRow({ view: viewWith(SPEAKS_ON), states, browse: (kind) => asked.push(kind) });
   const rows = () => [...document.querySelectorAll<HTMLElement>(".dd-panel[data-open] .dd-option")].map((n) => n.textContent);
-  await p.press("one-key thinks");
   await p.press("one-key uk");
-  expect(rows().slice(0, 2)).toEqual(["Northwind's voice AdaWhat Engine says aloud goes to Northwind.", "PokkaNot downloaded yet"]);
+  expect(rows().slice(0, 2)).toEqual(["Northwind's voice AdaWhat Engine says aloud goes to Northwind.", "PokkaDownload 497 MB"]);
   expect(rows().join()).not.toContain("Holos");
   expect(rows().at(-1)).toBe("Browse more models");
   [...document.querySelectorAll<HTMLElement>(".dd-panel[data-open] .dd-option")].at(-1)!.click();
@@ -201,83 +309,68 @@ test("the list holds what is on this Mac and the voice of Easy; more models open
   states["holos-uk"] = { state: "installed", bytes: 1 };
   p.oneKey.recheck();
   await tick();
-  expect(p.find("one-key-apply")?.textContent).toBe("Use Northwind for these 2");
   await p.press("one-key uk");
   expect(rows().join()).toContain("Holos");
 });
 
-test("nothing is asked to download where Engine can't download", async () => {
-  const p = await openRow({ canDownload: false, states: { pokka: { state: "missing", bytes: 0 } } });
-  await pickPokka(p);
-  await p.press("one-key-apply");
-  expect(p.box().querySelector("[data-missing]")).not.toBeNull();
-  expect(p.posts).toEqual([]);
-});
-
 test("a change on this Mac waits while a dropdown is open, and shows once it closes", async () => {
   const states: Record<string, ModelState> = {};
-  const p = await openRow({ states });
-  await pickPokka(p);
+  const p = await openRow({ view: viewWith(SPEAKS_ON), states });
   await p.press("one-key uk");
   const picker = p.find("one-key uk")!;
-  states["pokka"] = { state: "missing", bytes: 0 };
+  states["pokka"] = MISSING;
   p.oneKey.recheck();
   await tick();
   expect(picker.isConnected).toBe(true);
   expect(document.querySelector(".dd-panel[data-open]")).not.toBeNull();
-  expect(p.part("uk")?.textContent).not.toContain("to download");
+  expect(p.short("speaks")).not.toContain("download");
   picker.click();
   await tick();
-  expect(p.part("uk")?.textContent).toContain("497 MB to download");
+  expect(p.short("speaks")).toContain("497 MB download");
 });
 
-test("the line about what goes out stays the same node while the parts change, so a screen reader hears it", async () => {
+test("the line that says what changed stays the same node, so a screen reader hears it", async () => {
   const p = await openRow();
-  const said = p.box().querySelector('[role="status"][data-note="sent"]')!;
+  const said = p.box().querySelector('[role="status"][data-note="said"]')!;
   const removed: Node[] = [];
   const watch = new window.MutationObserver((all) => { for (const m of all) removed.push(...m.removedNodes); });
-  watch.observe(p.box(), { childList: true });
+  watch.observe(p.box(), { childList: true, subtree: true });
   closers.push(() => { watch.disconnect(); });
   await p.press("one-key thinks");
-  expect(said.textContent).toStartWith("Your voice and what Engine says aloud will go to Northwind");
-  expect(said.isConnected).toBe(true);
+  expect([said.textContent, said.isConnected]).toEqual(["Northwind thinks now.", true]);
   expect(removed.length).toBeGreaterThan(0);
-  expect(removed.includes(said)).toBe(false);
+  expect(removed.some((n) => n.contains(said))).toBe(false);
 });
 
-test("Put back stays, under the field for a new key, after the key is gone", async () => {
+test("Undo stays, under the field for a new key, after the key is gone", async () => {
   const view = viewWith();
   const p = await openRow({ view });
   const before = structuredClone(p.engine.get());
-  await p.press("one-key-apply");
+  await p.press("one-key listens");
   view.status.keys = view.status.keys.map((k) => (k.provider === NORTH ? { ...k, state: "missing" } : k));
   await p.c.load();
   await tick();
-  expect(p.box().hidden).toBe(false);
-  expect(p.text()).toBe("Put back what I had");
+  expect([p.box().hidden, p.text()]).toEqual([false, "Northwind listens now.Undo"]);
   await p.press("one-key-back");
   expect(p.engine.get()).toEqual(before);
   expect(p.box().hidden).toBe(true);
 });
 
-test("a save whose answer was lost counts as saved and can be put back; so does the way back", async () => {
+test("a save whose answer was lost counts as saved and can be undone; so does the way back", async () => {
   const p = await openRow();
   const before = structuredClone(p.engine.get());
-  const saveAndLose = (body: unknown): Promise<Response> => {
+  p.answers.put = (body) => {
     p.engine.set(turned(body) as SettingsView["settings"]);
     return Promise.reject(new TypeError("connection reset"));
   };
-  p.answers.put = saveAndLose;
-  await p.press("one-key-apply");
-  expect(p.box().querySelector('[data-note="one-key-failed"]')?.textContent).toBeUndefined();
-  expect(p.line()).toBe("Thinks, listens and speaks for you.");
+  await p.press("one-key listens");
+  expect([p.why(), p.said(), p.isOn("listens")]).toStrictEqual([undefined, "Northwind listens now.", true]);
   await p.press("one-key-back");
-  expect(p.box().querySelector('[data-note="one-key-failed"]')?.textContent).toBeUndefined();
+  expect([p.why(), p.said()]).toStrictEqual([undefined, "Undone."]);
   expect(p.engine.get()).toEqual(before);
-  expect(p.line()).toBe(ON_OFFER);
 });
 
-test("after a lost answer, Put back leaves alone what somebody else changed meanwhile", async () => {
+test("after a lost answer, Undo leaves alone what somebody else changed meanwhile", async () => {
   const p = await openRow();
   p.answers.put = (body) => {
     const next = turned(body) as SettingsView["settings"];
@@ -285,20 +378,18 @@ test("after a lost answer, Put back leaves alone what somebody else changed mean
     p.engine.set(next);
     return Promise.reject(new TypeError("connection reset"));
   };
-  await p.press("one-key-apply");
-  p.answers.put = undefined;
+  await p.press("one-key listens");
+  delete p.answers.put;
   await p.press("one-key-back");
-  expect(p.engine.get().voice.mode).toBe("easy");
-  expect(p.engine.get().voice.stt).toBe("changed-elsewhere");
+  expect([p.engine.get().voice.mode, p.engine.get().voice.stt]).toEqual(["easy", "changed-elsewhere"]);
 });
 
-test("a save that never arrived is still called not saved", async () => {
+test("a save that never arrived is called not saved, and the switch goes back", async () => {
   const p = await openRow();
   p.answers.put = () => Promise.reject(new TypeError("connection reset"));
-  await p.press("one-key-apply");
-  expect(p.box().querySelector('[data-note="one-key-failed"]')?.textContent).toStartWith("Not saved.");
-  expect(p.find("one-key-back")).toBeUndefined();
-  expect(p.engine.get().voice.mode).toBe("easy");
+  await p.press("one-key listens");
+  expect(p.why()).toStartWith("Not saved.");
+  expect([p.isOn("listens"), p.find("one-key-back"), p.engine.get().voice.mode]).toStrictEqual([false, undefined, "easy"]);
 });
 
 test("while a download runs, the rows it does not change stay where they are, with their explanation open and their focus", async () => {
@@ -320,5 +411,129 @@ test("while a download runs, the rows it does not change stay where they are, wi
   expect(gone.filter((n) => n.contains(sign)).length).toBe(0);
   expect([p.part("thinks") === row, document.activeElement === sign, sign.getAttribute("aria-expanded")]).toEqual([true, true, "true"]);
   await p.press("one-key thinks");
-  expect([p.part("thinks") === row, (p.find("one-key thinks") as HTMLInputElement).checked]).toEqual([false, false]);
+  expect([p.part("thinks") === row, p.isOn("thinks")]).toEqual([false, true]);
+});
+
+test("a failed save is told once, however often a download redraws the page", async () => {
+  const states: Record<string, ModelState> = { pokka: { state: "downloading", bytes: 1e6 } as ModelState };
+  const p = await openRow({ states, view: viewWith({ mode: "cloud", cloud: { services: ["north"], hear: { service: "north" } } }) });
+  p.answers.put = () => json(400, { issues: ["voice.cloud: refused"] });
+  await p.press("one-key speaks");
+  const alert = p.box().querySelector('[role="alert"]');
+  const before = p.text();
+  states["pokka"] = { state: "missing", bytes: 0 };
+  p.oneKey.recheck();
+  await tick();
+  expect(p.text()).not.toBe(before);
+  expect(alert).not.toBeNull();
+  expect(p.box().querySelector('[role="alert"]') === alert).toBe(true);
+});
+
+test("when the first save is refused after on and quickly off, the switch is free again and the earlier Undo is back", async () => {
+  const p = await openRow();
+  await p.press("one-key thinks");
+  let refuse = (): void => undefined;
+  p.answers.put = () => new Promise((resolve) => { refuse = () => resolve(new Response(JSON.stringify({ issues: ["voice.cloud: refused"] }), { status: 400 })); });
+  await p.press("one-key listens");
+  await p.press("one-key listens");
+  refuse();
+  await tick();
+  expect([p.isOn("listens"), p.find("one-key listens")?.hasAttribute("aria-busy"), p.said(), p.find("one-key-back")?.textContent]).toEqual([false, false, "Northwind thinks now.", "Undo"]);
+  expect(document.activeElement).toBe(p.find("one-key listens")!);
+});
+
+const SOUTH = "model:south";
+const HEARS_NORTH = { mode: "cloud" as const, cloud: { services: ["north"], hear: { service: "north" } } };
+const southern = service({ id: "south", label: "Southwind", keyProvider: SOUTH });
+function withSouth(voice: Partial<SettingsView["settings"]["voice"]> = {}, more: Partial<SettingsView["settings"]> = {}): SettingsView {
+  const view = viewWith(voice, more);
+  view.catalog.providers.push({ vendor: "south", label: "Southwind", name: "Southwind", connection: "api-key", keyProvider: SOUTH, suggestedModels: ["big"], modelNames: { big: "South Big" } });
+  view.status.keys.push({ name: "SOUTH", label: "Southwind", provider: SOUTH, setCommand: "", state: "present" });
+  return view;
+}
+async function flip(p: Awaited<ReturnType<typeof openRow>>, provider: string, part: string): Promise<void> {
+  p.m.open(provider);
+  await tick();
+  await p.press(`one-key ${part}`);
+}
+
+test("Listens switched off at two services one after the other ends on this Mac, and never returns to one that was switched off", async () => {
+  const p = await openRow({ view: withSouth(HEARS_NORTH), services: [service(), southern] });
+  const hears = (): string | undefined => p.engine.get().voice.cloud?.hear?.service;
+  await flip(p, SOUTH, "listens");
+  await flip(p, SOUTH, "listens");
+  expect(hears()).toBe("north");
+  p.m.open(NORTH);
+  await tick();
+  expect(p.aside("listens")).toBe("Off: Whisper large-v3-turbo");
+  await p.press("one-key listens");
+  expect([hears(), p.isOn("listens"), p.said()]).toStrictEqual([undefined, false, "Whisper large-v3-turbo listens now."]);
+});
+
+test("a service that gave the job up to another one, not switched off, gets it back from that one", async () => {
+  const p = await openRow({ view: withSouth(HEARS_NORTH), services: [service(), southern] });
+  await flip(p, SOUTH, "listens");
+  await flip(p, NORTH, "listens");
+  await p.press("one-key speaks");
+  await p.press("one-key listens");
+  expect(p.engine.get().voice.cloud?.hear?.service).toBe("south");
+});
+
+test("Remembers and Thinks don't go back to a service that was switched off either", async () => {
+  const p = await openRow({ view: withSouth(), services: [service(), southern] });
+  for (const provider of [NORTH, SOUTH, SOUTH, NORTH]) await flip(p, provider, "remembers");
+  expect(p.engine.get().models.memory).toBeNull();
+  for (const provider of [NORTH, SOUTH, SOUTH, NORTH]) await flip(p, provider, "thinks");
+  expect(p.engine.get().models.brain ?? TALKING).toBe(TALKING);
+});
+
+test("Thinks opens its page when every other model belongs to a service that was switched off", async () => {
+  const mine = [{ ref: "north:big", name: "North Big" }, { ref: "south:big", name: "South Big" }];
+  const p = await openRow({ view: withSouth({}, { models: { brain: "north:big", fast: "north:big", memory: "north:big" }, myModels: mine }), services: [service(), southern] });
+  await flip(p, NORTH, "thinks");
+  expect(p.engine.get().models.brain).toBe("south:big");
+  await flip(p, SOUTH, "thinks");
+  expect([p.engine.get().models.brain, p.m.went.at(-1)]).toEqual(["south:big", "thinks"]);
+});
+
+test("with no model chosen, Thinks says before the press that Remembers goes on with it", async () => {
+  const p = await openRow({ view: viewWith({}, { agent: "mock" }) });
+  expect(p.sight()).toContain("Thinks turns Remembers on too, so talks and facts go to Northwind.");
+  await p.press("one-key thinks");
+  expect(p.said()).toBe("Northwind thinks and remembers now.");
+  closers.splice(0).forEach((close) => close());
+  expect((await openRow()).sight().join()).not.toContain("Remembers");
+});
+
+test.each(["easy", "manual"] as const)("a job taken back never takes another one given since: %s with an older choice, by the switch and by Undo", async (mode) => {
+  const start = () => withSouth({ mode, cloud: { services: ["north", "south"], hear: { service: "north" } } });
+  const p = await openRow({ view: start(), services: [service(), southern] });
+  await flip(p, NORTH, "listens");
+  await flip(p, SOUTH, "speaks");
+  p.m.open(NORTH);
+  await tick();
+  expect([p.isOn("listens"), p.find("one-key-back") === undefined]).toEqual([true, true]);
+  expect(p.full("listens")).toBe("Whisper large-v3-turbo on this Mac instead of Northwind.");
+  await p.press("one-key listens");
+  expect(p.engine.get().voice).toMatchObject({ mode: "cloud", cloud: { speak: { service: "south" } } });
+  expect([p.engine.get().voice.cloud?.hear, p.said()]).toStrictEqual([undefined, "Whisper large-v3-turbo listens now."]);
+});
+
+test("a job taken back with Undo does not return to that service later", async () => {
+  const p = await openRow({ view: withSouth({ ...HEARS_NORTH, cloud: { ...HEARS_NORTH.cloud, services: ["north", "south"] } }), services: [service(), southern] });
+  await flip(p, SOUTH, "listens");
+  await p.press("one-key-back");
+  expect(p.engine.get().voice.cloud?.hear?.service).toBe("north");
+  await flip(p, NORTH, "listens");
+  expect(p.engine.get().voice.cloud?.hear).toBeUndefined();
+});
+
+test("new rows and lines come under the switches, so a second press lands on the same switch", async () => {
+  const p = await openRow();
+  const switches = () => [...p.box().querySelectorAll<HTMLElement>("[data-part]")].map((n) => n.dataset["part"]);
+  const before = switches();
+  await p.press("one-key speaks");
+  expect(switches()).toEqual([...before, "uk"]);
+  const under = [...p.box().children].map((n) => n.querySelector("[data-part]") !== null ? "switches" : n.querySelector('[data-note="said"]') !== null ? "said" : "");
+  expect(under.indexOf("said")).toBe(under.indexOf("switches") + 1);
 });

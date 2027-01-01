@@ -37,7 +37,7 @@ export async function openModels(api: SettingsApiDeps, { browse, voice, proactiv
   let view: SettingsView | undefined;
   const macModels = document.createElement("section");
   const retention = watchRetention(api);
-  const oneKey = createOneKey({ api, onModels: () => undefined, onChange: tell, onSaved: () => controller.load() });
+  const oneKey = createOneKey({ api, onModels: () => undefined, onChange: tell, openThinks: () => go("thinks"), troubleOf: (provider) => retention.stateOf(provider).trouble?.kind, onSaved: () => controller.load() });
   const page = createServicePage({ api, oneKey, retention, macModels, open: go, onKeys: (keys) => controller.seeKeys(keys), onSaved: () => { void controller.load(); } });
   const deps = { known: oneKey.known, open: go, reveal: (id: string) => { went.push(id); } };
   const connectList = createConnectList(deps);

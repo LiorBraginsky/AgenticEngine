@@ -67,6 +67,12 @@ test.each([["thinks", null, "When it thinks and remembers, your plan pays. For t
   expect(said["Data terms of ChatGPT with your key"]).toContain("trains on none of this");
 });
 
+test("on the card with the switches the plan pays for what it does, and a move to the key is said before the press", async () => {
+  await openPage("openai", gptView({ hasKey: true, hears: true, memory: "anthropic:claude-sonnet-4-6" }), [GPT]);
+  const lines = [...m.card("service").querySelectorAll(".sp-before")].map((n) => n.textContent);
+  expect(lines).toEqual(["Thinks moves from your plan to your key.", "When it thinks, your plan pays. For the rest, your key pays."]);
+});
+
 test("a key that thinks, with the plan not used: the key's terms and the key pays", async () => {
   await openPage("openai", gptView({ hasKey: true, brain: "openai:o-1" }), [GPT]);
   expect(badge()).toEqual(["Recordings not kept", "Messages kept up to 30 days"]);

@@ -61,18 +61,11 @@ async function look(s: Page, id: PageId): Promise<Found> {
 type Places = Record<string, string[]>;
 const EXPLAINS: readonly PageId[] = ["service-data"];
 const OLD_LONG: Places = {
-  general: ["For developers: a model for each job, yo", "Erases settings, memory, conversations a"],
-  voice: ["This only sets the language of replies,", "Parakeet TDT 0.6B v3 (Ukrainian fine-tun"],
+  general: ["Erases settings, memory, conversations a"],
   permissions: ["Runs without protection and doesn’t ask,"],
-  advanced: ["Remembers in the background, if you turn", "A server on this Mac (http://127.0.0.1)", "Works offline and calls no model. Engine"],
 };
 const OLD_FILLED: Places = {
-  voice: ["Download", "Download"],
   "get-voice": ["Download", "Download", "Download"],
-};
-const OLD_VOICE: Readonly<Record<"manual" | "cloud", { long: string[]; filled: string[] }>> = {
-  manual: { long: ["If an answer is in another language, the", "This only sets the language of replies,", "Parakeet TDT 0.6B v3 (Ukrainian fine-tun"], filled: [] },
-  cloud: { long: ["Hears and speaks. Does not know every la", "Hears only. Needs an API key; a ChatGPT", "Hears and speaks. Lists 16 languages for", "Hears and speaks. It does not list Ukrai", "Hears and speaks. Any server with the co", "This only sets the language of replies,", "Parakeet TDT 0.6B v3 (Ukrainian fine-tun"], filled: [] },
 };
 
 const placed = (all: Record<string, string[]>): Places => Object.fromEntries(Object.entries(all).filter(([, texts]) => texts.length > 0));
@@ -92,11 +85,11 @@ test("a line under a name stays one line at 960 px and a page has one filled but
   expect(placed(filled)).toEqual(OLD_FILLED);
 }, T);
 
-for (const [mode, { long, filled }] of Object.entries(OLD_VOICE)) {
+for (const mode of ["manual", "cloud"]) {
   test(`the same on Voice and language in ${mode}`, async () => {
     const found = await look(await openSettings({ voice: { mode } }), "voice");
     expect(found.seen).toBeGreaterThan(5);
-    expect({ long: found.wrapped, filled: found.filled }).toEqual({ long, filled });
+    expect(found).toMatchObject({ wrapped: [], filled: [] });
   }, T);
 }
 

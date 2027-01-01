@@ -206,7 +206,7 @@ test("a press that began before the pause was over answers nothing, however late
   for (const begin of ["pointerdown", "keydown"]) {
     const c = loadCard();
     await initialized(c);
-    const allow = c.win.document.getElementById("allow")!;
+    const allow = c.win.document.querySelector("button#allow") as unknown as InstanceType<typeof c.win.HTMLElement>;
     const press = (): unknown => allow.dispatchEvent(begin === "keydown" ? new c.win.KeyboardEvent(begin, { key: " ", bubbles: true }) : new c.win.Event(begin, { bubbles: true }));
     press();
     await pressable(c);

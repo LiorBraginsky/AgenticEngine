@@ -82,6 +82,10 @@ export class PendingApprovals {
     for (const a of this.items.values()) if (a.kind === "final" || a.kind === "send") this.items.delete(a.id);
   }
 
+  dropFor(connectorId: string): void {
+    for (const a of this.items.values()) if (a.connectorId === connectorId) this.items.delete(a.id);
+  }
+
   dropFinal(threadId: string): void {
     for (const a of this.forThread(threadId)) if (a.kind === "final" || a.kind === "send") this.items.delete(a.id);
   }

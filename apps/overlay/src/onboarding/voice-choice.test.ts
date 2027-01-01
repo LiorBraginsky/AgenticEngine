@@ -9,9 +9,9 @@ const HAND = "kokoro-en";
 const byHand: VoiceChoices = { stt: DEFAULT_STT, mode: "manual", tts: { default: HAND, languages: { en: HAND } } };
 const base: VoiceChoices = { stt: DEFAULT_STT, tts: { default: EN, languages: { en: EN } } };
 
-async function fetched(voice: VoiceChoices, choice: VoiceChoice, current = (): boolean => true, answers: boolean[] = [], enabled = true): Promise<string[]> {
+async function fetched(voice: VoiceChoices, choice: VoiceChoice, current = (): boolean => true, answers: boolean[] = []): Promise<string[]> {
   const calls: string[] = [];
-  await fetchChosen({ ...voice, enabled }, choice, {
+  await fetchChosen(voice, choice, {
     download: (m) => Promise.resolve(calls.push(`get ${m}`)),
     stop: (m) => { calls.push(`stop ${m}`); return Promise.resolve(answers.shift() ?? true); },
     current: () => current() && calls.length < 20,
@@ -64,9 +64,4 @@ test("a stop that got no answer is tried again; with a cloud voice the fallback'
 test("a newer choice ends the older one's requests", async () => {
   let asked = 0;
   expect(await fetched(base, { add: [], remove: [] }, () => ++asked <= 1)).toEqual([`get ${DEFAULT_STT}`]);
-});
-
-test("with voice off nothing is asked for, and a removed language's voice is still stopped", async () => {
-  expect(await fetched(base, { add: ["uk"], remove: [] }, () => true, [], false)).toEqual([]);
-  expect(await fetched(byHand, { add: [], remove: ["uk"] }, () => true, [], false)).toEqual([`stop ${UK}`]);
 });

@@ -51,3 +51,6 @@
 .st-shell .ml-list p.ml-group { padding: 14px 0 8px; }
 .st-shell .ml-filters .st-list { --dd-ctl-h: var(--dd-row-h); }
 .sp-set { display: flex; align-items: center; border-top: 1px solid var(--ds-line); }
+.sp-set-lines { display: flex; flex-direction: column; gap: 2px; }
+.sp-set-lines > .is-bad { color: var(--ds-bad); }
+.sp-payer { border-top: 0; padding-top: 0; }

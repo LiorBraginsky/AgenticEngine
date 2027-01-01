@@ -473,7 +473,7 @@ test.each([[960, 640], [640, 480]])("at %i x %i a double press on a ready set gi
   const both = s.locator('[name="set voice"]');
   await both.waitFor();
   expect(await sets.count()).toBe(4);
-  const heights = await s.locator("[data-set] .ds-press-sub").evaluateAll((all) => all.map((n) => Math.round(n.getBoundingClientRect().height)));
+  const heights = await s.locator(".sp-set-lines > span").evaluateAll((all) => all.map((n) => Math.round(n.getBoundingClientRect().height)));
   expect({ each: [...new Set(heights)].length, isOneLine: heights[0]! < 24 }).toEqual({ each: 1, isOneLine: true });
   await both.evaluate((n) => { n.scrollIntoView({ block: "center" }); });
   const box = (await both.boundingBox())!;
@@ -487,6 +487,36 @@ test.each([[960, 640], [640, 480]])("at %i x %i a double press on a ready set gi
   await s.locator('[name="one-key-back"]').press("Enter");
   await s.getByText("Undone.").waitFor();
   expect([await saved(), await sets.count()]).toEqual([before, 0]);
+}, T);
+
+test.each([[960, 720], [640, 480]])("at %i x %i the page opens with who pays, the download and Voice being off in sight, and a refused set says so in its row", async (width, height) => {
+  const e = (engine = await startFull({ voice: { enabled: false, mode: "easy", tts: { default: "macos-say", languages: {} } } }));
+  const { settings, catalog } = (await engineApi<SettingsView>(e, "GET", "/settings")).body;
+  await engineApi(e, "PUT", "/settings", { ...settings, voice: { ...settings.voice, enabled: false } });
+  const paid = catalog.providers.find((p) => p.connection === "api-key" && p.suggestedModels.length > 1)!.keyProvider!;
+  await takesKey(e, paid);
+  await fakeVoice(e, { services: [{ id: "northwind", label: "Northwind", keyProvider: paid, hears: true, speaks: true, listsVoices: false, key: "present", connected: false, starter: { id: "v1", name: "Ada", languages: ["en"] } }] });
+  const s = await modelsPage(e);
+  await s.setViewportSize({ width, height });
+  await s.locator("[data-action=connect]").click();
+  await s.locator(`[data-item="${paid}"]:visible`).click();
+  await s.locator('[name="setup-key"]').fill("only a test");
+  await s.locator('[name="setup-key"]').press("Enter");
+  const set = s.locator('[name="set voice"]');
+  await set.waitFor();
+  const isInSight = (at: Locator): Promise<boolean> => at.evaluate((n) => {
+    const [line, page] = [n, n.ownerDocument.getElementById("settings-main")!].map((x) => x.getBoundingClientRect());
+    return line!.height > 0 && line!.top >= page!.top && line!.bottom <= Math.min(page!.bottom, n.ownerDocument.defaultView!.innerHeight);
+  });
+  expect(await s.locator("#settings-main").evaluate((n) => n.scrollTop)).toBe(0);
+  const first = set.getByText(/^\d+ MB to download\. Voice off$/);
+  await first.waitFor();
+  expect([await isInSight(first), await isInSight(s.getByText("Paid with your key", { exact: true }))]).toEqual([true, true]);
+  await e.context.route((u) => u.pathname === "/settings", (route) => (route.request().method() === "PUT" ? route.fulfill({ status: 400, headers: { "access-control-allow-origin": "*" }, json: { issues: ["refused"] } }) : route.fallback()));
+  await set.click();
+  const refused = set.getByText("Not saved", { exact: true });
+  await refused.waitFor();
+  expect(await isInSight(refused)).toBe(true);
 }, T);
 
 test("a model whose key is gone: the band says it, and Add a key opens the page of its own service at the field", async () => {

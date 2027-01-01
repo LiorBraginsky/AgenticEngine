@@ -102,7 +102,7 @@ test("right after a sign-in with a plan, the page offers only what the plan does
   const text = (selector: string): (string | null)[] => [...m.card("service").querySelectorAll(selector)].map((n) => n.textContent);
   expect(text("[data-set] .ds-press-title")).toEqual(["Everything", "Nothing for now"]);
   expect(text("[data-set] .ds-press-sub")).toEqual(["Sends voice and answers too", "Thinks and remembers, as now"]);
-  expect(text(".sp-before").at(-1)).toBe("When it thinks and remembers, your plan pays. For the rest, your key pays.");
+  expect(text(".sp-before")[0]).toBe("When it thinks and remembers, your plan pays. For the rest, your key pays.");
   await press('[name="set all"]');
   const { models, voice } = m.controller.draft()!;
   expect([models.brain, voice.cloud?.hear?.service, voice.cloud?.speak?.service]).toEqual([PLAN, "openai", "openai"]);

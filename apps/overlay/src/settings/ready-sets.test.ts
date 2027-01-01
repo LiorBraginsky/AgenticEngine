@@ -72,7 +72,8 @@ async function saveKey(): Promise<void> {
   find('[data-action="save-key"]')!.click();
   await tick();
 }
-const sets = (): (string | null)[][] => [...m.card().querySelectorAll("[data-set]")].map((n) => [n.querySelector(".ds-press-title")!.textContent, n.querySelector(".ds-press-sub")!.textContent]);
+const sets = (): (string | null)[][] => [...m.card().querySelectorAll("[data-set]")].map((n) => [n.querySelector(".ds-press-title")!.textContent, n.querySelector(".sp-set-lines > :first-child")!.textContent]);
+const first = (id: string): string | null | undefined => find(`[data-set="${id}"] .sp-set-lines > :nth-child(2)`)?.textContent;
 const switches = (): Record<string, boolean> => Object.fromEntries([...m.card().querySelectorAll<HTMLInputElement>('[data-one-key] [role="switch"]')].map((n) => [n.name.replace("one-key ", ""), n.checked]));
 const inSight = (): (string | null)[] => [...m.card().querySelectorAll(".sp-before")].map((n) => n.textContent);
 const said = (): string | null | undefined => find('[data-note="said"]')?.textContent;
@@ -89,7 +90,7 @@ test("right after a key the page asks once what the service should do, each choi
   ]);
   for (const [, line] of sets()) expect(line!.split(" ").length).toBeLessThanOrEqual(6);
   expect([switches(), engine.puts]).toEqual([{}, []]);
-  expect(inSight()).toEqual(["Listening or speaking turns Easy off", "Northwind doesn't list Ukrainian for speaking.", "Paid with your key"]);
+  expect(inSight()).toEqual(["Paid with your key", "Listening or speaking turns Easy off", "Northwind doesn't list Ukrainian for speaking."]);
   expect(find("[data-terms]") === null).toBe(false);
   expect(points("voice")).toEqual(expect.arrayContaining(["Listens: Northwind instead of Whisper large-v3-turbo on this Mac.", "What stays: Thinks: claude-sonnet-4-6.", "Voice setup: Voice setup moves from Easy to Cloud."]));
   expect(m.card().querySelectorAll(".ds-btn-primary")).toHaveLength(0);
@@ -189,7 +190,8 @@ test("only what the service can really do is offered", async () => {
 
 test("Voice stays off: the page says so before the press and after it", async () => {
   const { engine } = await afterKey({ view: viewWith({ enabled: false }) });
-  expect(inSight()[0]).toBe("Voice is off now. Listening and speaking start when Voice is on.");
+  expect(inSight()[1]).toBe("Voice is off now. Listening and speaking start when Voice is on.");
+  expect(["voice", "all", "think", "none"].map(first)).toStrictEqual(["Voice is off", "Voice is off", undefined, undefined]);
   await press("set all");
   expect([engine.get().voice.enabled, said()]).toEqual([false, "Northwind thinks and remembers now. It listens and speaks when Voice is on."]);
 });
@@ -200,6 +202,20 @@ test("a download that a set brings is in sight before the press, and starts only
   expect([inSight().some((t) => t?.includes("Engine will download 10 MB")), downloads()]).toEqual([true, []]);
   await press("set voice");
   expect(downloads()).toEqual([{ model: "ear-helper" }]);
+});
+
+test("each set says itself, in at most 6 words, what it downloads and that Voice is off", async () => {
+  await afterKey({ view: viewWith({ enabled: false }), states: { "ear-helper": { state: "missing", bytes: 0 } } });
+  expect(["voice", "all", "think", "none"].map(first)).toStrictEqual(["10 MB to download. Voice off", "10 MB to download. Voice off", undefined, undefined]);
+  m.close();
+  await afterKey({ states: { "ear-helper": { state: "missing", bytes: 0 } } });
+  expect(first("voice")).toBe("10 MB to download");
+});
+
+test("who pays stands over the sets, before the first press", async () => {
+  await afterKey();
+  const payer = [...m.card().querySelectorAll(".sp-before")].find((n) => n.textContent === "Paid with your key")!;
+  expect(payer.compareDocumentPosition(find("[data-set]")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
 });
 
 test("Undo of a set is gone once one of its jobs was given to something else, and a job given since stays", async () => {
@@ -224,6 +240,7 @@ test("a refused save says so, changes nothing and leaves the question to try aga
   answers.put = () => json({ issues: ["voice.cloud: refused"] }, 400);
   await press("set voice");
   expect([engine.get(), find('[data-note="one-key-failed"]')?.textContent, sets().length]).toEqual([before, "Not saved. voice.cloud: refused", 4]);
+  expect(sets().map(([, line]) => line === "Not saved")).toEqual([true, false, false, false]);
   expect(document.activeElement === find('[name="set voice"]')).toBe(true);
   delete answers.put;
   await press("set voice");

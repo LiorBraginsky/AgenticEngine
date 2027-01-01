@@ -22,7 +22,7 @@ const CHANGED_ELSEWHERE = "These settings changed meanwhile. Look at the list ag
 const JOB_ICONS: Readonly<Record<string, IconName>> = { thinks: "brain", listens: "mic", speaks: "wave", remembers: "book" };
 const USED_ICON = 16;
 const UNDO = "one-key-back";
-const SET = "set";
+const SETS = ["set voice", "set all", "set think"] as const;
 
 export type BrowseModels = (kind: "stt" | "tts", from?: string) => void;
 
@@ -49,6 +49,8 @@ export interface OneKey {
   destroy(): void;
 }
 
+type SetRow = (typeof SETS)[number];
+
 interface Applied {
   touched: Touched[];
   said: string;
@@ -60,16 +62,18 @@ interface Waiting {
   at: string;
   parts: readonly Part[];
   on: boolean;
-  isSet?: true;
+  set?: SetRow;
 }
 
 interface Edit {
   at: string;
-  row: Part | typeof SET;
+  row: Part | SetRow;
   focus: readonly string[];
   change(next: EngineSettings, latest: SettingsView): string | undefined;
   done(saved: SettingsView, before: EngineSettings, lostReply: Touched[] | undefined): void;
 }
+
+const isSetRow = (row: Edit["row"]): row is SetRow => SETS.some((s) => s === row);
 
 export function createOneKey({ api, onSaved, onModels, openThinks, openSpeaks, troubleOf, onChange }: OneKeyDeps): OneKey {
   const box = setting("services", h("section", { className: "card" }));
@@ -168,7 +172,7 @@ export function createOneKey({ api, onSaved, onModels, openThinks, openSpeaks, t
       busy = false;
       const isLost = document.activeElement === document.body || document.activeElement === null;
       redraw();
-      if (isLost && at === provider && row === SET) list.focus({ preventScroll: true });
+      if (isLost && at === provider && isSetRow(row)) list.focus({ preventScroll: true });
       else if (isLost && at === provider) focusOn(...focus);
       next();
     }
@@ -178,25 +182,25 @@ export function createOneKey({ api, onSaved, onModels, openThinks, openSpeaks, t
     if (busy || view === undefined) return;
     running = waiting.shift();
     if (running === undefined) return;
-    const { at, parts, on, isSet } = running;
+    const { at, parts, on, set } = running;
     const [first] = parts;
     const uses = offerOf(known(view), at)?.uses;
     if (first === undefined || (uses !== undefined && parts.every((p) => uses.has(p) === on))) {
       running = undefined;
-      failed.delete(`${at} ${isSet ? SET : first}`);
-      if (isSet) closeSets(at);
+      failed.delete(`${at} ${set ?? first}`);
+      if (set !== undefined) closeSets(at);
       redraw();
       return next();
     }
     background(saveEdit({
-      at, row: isSet ? SET : first, focus: isSet ? [] : [`one-key ${first}`, UNDO],
-      change: (settings, latest) => (isSet ? giveJobs(settings, known(latest), at, parts, contextOf(at)) : pressJob(settings, known(latest), at, { part: first, on }, contextOf(at))),
+      at, row: set ?? first, focus: set !== undefined ? [] : [`one-key ${first}`, UNDO],
+      change: (settings, latest) => (set !== undefined ? giveJobs(settings, known(latest), at, parts, contextOf(at)) : pressJob(settings, known(latest), at, { part: first, on }, contextOf(at))),
       done: (saved, before, lostReply) => {
         if (!on) sawOff(earlier, saved, first, before);
-        if (isSet) closeSets(at);
+        if (set !== undefined) closeSets(at);
         const k = known(saved);
         const offer = offerOf(k, at);
-        remember(at, { parts, on, said: offer === undefined ? "" : isSet ? saidAfterSet(k, offer, parts) : saidAfter(k, offer, first, on) }, saved, before, lostReply);
+        remember(at, { parts, on, said: offer === undefined ? "" : set !== undefined ? saidAfterSet(k, offer, parts) : saidAfter(k, offer, first, on) }, saved, before, lostReply);
       },
     }), "settings/one-key");
   }
@@ -231,7 +235,7 @@ export function createOneKey({ api, onSaved, onModels, openThinks, openSpeaks, t
     undone = "";
     if (!busy) failed.clear();
     const isSame = (w: Waiting | undefined): w is Waiting => w?.at === provider && w.parts.includes(part);
-    for (const w of waiting.filter((x) => isSame(x) && x.isSet !== true)) waiting.splice(waiting.indexOf(w), 1);
+    for (const w of waiting.filter((x) => isSame(x) && x.set === undefined)) waiting.splice(waiting.indexOf(w), 1);
     if (!isSame(running) || running.on !== on) waiting.push({ at: provider, parts: [part], on });
     redraw();
     next();
@@ -239,17 +243,17 @@ export function createOneKey({ api, onSaved, onModels, openThinks, openSpeaks, t
 
   const isSaving = (): boolean => [running, ...waiting].some((w) => w?.at === provider);
 
-  function choose({ gives }: ReadySet): void {
+  function choose({ id, gives }: ReadySet): void {
     if (isSaving()) return;
     undone = "";
     if (!busy) failed.clear();
-    if (gives.length === 0) {
+    if (id === "none") {
       closeSets(provider);
       redraw();
       list.focus({ preventScroll: true });
       return;
     }
-    waiting.push({ at: provider, parts: gives, on: true, isSet: true });
+    waiting.push({ at: provider, parts: gives, on: true, set: `set ${id}` });
     redraw();
     next();
   }
@@ -338,8 +342,13 @@ export function createOneKey({ api, onSaved, onModels, openThinks, openSpeaks, t
 
   function setRow(set: ReadySet): HTMLElement {
     const isWaiting = isSaving();
-    return once(`set ${set.id}`, [provider, set, isWaiting], () => h("div", { className: "sp-set", attrs: { "data-set": set.id, "data-tip-row": "" } }, [
-      pressRow({ title: set.title, sub: set.short, mark: true, look: "bare", onClick: () => choose(set), attrs: { name: `set ${set.id}`, ...(isWaiting ? { "aria-disabled": "true" } : {}) } }),
+    const isFailed = failed.has(`${provider} set ${set.id}`);
+    const sub = (): HTMLElement => h("span", { className: "sp-set-lines" }, [
+      h("span", isFailed ? { className: "is-bad", text: "Not saved" } : { text: set.short }),
+      set.first === "" ? null : h("span", { text: set.first }),
+    ]);
+    return once(`set ${set.id}`, [provider, set, isWaiting, isFailed], () => h("div", { className: "sp-set", attrs: { "data-set": set.id, "data-tip-row": "" } }, [
+      pressRow({ title: set.title, sub: sub(), mark: true, look: "bare", onClick: () => choose(set), attrs: { name: `set ${set.id}`, ...(isWaiting ? { "aria-disabled": "true" } : {}) } }),
       tooltip(h("span"), { about: set.title, points: set.facts }),
     ]));
   }
@@ -385,19 +394,21 @@ export function createOneKey({ api, onSaved, onModels, openThinks, openSpeaks, t
     const back = last === undefined || isPressed ? null : button("Undo", { kind: "plain", tight: true, onClick: () => undo(provider, last), attrs: { name: UNDO } });
     const text = isPressed ? "" : last?.said ?? undone;
     const rows = offer === undefined || isAsking ? [] : rowsOf(k, offer);
-    const problems = [SET, ...PARTS].flatMap((p) => { const why = failed.get(`${provider} ${p}`); return why !== undefined ? [once(`problem ${p}`, [provider, why], () => h("p", { className: "error", attrs: { role: "alert", "data-note": "one-key-failed" }, text: why }))] : []; });
+    const problems = [...SETS, ...PARTS].flatMap((p) => { const why = failed.get(`${provider} ${p}`); return why !== undefined ? [once(`problem ${p}`, [provider, why], () => h("p", { className: "error", attrs: { role: "alert", "data-note": "one-key-failed" }, text: why }))] : []; });
     const name = offer?.service.label ?? "";
     const title = isAsking ? `What should ${name} do?` : `What ${name} does for you`;
     list.setAttribute("aria-label", title);
     put(list, isAsking ? sets.map(setRow) : rows.map(rowOf));
     const row = said.parentElement ?? h("div", { className: "sp-said" }, [said]);
-    const above = offer === undefined ? [] : [once("title", title, () => heading(title)), list];
+    const payer = offer === undefined ? null : h("p", { className: "hint sp-before", text: payerLine(k.view, provider, offer.service.label) });
+    if (isAsking) payer?.classList.add("sp-payer");
+    const above = offer === undefined ? [] : [once("title", title, () => heading(title)), isAsking ? payer : null, list];
     const below = offer === undefined ? [] : [
       ...missingFor(k, offer, last),
       ...(isAsking ? notesBefore(k, sets).map(noteLine) : beforePress(k, rows)),
-      h("p", { className: "hint sp-before", text: payerLine(k.view, provider, offer.service.label) }),
+      isAsking ? null : payer,
     ];
-    put(box, [...above, row, ...problems, ...below]);
+    put(box, [...above, row, ...problems, ...below].filter((n) => n !== null));
     for (const n of [...row.childNodes]) if (n !== said) n.remove();
     if (back !== null) said.after(back);
     if (said.textContent !== text) said.textContent = text;

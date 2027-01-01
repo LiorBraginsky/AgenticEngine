@@ -11,6 +11,7 @@ export interface ReadySet {
   id: "voice" | "all" | "think" | "none";
   title: string;
   short: string;
+  first: string;
   facts: Fact[];
   gives: Part[];
   notes: string[];
@@ -24,6 +25,14 @@ function sends(gives: readonly Part[], isMore: boolean): string {
   const voice = gives.some(isVoicePart);
   const text = !voice && gives.length > 1 ? "Sends messages, rules, talks and facts" : !voice && gives[0] !== undefined ? SENDS[gives[0]] : `Sends ${listed(gives.map((p) => SENT[p]))}`;
   return isMore && text.split(" ").length < MOST_WORDS ? `${text} too` : text;
+}
+
+function firstLine(k: Known, gives: readonly Part[], next: EngineSettings): string {
+  if (!gives.some(isVoicePart)) return "";
+  const load = downloadsFor(k, k.view.settings.voice, next.voice, gives.includes("listens") ? "listens" : "speaks");
+  const download = load.isGoing ? "Still downloading" : load.size === undefined ? "" : `${load.size} to download`;
+  if (next.voice.enabled) return download;
+  return download === "" ? "Voice is off" : `${download}. Voice off`;
 }
 
 function unlistedNote(k: Known, offer: Offer): string {
@@ -40,7 +49,7 @@ function setOf(k: Known, provider: string, offer: Offer, has: ReadonlySet<Part>,
   const downloads = voice.map((p) => downloadText(p, downloadsFor(k, k.view.settings.voice, next.voice, p), bare(doerOf(after, p)) ?? "", k.models?.canDownload === true) ?? "");
   const isMemoryToo = gives.includes("thinks") && !gives.includes("remembers") && !has.has("remembers") && offerOf(after, provider)?.uses.has("remembers") === true;
   return {
-    id, title, gives, short: sends(gives, has.size > 0),
+    id, title, gives, short: sends(gives, has.size > 0), first: firstLine(k, gives, next),
     facts: [
       ...gives.map((p) => {
         const now = doerOf(k, p);
@@ -60,7 +69,7 @@ function setOf(k: Known, provider: string, offer: Offer, has: ReadonlySet<Part>,
 
 function nothing({ service }: Offer, has: readonly Part[]): ReadySet {
   const short = has.length > 0 ? `${capital(listed(has))}, as now` : service.custom === true && service.key === "missing" ? "Nothing is sent" : "The key stays in your Keychain";
-  return { id: "none", title: "Nothing for now", short, gives: [], notes: [], facts: [{ title: "What happens", text: `Nothing changes. Here you will see each job of ${service.label} with its own switch.` }] };
+  return { id: "none", title: "Nothing for now", short, first: "", gives: [], notes: [], facts: [{ title: "What happens", text: `Nothing changes. Here you will see each job of ${service.label} with its own switch.` }] };
 }
 
 export function readySets(k: Known, provider: string, offer: Offer, simulate: Simulate): ReadySet[] {

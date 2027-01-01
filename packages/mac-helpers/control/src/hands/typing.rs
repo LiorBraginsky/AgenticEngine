@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 use super::pressing::click;
 use super::*;
 use crate::listing::{arrived, is_own_field, is_typed_already, only_goes_to_the_web, same_text, Arrived, MANY_LINES};
@@ -19,6 +21,10 @@ fn is_written_in(app: &Element) -> bool {
     app.get("AXFocusedUIElement").and_then(as_element).is_some_and(|field| takes_text(&field.kind().role) && matches!(field.holds("AXValue"), Holds::Text | Holds::Silent))
 }
 
+pub(super) fn in_field<'a>(text: &'a str, role: &str, is_own: bool) -> Cow<'a, str> {
+    if role == MANY_LINES && is_own { text.into() } else { text.replace("\r\n", " ").replace(['\n', '\r'], " ").into() }
+}
+
 impl Hands {
     pub(super) fn type_text(&self, target: &Target, text: &str, replace: bool, take: bool, this: &mut ThisCall) -> Done {
         let held = self.held(target, this)?;
@@ -30,13 +36,7 @@ impl Hands {
         self.focus(&held)?;
         let line = held.element.lineage();
         let is_own = line.as_ref().is_some_and(|l| is_own_field(&l.above));
-        let one_line;
-        let text = if held.node.role == MANY_LINES && is_own {
-            text
-        } else {
-            one_line = text.replace("\r\n", " ").replace(['\n', '\r'], " ");
-            &one_line
-        };
+        let text = &*in_field(text, &held.node.role, is_own);
         self.in_time()?;
         let before = held.element.text("AXValue");
         let is_there = take && !replace && before.as_ref().is_some_and(|v| is_typed_already(v, text));

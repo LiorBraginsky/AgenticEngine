@@ -3,7 +3,7 @@ import type { Page } from "playwright-core";
 import { defaultColor, type SettingsView } from "@agentic/contracts";
 import { CLEANUP_LIMIT_MS, closeBrowser, Engine, waitFor } from "../harness.js";
 import { engineApi } from "../verify/instances.js";
-import { startFull } from "./full-settings.js";
+import { openInner, startFull } from "./full-settings.js";
 
 const T = 60_000;
 let engine: Engine | undefined;
@@ -43,6 +43,7 @@ test("the keyboard stays on a connector's switch after Space turns it off", asyn
 test("See why shows the checks and stays open, with the keyboard on it, when another setting changes", async () => {
   const e = (engine = await startFull());
   const s = await openPage(e, "Voice and language");
+  await openInner(s, "speaks-first");
   await s.getByText("Right now Engine stays quiet").waitFor();
   await s.getByText("You muted it for today.").waitFor();
   const check = s.getByText("Not muted for today");

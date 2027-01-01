@@ -6,6 +6,7 @@ import { addServer, SERVER_TAKEN } from "./setup-servers.js";
 import type { EngineSettings, KeyStatus, ProviderEntry, SettingsView } from "./types.js";
 
 const LIST_FULL = `My models holds up to ${MAX_MY_MODELS}. Remove one first.`;
+const GONE = "This model is no longer in your list.";
 const UNREACHABLE = "Engine unreachable — is it running?";
 export const BRAIN_VAR = "AGENTIC_MODEL_BRAIN";
 
@@ -46,10 +47,26 @@ function remoteServer(s: EngineSettings, ref: string): EngineSettings["endpoints
 
 const entryFor = (s: EngineSettings, ref: string, name: string): MyModel => ({ ref, name: name.slice(0, 200), ...(remoteServer(s, ref)?.tools === true ? { tools: true } : {}) });
 
+function without(model: MyModel, mark: "tools" | "tasks" | "paused"): MyModel {
+  const rest = { ...model };
+  delete rest[mark];
+  return rest;
+}
+
+const withTools = (model: MyModel, allowed: boolean): MyModel => (allowed ? { ...model, tools: true } : without(model, "tools"));
+
+export const pausedText = (name: string): string => `${name} is paused. Resume it on the page Thinks first.`;
+
 export function keyOf(view: SettingsView, ref: string): KeyStatus | undefined {
   const server = serverName(ref);
   const owner = server === "" ? providerOf(view, ref)?.keyProvider : `compat:${server}`;
   return view.status.keys.find((k) => k.provider === owner);
+}
+
+export function isOfProvider(view: SettingsView, provider: string, ref: string | null): boolean {
+  if (ref === null) return false;
+  const server = serverName(ref);
+  return (server === "" ? keyOf(view, ref)?.provider : `compat:${server}`) === provider;
 }
 
 export function problemOf(view: SettingsView, ref: string): string | undefined {
@@ -67,6 +84,12 @@ export function myModels(view: SettingsView): MyModel[] {
   return [entryFor(view.settings, now, modelName(view, now)), ...stored];
 }
 
+export function pickOwn(view: SettingsView, isOurs: (ref: string) => boolean): MyModel | undefined {
+  const mine = myModels(view).filter((m) => isOurs(m.ref));
+  const now = talkingRef(view);
+  return mine.find((m) => m.ref === now) ?? mine.find((m) => m.paused !== true) ?? mine[0];
+}
+
 export const isChosen = (view: SettingsView): boolean => talkingRef(view) !== null && myModels(view).length > 0;
 
 export function useModels(next: EngineSettings, models: EngineSettings["models"], before: SettingsView, names: ReadonlyMap<string, string>): string | undefined {
@@ -77,7 +100,8 @@ export function useModels(next: EngineSettings, models: EngineSettings["models"]
   if (ref === null) return undefined;
   const entry = entryFor(next, ref, names.get(parseRef(ref)?.model ?? "") ?? modelName(before, ref));
   const at = list.findIndex((m) => m.ref === ref);
-  if (at >= 0) list[at] = entry;
+  if (list[at]?.paused === true) return pausedText(entry.name);
+  if (at >= 0) list[at] = { ...entry, ...(list[at]?.tasks === false ? { tasks: false } : {}) };
   else list.push(entry);
   return keep(next, list);
 }
@@ -97,7 +121,7 @@ export function toolsLocked(s: EngineSettings, server: string): boolean {
 
 export function forgetTools(s: EngineSettings, server: string): void {
   if (s.myModels === undefined) return;
-  s.myModels = s.myModels.map((m) => (serverName(m.ref) === server ? { ref: m.ref, name: m.name } : m));
+  s.myModels = s.myModels.map((m) => (serverName(m.ref) === server ? withTools(m, false) : m));
 }
 
 export function setServer(next: EngineSettings, before: SettingsView, name: string, server: EngineSettings["endpoints"][string]): void {
@@ -144,7 +168,7 @@ export function mergeTools(out: EngineSettings, base: EngineSettings, draft: Eng
     if (server === undefined) return m;
     const [was, now, stored] = [base, draft, latest].map((s) => allowedAt(s, m.ref, parseRef(m.ref)?.model, server.baseUrl));
     const allowed = was === now ? stored : now;
-    return allowed === (m.tools === true) ? m : { ref: m.ref, name: m.name, ...(allowed === true ? { tools: true } : {}) };
+    return allowed === (m.tools === true) ? m : withTools(m, allowed === true);
   });
   if (out.myModels === undefined) delete out.myModels;
   limitTools(out);
@@ -164,9 +188,10 @@ export function asksForTools(view: SettingsView): { server: string; on: boolean 
   return { server: serverName(ref), on: server.tools === true };
 }
 
+export type Edit = (next: EngineSettings, latest: SettingsView) => string | undefined;
 export type ListChange = { kind: "ok"; view: SettingsView } | { kind: "failed"; text: string };
 
-export async function change(api: SettingsApiDeps, edit: (next: EngineSettings, latest: SettingsView) => string | undefined): Promise<ListChange> {
+export async function change(api: SettingsApiDeps, edit: Edit): Promise<ListChange> {
   let refused: string | undefined;
   const r = await updateSettings(api, (latest) => {
     const next = structuredClone(latest.settings);
@@ -183,6 +208,7 @@ export async function change(api: SettingsApiDeps, edit: (next: EngineSettings, 
 function connect(next: EngineSettings, latest: SettingsView, ref: string): string | undefined {
   const problem = problemOf(latest, ref);
   if (problem !== undefined) return `${modelName(latest, ref)}: ${problem.toLowerCase()}. Connect its service again first.`;
+  if (myModels(latest).find((m) => m.ref === ref)?.paused === true) return pausedText(modelName(latest, ref));
   const local = latest.catalog.localServers?.find((l) => l.name === serverName(ref));
   const missing = local !== undefined && !Object.hasOwn(next.endpoints, local.name) ? local : undefined;
   return addServer(next, missing) ? undefined : SERVER_TAKEN;
@@ -203,21 +229,58 @@ export function talkWith(next: EngineSettings, latest: SettingsView, entry: MyMo
 export function switchModel(api: SettingsApiDeps, ref: string): Promise<ListChange> {
   return change(api, (next, latest) => {
     const entry = myModels(latest).find((m) => m.ref === ref);
-    if (entry === undefined) return "This model is no longer in your list.";
+    if (entry === undefined) return GONE;
     return ref === talkingRef(latest) ? undefined : talkWith(next, latest, entry);
   });
 }
 
-export function listModel(api: SettingsApiDeps, model: MyModel, on: boolean): Promise<ListChange> {
-  return change(api, (next, latest) => {
+export function listing(model: MyModel, on: boolean): Edit {
+  return (next, latest) => {
     const list = myModels(latest);
     const has = list.some((m) => m.ref === model.ref);
     if (!on && model.ref === talkingRef(latest)) return "The model in use can't be removed. Switch to another one first.";
     if (on && !has && list.length >= MAX_MY_MODELS) return LIST_FULL;
     if (on !== has) next.myModels = on ? [...list, { ref: model.ref, name: model.name.slice(0, 200) }] : list.filter((m) => m.ref !== model.ref);
     return undefined;
-  });
+  };
 }
+
+export const listModel = (api: SettingsApiDeps, model: MyModel, on: boolean): Promise<ListChange> => change(api, listing(model, on));
+
+function marking(ref: string, mark: (model: MyModel) => MyModel): Edit {
+  return (next, latest) => {
+    const list = myModels(latest);
+    if (!list.some((m) => m.ref === ref)) return GONE;
+    return keep(next, list.map((m) => (m.ref === ref ? mark(m) : m)));
+  };
+}
+
+export const mustStayOn = (view: SettingsView, ref: string): boolean => [talkingRef(view), view.settings.models.brain, view.settings.models.memory].includes(ref);
+
+export function restsInUse(view: SettingsView, settings: EngineSettings): boolean {
+  const then = { ...view, settings };
+  return settings.myModels?.some((m) => m.paused === true && mustStayOn(then, m.ref)) === true;
+}
+
+export function losesKey(view: SettingsView, settings: EngineSettings): boolean {
+  const jobs = (s: EngineSettings): (string | null)[] => [talkingRef(view, s), s.models.memory];
+  const now = jobs(view.settings);
+  const isGone = (server: string): boolean => server !== "" && !Object.hasOwn(settings.endpoints, server);
+  return jobs(settings).some((ref, job) => ref !== null && ref !== now[job] && (isGone(serverName(ref)) || problemOf({ ...view, settings }, ref) !== undefined));
+}
+
+export function pausing({ ref, name }: MyModel, on: boolean): Edit {
+  const mark = marking(ref, (m) => (on ? { ...m, paused: true } : without(m, "paused")));
+  return (next, latest) => {
+    if (on && mustStayOn(latest, ref)) return `${name} ${ref === latest.settings.models.memory ? "remembers for you" : "answers you"}, so it can't be paused. Choose another model for that first.`;
+    return mark(next, latest);
+  };
+}
+
+export const forTasks = ({ ref }: MyModel, on: boolean): Edit => marking(ref, (m) => (on ? without(m, "tasks") : { ...m, tasks: false }));
+
+export const offering = (model: MyModel, on: boolean): Edit => (next, latest) =>
+  (on && !myModels(latest).some((m) => m.ref === model.ref) ? listing(model, true) : forTasks(model, on))(next, latest);
 
 export function rememberWith(next: EngineSettings, view: SettingsView, ref: string | null): void {
   if (ref === null || connect(next, view, ref) === undefined) next.models.memory = ref;

@@ -319,7 +319,7 @@ test("Listens and Speaks open from the band: a choice says beforehand that Voice
   const s = await modelsPage(e);
   await s.setViewportSize({ width: 640, height: 480 });
   await openInner(s, "speaks");
-  await s.getByText("Choosing here turns Easy off").and(s.locator(":visible")).waitFor();
+  await s.getByText("Choosing a model turns Easy off").and(s.locator(":visible")).waitFor();
   await s.locator('[data-item="voice macos-say"]:visible').click();
   const voice = async () => (await engineApi<SettingsView>(e, "GET", "/settings")).body.settings.voice;
   await waitFor("Manual saved", async () => (await voice()).mode === "manual" || undefined);
@@ -328,6 +328,7 @@ test("Listens and Speaks open from the band: a choice says beforehand that Voice
   await s.locator("#settings-back").click();
   await waitFor("the row it came from focused", async () => (await s.locator('[data-job="speaks"]').evaluate((n) => n.contains(n.ownerDocument.activeElement))) || undefined);
   await s.locator('#settings-sidebar .ds-side-item[data-id="voice"]').click();
+  await openInner(s, "languages");
   expect(await s.locator('[name="menu speak en"]').innerText()).toContain("macOS system voice");
   await s.evaluate(`window.__TAURI_INTERNALS__.invoke("plugin:event|emit_to", { target: { kind: "AnyLabel", label: "settings" }, event: "settings://focus", payload: { section: "voice-models" } })`);
   await s.getByRole("heading", { name: "Get more voice models", level: 1 }).waitFor();
@@ -377,7 +378,7 @@ test("Change key is its own page: it saves through the key route, the page never
   await field.press("Enter");
   await s.getByText("New key saved.").waitFor();
   expect(await field.count()).toBe(0);
-  expect(bodies).toEqual([{ provider: "compat:studio", value: "only a test" }]);
+  expect(bodies).toEqual([{ provider: "compat:studio", value: "only a test", address: "https://models.invalid/v1" }]);
   expect(await s.content()).not.toContain("only a test");
   expect((await engineApi<SettingsView>(e, "GET", "/settings")).body.settings.models.brain).toEndWith("house-model@studio");
 }, T);
@@ -415,10 +416,7 @@ test("Connect a service is a page: a service connected there is told to work, st
   await s.locator(`[data-item="${id}"]:visible`).waitFor();
 }, T);
 
-test("right after a key was added, the line that says so gets shorter with Thinks, and the switches stay where they are", async () => {
-  const e = (engine = await startFull());
-  const { catalog } = (await engineApi<SettingsView>(e, "GET", "/settings")).body;
-  const paid = catalog.providers.find((p) => p.connection === "api-key" && p.suggestedModels.length > 1)!.keyProvider!;
+async function takesKey(e: Engine, paid: string): Promise<void> {
   let isStored = false;
   const json = async (route: Route, method: string): Promise<void> => {
     const response = await route.fetch({ url: `http://127.0.0.1:${e.port}/settings`, method });
@@ -432,6 +430,13 @@ test("right after a key was added, the line that says so gets shorter with Think
     return json(route, "GET");
   });
   await e.context.route((u) => u.pathname === "/settings/remote-models", (route) => route.fulfill({ json: { reachable: true, models: [] } }));
+}
+
+test("right after a key was added, the line that says so gets shorter with Thinks, and the switches stay where they are", async () => {
+  const e = (engine = await startFull());
+  const { catalog } = (await engineApi<SettingsView>(e, "GET", "/settings")).body;
+  const paid = catalog.providers.find((p) => p.connection === "api-key" && p.suggestedModels.length > 1)!.keyProvider!;
+  await takesKey(e, paid);
   const s = await modelsPage(e);
   await s.setViewportSize({ width: 640, height: 480 });
   await s.locator("[data-action=connect]").click();
@@ -440,6 +445,7 @@ test("right after a key was added, the line that says so gets shorter with Think
   await s.locator('[name="setup-key"]').press("Enter");
   const connected = s.locator('[data-note="connected"]');
   await connected.getByText("Nothing answers you until you switch the model").waitFor();
+  await s.locator('[name="set none"]').click();
   const thinks = s.locator('[name="one-key thinks"]');
   await thinks.scrollIntoViewIfNeeded();
   const before = await thinks.boundingBox();
@@ -447,6 +453,70 @@ test("right after a key was added, the line that says so gets shorter with Think
   await connected.getByText("answers you now").waitFor();
   await s.getByText(/thinks now\.$/).waitFor();
   expect(await thinks.boundingBox()).toEqual(before);
+}, T);
+
+test.each([[960, 640], [640, 480]])("at %i x %i a double press on a ready set gives its jobs once and touches no switch that came under the pointer", async (width, height) => {
+  const e = (engine = await startFull({ voice: { enabled: true, mode: "easy", tts: { default: "macos-say", languages: {} } } }));
+  const { catalog } = (await engineApi<SettingsView>(e, "GET", "/settings")).body;
+  const paid = catalog.providers.find((p) => p.connection === "api-key" && p.suggestedModels.length > 1)!.keyProvider!;
+  await takesKey(e, paid);
+  await fakeVoice(e, { services: [{ id: "northwind", label: "Northwind", keyProvider: paid, hears: true, speaks: true, listsVoices: false, key: "present", connected: false, starter: { id: "v1", name: "Ada", languages: ["en"] } }] });
+  const s = await modelsPage(e);
+  await s.setViewportSize({ width, height });
+  await s.locator("[data-action=connect]").click();
+  await s.locator(`[data-item="${paid}"]:visible`).click();
+  await s.locator('[name="setup-key"]').fill("only a test");
+  await s.locator('[name="setup-key"]').press("Enter");
+  const saved = async (): Promise<SettingsView["settings"]> => (await engineApi<SettingsView>(e, "GET", "/settings")).body.settings;
+  const before = await saved();
+  const sets = s.locator("[data-set]");
+  const both = s.locator('[name="set voice"]');
+  await both.waitFor();
+  expect(await sets.count()).toBe(4);
+  const heights = await s.locator(".sp-set-lines > span").evaluateAll((all) => all.map((n) => Math.round(n.getBoundingClientRect().height)));
+  expect({ each: [...new Set(heights)].length, isOneLine: heights[0]! < 24 }).toEqual({ each: 1, isOneLine: true });
+  await both.evaluate((n) => { n.scrollIntoView({ block: "center" }); });
+  const box = (await both.boundingBox())!;
+  const at = [box.x + box.width - 14, box.y + box.height / 2] as const;
+  await s.mouse.click(...at);
+  await sets.first().waitFor({ state: "detached" });
+  await s.mouse.click(...at, { clickCount: 2 });
+  await s.getByText(/listens and speaks now\.$/).waitFor();
+  expect((await saved()).voice).toMatchObject({ mode: "cloud", cloud: { hear: { service: "northwind" }, speak: { service: "northwind", voice: "v1" } } });
+  expect(await s.locator('[data-one-key] [role="switch"]').evaluateAll((all) => all.map((n) => n.matches(":checked")))).toEqual([false, true, true, false]);
+  await s.locator('[name="one-key-back"]').press("Enter");
+  await s.getByText("Undone.").waitFor();
+  expect([await saved(), await sets.count()]).toEqual([before, 0]);
+}, T);
+
+test.each([[960, 720], [640, 480]])("at %i x %i the page opens with who pays, the download and Voice being off in sight, and a refused set says so in its row", async (width, height) => {
+  const e = (engine = await startFull({ voice: { enabled: false, mode: "easy", tts: { default: "macos-say", languages: {} } } }));
+  const { settings, catalog } = (await engineApi<SettingsView>(e, "GET", "/settings")).body;
+  await engineApi(e, "PUT", "/settings", { ...settings, voice: { ...settings.voice, enabled: false } });
+  const paid = catalog.providers.find((p) => p.connection === "api-key" && p.suggestedModels.length > 1)!.keyProvider!;
+  await takesKey(e, paid);
+  await fakeVoice(e, { services: [{ id: "northwind", label: "Northwind", keyProvider: paid, hears: true, speaks: true, listsVoices: false, key: "present", connected: false, starter: { id: "v1", name: "Ada", languages: ["en"] } }] });
+  const s = await modelsPage(e);
+  await s.setViewportSize({ width, height });
+  await s.locator("[data-action=connect]").click();
+  await s.locator(`[data-item="${paid}"]:visible`).click();
+  await s.locator('[name="setup-key"]').fill("only a test");
+  await s.locator('[name="setup-key"]').press("Enter");
+  const set = s.locator('[name="set voice"]');
+  await set.waitFor();
+  const isInSight = (at: Locator): Promise<boolean> => at.evaluate((n) => {
+    const [line, page] = [n, n.ownerDocument.getElementById("settings-main")!].map((x) => x.getBoundingClientRect());
+    return line!.height > 0 && line!.top >= page!.top && line!.bottom <= Math.min(page!.bottom, n.ownerDocument.defaultView!.innerHeight);
+  });
+  expect(await s.locator("#settings-main").evaluate((n) => n.scrollTop)).toBe(0);
+  const first = set.getByText(/^\d+ MB to download\. Voice off$/);
+  await first.waitFor();
+  expect([await isInSight(first), await isInSight(s.getByText("Any cost goes to your key", { exact: true }))]).toEqual([true, true]);
+  await e.context.route((u) => u.pathname === "/settings", (route) => (route.request().method() === "PUT" ? route.fulfill({ status: 400, headers: { "access-control-allow-origin": "*" }, json: { issues: ["refused"] } }) : route.fallback()));
+  await set.click();
+  const refused = set.getByText("Not saved", { exact: true });
+  await refused.waitFor();
+  expect(await isInSight(refused)).toBe(true);
 }, T);
 
 test("a model whose key is gone: the band says it, and Add a key opens the page of its own service at the field", async () => {
@@ -582,7 +652,7 @@ test("a local model that thinks is named in the band, with the models that liste
   });
   await speaking(e, () => ({ hears: { name: "House ears" }, hearsAgain: [], speaks: [{ langs: ["en"], model: { name: "House voice" } }] }));
   const s = await modelsPage(e);
-  await s.getByText("House voice").waitFor();
+  await s.locator("[data-job]").getByText("House voice").waitFor();
   await s.locator('[data-job="thinks"]').getByText("House mini").waitFor();
   const jobs = s.locator("[data-job]");
   expect(await Promise.all([0, 1, 2].map((i) => words(jobs.nth(i))))).toEqual([["Thinks", "House mini", "On this Mac"], ["Listens", "House ears", "On this Mac"], ["Speaks", "House voice", "On this Mac"]]);
@@ -599,12 +669,12 @@ test("what happens elsewhere shows while the page is open: a download that start
   let ears = "Old ears";
   await speaking(e, () => ({ hears: { name: ears }, hearsAgain: [], speaks: [{ langs: ["en"], model: { name: "House voice" } }] }));
   const s = await modelsPage(e);
-  await s.getByText("Old ears").waitFor();
+  await s.locator("[data-job]").getByText("Old ears").waitFor();
   const models = (await engineApi<EngineModelsView>(e, "GET", "/settings/engine-models")).body;
   const [first] = models.models;
   await e.context.route((u) => u.pathname === "/settings/engine-models", (route) => route.fulfill({ json: { ...models, canDownload: true, usedBytes: 0, states: { ...models.states, [first!.id]: { state: "downloading", bytes: first!.bytes, done: 1 } } } }));
   ears = "New ears";
-  await s.getByText("New ears").waitFor();
+  await s.locator("[data-job]").getByText("New ears").waitFor();
   await s.locator('[data-service="On this Mac"]').getByText("Downloading a model").waitFor();
 }, T);
 
@@ -635,4 +705,104 @@ test("a local model whose app was closed answers again once the person opens it 
   open = true;
   await s.evaluate("window.dispatchEvent(new Event('focus'))");
   await s.locator('[data-job="thinks"][data-ok="true"]').waitFor();
+}, T);
+
+test("at 640 x 480 a person pauses a model on the page Tasks: Engine keeps it, Thinks and the palette say so, and Undo brings it back", async () => {
+  const e = (engine = await startFull());
+  const stored = async () => (await engineApi<SettingsView>(e, "GET", "/settings")).body.settings.myModels ?? [];
+  const [, other, third] = await stored();
+  const s = await modelsPage(e);
+  await s.setViewportSize({ width: 640, height: 480 });
+  const band = s.locator('[data-job="tasks"]');
+  expect(await words(band)).toEqual(["Tasks", "3 models"]);
+  await openInner(s, "model-tasks");
+  const row = s.locator(`#settings-main .tm-row[data-model="${other!.ref}"]:visible`);
+  await row.getByRole("button", { name: `Pause ${other!.name}` }).click();
+  await row.getByText("Paused", { exact: true }).waitFor();
+  expect((await stored())[1]).toMatchObject({ ref: other!.ref, paused: true });
+  const fits = (): Promise<boolean> => s.locator("#settings-main").evaluate((n) => n.scrollWidth <= n.clientWidth);
+  expect([await fits(), await row.getByRole("button", { name: `Resume ${other!.name}` }).evaluate((n) => n === n.ownerDocument.activeElement)]).toEqual([true, true]);
+  await s.locator("#settings-back").click();
+  await waitFor("the band to count one less", async () => (await words(band))[1] === "2 models" || undefined);
+
+  await openInner(s, "thinks");
+  const pick = s.getByRole("radio", { name: new RegExp(other!.name) });
+  expect([await pick.getAttribute("aria-disabled"), await pick.locator(".mm-now").innerText(), await fits()]).toEqual(["true", "Paused", true]);
+  const [title, state] = await Promise.all([pick.locator(".ml-name").boundingBox(), pick.locator(".mm-now").boundingBox()]);
+  expect(state!.y).toBeGreaterThanOrEqual(title!.y + title!.height);
+  const main = await e.open("main", "index.html");
+  await main.getByRole("combobox", { name: /^Model:/ }).click();
+  const option = main.getByRole("option", { name: new RegExp(other!.name) });
+  await option.getByText("Paused").waitFor();
+  expect(await option.getAttribute("aria-disabled")).toBe("true");
+
+  await s.locator("#settings-back").click();
+  await openInner(s, "model-tasks");
+  await row.getByRole("button", { name: `Resume ${other!.name}` }).click();
+  await s.locator(".un-line:visible").getByText(`${other!.name} works again.`).waitFor();
+  const away = s.locator(`#settings-main .tm-row[data-model="${third!.ref}"]:visible`);
+  await away.getByRole("button", { name: `Remove ${third!.name}` }).click();
+  await away.waitFor({ state: "detached" });
+  expect((await stored()).slice(1)).toEqual([other!, { ...third!, tasks: false }]);
+  await s.getByRole("button", { name: "Undo" }).click();
+  await away.waitFor();
+  expect(await stored()).toHaveLength(3);
+}, T);
+
+async function pressTwice(s: Page, at: Locator, answered: () => Promise<void>): Promise<void> {
+  const box = (await at.boundingBox())!;
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+  await s.mouse.click(x, y);
+  await answered();
+  await s.mouse.click(x, y, { clickCount: 2 });
+}
+
+test("on Thinks a press just beside Pause or Remove chooses no model, and a double press pauses or removes only once", async () => {
+  const e = (engine = await startFull());
+  const settings = async () => (await engineApi<SettingsView>(e, "GET", "/settings")).body.settings;
+  const before = await settings();
+  const [, other] = before.myModels ?? [];
+  const s = await modelsPage(e);
+  await openInner(s, "thinks");
+  const row = s.locator(".mm-row:visible").filter({ has: s.locator(`[data-model="${other!.ref}"]`) });
+  const inRow = (name: string): Locator => row.getByRole("button", { name: `${name} ${other!.name}` });
+  const [pause, remove, whole] = await Promise.all([inRow("Pause").boundingBox(), inRow("Remove").boundingBox(), row.boundingBox()]);
+  const between = (pause!.x + pause!.width + remove!.x) / 2;
+  const middle = whole!.y + whole!.height / 2;
+  for (const [x, y] of [[between, middle], [pause!.x + 4, whole!.y + 2], [remove!.x + 4, whole!.y + whole!.height - 2], [pause!.x - 5, middle]] as const) await s.mouse.click(x, y);
+  await pressTwice(s, inRow("Pause"), () => inRow("Resume").waitFor());
+  await s.locator(".un-line:visible").getByText(`${other!.name} is paused.`).waitFor();
+  await s.waitForLoadState("networkidle");
+  expect(await settings()).toEqual({ ...before, myModels: before.myModels!.map((m) => (m.ref === other!.ref ? { ...m, paused: true } : m)) });
+  await pressTwice(s, inRow("Remove"), () => row.waitFor({ state: "detached" }));
+  await s.waitForLoadState("networkidle");
+  expect((await settings()).myModels?.map((m) => m.ref)).toEqual(before.myModels!.filter((m) => m.ref !== other!.ref).map((m) => m.ref));
+  await s.getByRole("button", { name: "Undo" }).press("Enter");
+  await row.waitFor();
+}, T);
+
+test("on Thinks a press on the words of the tools switch counts right after a model was paused", async () => {
+  const e = (engine = await startFull());
+  const s = await modelsPage(e);
+  await openInner(s, "thinks");
+  const words = s.getByText(/can use Engine's tools$/);
+  const box = s.locator('[name="my-model-tools"]');
+  const was = await box.isChecked();
+  await s.getByRole("button", { name: /^Pause / }).first().click();
+  await s.getByRole("button", { name: /^Resume / }).waitFor();
+  await waitFor("the switch to be ready", async () => (await box.isEnabled()) || undefined);
+  const now = (await words.boundingBox())!;
+  await s.mouse.click(now.x + 10, now.y + now.height / 2);
+  await waitFor("the switch to change", async () => (await box.isChecked()) !== was || undefined);
+}, T);
+
+test("on Tasks a double press on Pause pauses the model and leaves it paused", async () => {
+  const e = (engine = await startFull());
+  const s = await modelsPage(e);
+  await openInner(s, "model-tasks");
+  const row = s.locator("#settings-main .tm-row:visible").nth(1);
+  await pressTwice(s, row.getByRole("button", { name: /^Pause / }), () => row.getByRole("button", { name: /^Resume / }).waitFor());
+  await s.locator(".un-line:visible").getByText("is paused.").waitFor();
+  await s.waitForLoadState("networkidle");
+  expect(await row.getByRole("button", { name: /^(Pause|Resume) / }).innerText()).toBe("Resume");
 }, T);

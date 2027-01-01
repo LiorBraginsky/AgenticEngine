@@ -4,6 +4,7 @@ import { RECORDING_TEXT } from "../hotkeys/recorder.js";
 import { revisioned, sampleView } from "./fixtures.test-util.js";
 import { REPLY_LANGUAGE_NOTE } from "./voice/answers.js";
 import { DOWNLOADS_NOTE } from "./voice/manual.js";
+import { pointsIn } from "../ui/tooltip/tooltip.test-util.js";
 import { voiceLive } from "./voice/voice-page.test-util.js";
 import { serverPages } from "./server-card.test-util.js";
 import { listOn } from "../ui/dropdown/dropdown.test-util.js";
@@ -122,6 +123,23 @@ test("there is no Save or Revert: a choice is saved on its own, with Saved · Un
   expect(s.root.querySelector("[data-toast] [data-action=undo]")).not.toBeNull();
   s.timers.run(TOAST_MS);
   expect(s.root.querySelector<HTMLElement>("[data-toast]")!.hidden).toBe(true);
+});
+
+test("the notice goes with its page, also when its save ends after the page is left; the next change brings one again", async () => {
+  const s = await loaded();
+  const isShown = (): boolean => !s.root.querySelector<HTMLElement>("[data-toast]")!.hidden;
+  listOn(s.root, "replyLanguage").pick("Ukrainian");
+  await settle(s.c);
+  expect(isShown()).toBe(true);
+  s.c.leave();
+  expect(isShown()).toBe(false);
+  listOn(s.root, "replyLanguage").pick("English");
+  s.c.leave();
+  await settle(s.c);
+  expect([s.puts.length, isShown()]).toEqual([2, false]);
+  change(s.root, "agent", "llm");
+  await settle(s.c);
+  expect([s.puts.length, isShown()]).toEqual([3, true]);
 });
 
 test("typing is saved once, after a pause, and keeps focus in the field", async () => {
@@ -270,7 +288,7 @@ test("each language row lists only voices that speak that language", async () =>
 test("the page says that picking a model downloads it, and offers no download before the engine told what is here", async () => {
   const { root: r } = await loaded();
   expect(r.querySelector('[data-load="missing"]')).toBeNull();
-  expect(q<HTMLElement>(r, '[data-note="downloads"]').textContent).toBe(DOWNLOADS_NOTE);
+  expect(pointsIn(q<HTMLElement>(r, '[data-note="languages"]')).map((x) => x.text)).toContain(DOWNLOADS_NOTE);
 });
 
 test("a save the engine rejects lists its issues, keeps the edit, and is not retried until the next edit", async () => {

@@ -79,10 +79,10 @@ export const googleSpeech: SpeechAdapter = {
     text: "On the free tier Google uses what you send and what it answers to improve its products, and people may read both, so say nothing personal there. With billing on, or in the EEA, Switzerland or the UK, it does not, but keeps them for a limited time to check for misuse. Engine can't see which tier your key has.",
     at: "https://ai.google.dev/gemini-api/terms",
     brief: {
-      badge: "Free tier: not private",
-      line: "People may read what you send",
+      badge: "Free plan isn't private",
+      line: "There, people may read your data",
       points: [
-        { title: "Free tier", text: "Google uses what you send and what it answers to improve its products. People may read both, so say nothing personal." },
+        { title: "On a free plan", text: "Google uses what you send and what it answers to improve its products. People may read both, so say nothing personal." },
         { title: "Billing on, or in the EEA, Switzerland or the UK", text: "Not used to improve products. Kept for a limited time to check for misuse." },
         { title: "Which one is yours", text: "Engine can't see it. Look in Google AI Studio." },
       ],

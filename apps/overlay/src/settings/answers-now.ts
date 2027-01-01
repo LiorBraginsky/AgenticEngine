@@ -3,6 +3,7 @@ import { icon, jobRow } from "../ui/index.js";
 import type { SettingsApiDeps } from "./api.js";
 import { ENGINE_LOCAL_SERVER, fetchLocalModels, type LocalModels } from "./local-servers.js";
 import { brandOf, pageOf, serviceMark, serviceOf, type Service } from "./model-service.js";
+import type { TasksNow } from "./model-state.js";
 import { BRAIN_VAR, keyOf, modelName, modelUnchosen, myModels, problemOf, switchNote, talkingRef } from "./my-models.js";
 import { parseRef } from "./refs.js";
 import type { KeyTrouble } from "./remote-models.js";
@@ -85,7 +86,7 @@ export async function checkLocalModel(api: SettingsApiDeps, view: SettingsView):
   return problem === undefined ? undefined : { ref, ...problem };
 }
 
-export type Job = "thinks" | keyof SpeechJobs;
+export type Job = "thinks" | "tasks" | keyof SpeechJobs;
 
 export interface BandDeps {
   onPress(job: Job): void;
@@ -96,11 +97,12 @@ export interface BandDeps {
 export interface AnswersBand {
   show(now: AnswersNow): void;
   hear(speech: SpeechState | undefined): void;
+  give(tasks: TasksNow): void;
 }
 
 const MARK = 34;
-const JOB_ICONS = { thinks: "brain", listens: "mic", speaks: "wave" } as const;
-const JOB_NAMES: Readonly<Record<Job, string>> = { thinks: "Thinks", listens: "Listens", speaks: "Speaks" };
+const JOB_ICONS = { thinks: "brain", listens: "mic", speaks: "wave", tasks: "checklist" } as const;
+const JOB_NAMES: Readonly<Record<Job, string>> = { thinks: "Thinks", listens: "Listens", speaks: "Speaks", tasks: "Tasks" };
 
 interface JobNow {
   name: string;
@@ -147,5 +149,6 @@ export function mountAnswersNow(el: HTMLElement, { onPress, onFix, serviceOf: se
   };
   put("thinks", { name: "Checking…" });
   hear(undefined);
-  return { show, hear };
+  put("tasks", { name: "Checking…" });
+  return { show, hear, give: (tasks) => put("tasks", tasks) };
 }

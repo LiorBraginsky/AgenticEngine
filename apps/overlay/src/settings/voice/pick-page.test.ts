@@ -167,7 +167,7 @@ test("a chosen model that is not on this Mac is not in the list, but the page sa
 });
 
 test("on Easy one line says that a choice turns Easy off, no other setup says it; what will not be heard, a download and what is dropped stay in sight", async () => {
-  const easy = (p: VoicePageUnderTest): boolean => p.listens().textContent.includes("Choosing here turns Easy off");
+  const easy = (p: VoicePageUnderTest): boolean => p.listens().textContent.includes("Choosing a model turns Easy off");
   const calm = await open({ voice: { mode: "easy" } });
   expect([easy(calm), inSight(calm.listens())]).toEqual([true, []]);
   closePages();

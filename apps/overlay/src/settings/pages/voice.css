@@ -1,5 +1,5 @@
 .v-page { display: flex; flex-direction: column; gap: var(--ds-space-7); }
-.v-stage { margin: -6px -32px 0; padding: 22px 32px; background: color-mix(in oklab, var(--ds-accent) 13%, transparent); }
+.v-stage { margin: -6px calc(-1 * var(--ds-bleed, 32px)) 0; padding: 22px var(--ds-bleed, 32px); border-radius: var(--ds-bleed-radius, 0); background: color-mix(in oklab, var(--ds-accent) 13%, transparent); }
 .v-stage-row { display: flex; align-items: center; gap: 24px; }
 .v-orb { flex: none; width: 76px; height: 76px; transition: opacity 0.2s; }
 .v-stage-row[data-on="false"] .v-orb { opacity: 0.4; }
@@ -14,9 +14,7 @@
 .voice-fallback .ds-btn { flex: none; }
 .voice-fallback [aria-disabled="true"] { opacity: 0.6; }
 
-.v-setup { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-bottom: -10px; }
 .v-row-text { flex: 1 1 220px; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.v-setup-title { font: 600 var(--ds-text-body)/1.35 var(--ds-font); }
 .v-problem { margin: 0; }
 
 .v-load { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
@@ -60,7 +58,7 @@
 .v-model-end .v-state { font-size: var(--ds-text-ctl); }
 
 .v-picks { display: flex; flex-direction: column; }
-.v-pick { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; border-top: 1px solid var(--ds-line); }
+.v-pick { flex-wrap: wrap; justify-content: flex-end; border-top: 1px solid var(--ds-line); }
 .v-pick > :first-child { flex: 1 1 260px; }
 .v-pick-end { display: flex; align-items: center; gap: 14px; }
 .v-refusal { flex: 1 0 100%; margin: 0 0 8px; }

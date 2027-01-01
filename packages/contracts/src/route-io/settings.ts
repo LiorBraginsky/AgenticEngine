@@ -39,6 +39,15 @@ export interface MyModel {
   ref: string;
   name: string;
   tools?: boolean;
+  tasks?: boolean;
+  paused?: boolean;
+}
+
+export type NoTasks = "paused" | "off";
+
+export function whyNoTasks(model: Pick<MyModel, "tasks" | "paused"> | undefined): NoTasks | undefined {
+  if (model?.paused === true) return "paused";
+  return model?.tasks === false ? "off" : undefined;
 }
 
 export interface EngineSettings {
@@ -191,6 +200,7 @@ export interface KeyStatus {
   provider: string;
   setCommand: string;
   state: KeyState;
+  inEnv?: true;
 }
 
 export interface RunningRole {
@@ -240,7 +250,11 @@ export interface TurnsView {
 
 export type LocalModelsReply = { reachable: true; models: string[] } | { reachable: false; reason: string };
 
-export interface KeyRequest { provider: string; value: string }
+export const KeyRequest = z.object({ provider: z.string(), value: z.string(), address: z.string().optional() });
+export type KeyRequest = z.infer<typeof KeyRequest>;
+
+export const KeyRemoveRequest = z.strictObject({ provider: z.string().min(1).max(100), address: z.string().max(2048).optional() });
+export type KeyRemoveRequest = z.infer<typeof KeyRemoveRequest>;
 export interface VoiceModelRequest { model: string }
 
 export const OpenPlaceRequest = z.strictObject({ what: z.enum(["logs"]) });

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
-import { DEFAULT_ROLE_MODELS, endpointBaseUrlVar, parseBaseUrl, roleTarget, SUPPORTED_PROVIDERS, withCostRecording, type ModelClient } from "../models/index.js";
-import { compatSecretName, secretNameForProvider } from "../secrets/index.js";
+import { DEFAULT_ROLE_MODELS, endpointBaseUrlVar, parseBaseUrl, roleTarget, serverSecretName, SUPPORTED_PROVIDERS, withCostRecording, type ModelClient } from "../models/index.js";
+import { secretNameForProvider } from "../secrets/index.js";
 import { aiName, localServerLabel, namesOf, PROVIDERS } from "./catalog.js";
 
 test("a choice that has no sign-in button yet is marked as coming soon", () => {
@@ -31,7 +31,7 @@ test("a provider reached through a named server: remote https, its own key, and 
     for (const model of p.suggestedModels) {
       const t = roleTarget("brain", { AGENTIC_MODEL_BRAIN: `${p.vendor}:${model}@${ep.name}`, [endpointBaseUrlVar(ep.name)]: ep.baseUrl });
       expect(t.configError).toBeUndefined();
-      expect(t).toMatchObject({ ref: { provider: "openai-compat", model, endpoint: ep.name }, secret: compatSecretName(ep.name), tools: true });
+      expect(t).toMatchObject({ ref: { provider: "openai-compat", model, endpoint: ep.name }, secret: serverSecretName(ep.name, ep.baseUrl, undefined), tools: true });
       expect(t.endpoint).toMatchObject({ baseUrl: ep.baseUrl, loopback: false, profile: ep.profile });
     }
   }

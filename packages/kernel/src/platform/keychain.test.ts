@@ -66,6 +66,12 @@ test("keychainRemove runs delete-generic-password with output ignored and resolv
   ]);
 });
 
+test("keychainRemove stops the tool after the time it is given", async () => {
+  record("spawn", () => ({ exited: Promise.resolve(0) }));
+  await keychainRemove(service, account, 1234);
+  expect(calls[0]?.opts).toMatchObject({ timeout: 1234 });
+});
+
 test("the doors look Bun.spawn / Bun.spawnSync up at each call", async () => {
   record("spawnSync", () => ({ exitCode: 0 }));
   keychainFind(service, account);

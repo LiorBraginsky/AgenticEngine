@@ -1,4 +1,5 @@
 import { isKeptLocal, voiceMode, type VoiceServiceView } from "@agentic/contracts";
+import { KEY_PAYS } from "../one-key.js";
 import type { EngineSettings } from "../types.js";
 import type { Told, ToldMore } from "../ui-types.js";
 import { isSpokenByService, listed, tableLanguages, type VoiceSettings } from "./choices.js";
@@ -45,7 +46,7 @@ function unlisted(voice: VoiceSettings, { starter }: VoiceServiceView): string {
   return lacking.length === 0 ? "" : `${listed(lacking.map(languageName))} not listed`;
 }
 
-const paid = (x: VoiceServiceView): string => (x.custom === true ? "" : "Paid with your key");
+const paid = (x: VoiceServiceView): string => (x.custom === true ? "" : KEY_PAYS);
 
 const insteadOf = (doer: string | undefined): string => (doer === undefined ? "" : `It replaces ${doer}`);
 

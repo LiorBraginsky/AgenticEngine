@@ -54,7 +54,7 @@ const SWITCHED_OFF = "The user has just turned off See the screen in Settings. N
 
 const TROUBLE: Record<Trouble, string> = {
   no_permission:
-    "macOS does not let Engine see windows yet. Nothing was read. Tell the user in one or two sentences: open System Settings, Privacy & Security, Accessibility, turn Engine on there (it may be listed as \"overlay\"), then ask again.",
+    "macOS does not let Engine see windows yet. Nothing was read. Tell the user in one or two sentences: open System Settings, Privacy & Security, Accessibility, turn Engine on there, then ask again.",
   no_window: "There is no window in front to look at. Say that briefly.",
   closed: "This app holds passwords, so Engine never reads its windows. Nothing was read. Say that briefly.",
   stale: "The window could not be read. Say that briefly.",

@@ -37,7 +37,7 @@ Steps:
 - **A key (`F2.key`).**
   - The flow saves an extra server `https://models.invalid/v1` with `PUT /settings`, then reads `GET /settings`.
   - Observe: its key `compat:remote` is `missing`.
-  - It then sends `POST /settings/key` with a runtime-built fake value.
+  - It then sends `POST /settings/key` with a runtime-built fake value and the server's address.
   - Observe: the state reads back `present`.
   - Evidence: `F2/keys-before.json`, `F2/key-store-reply-states.json`.
 - **Model download (`F2.model-download`).** Manual. Use a release checklist item (Settings → Models, download the smallest model, wait for 100%, run a turn on it).

@@ -1,6 +1,6 @@
 # Built app
 
-The Mac app bundles the daemon as one executable (`Contents/MacOS/agentic-daemon`). The app's shell
+The Mac app bundles the daemon as one executable (`Contents/MacOS/Engine Core`). The app's shell
 starts it, the overlay talks to it, and Quit stops it. This file covers what can be proven without
 touching the owner's own Engine.
 
@@ -29,10 +29,10 @@ Steps:
 
 - **Bundled daemon (`F12.daemon-starts`, `F12.gates`, `F12.turn`, `F12.quit`).**
   - Run `bun packages/e2e/src/verify/verify.ts drive F12`.
-  - It starts the app's `agentic-daemon` with HOME, `AGENTIC_DATA_DIR` and `AGENTIC_DAEMON_PORT` set to throwaway values, `EMBEDDING_PROVIDER=none`, the fake voice worker with no prewarm, and the app's `ort-wasm` folder, with the scripted model in `settings.json`.
+  - It starts the app's `Engine Core` with HOME, `AGENTIC_DATA_DIR` and `AGENTIC_DAEMON_PORT` set to throwaway values, `EMBEDDING_PROVIDER=none`, the fake voice worker with no prewarm, and the app's `ort-wasm` folder, with the scripted model in `settings.json`.
   - Observe: the port is owned by that pid, no token gives 401, `GET /settings` returns the scripted brain, and `hello from the built app` is answered `Engine heard: hello from the built app`. After SIGTERM it exits and the port is free.
   - Evidence: `F12/binary.json` (the binary's mtime, the HEAD commit and its time, and `stale`), `F12/daemon.log`, `F12/ws-transcript.jsonl`, `F12/settings-view.json`.
-- **From this checkout.** Run `bun packages/e2e/src/verify/verify.ts drive F12 --build`. It first runs `bun run --cwd apps/daemon build:sidecar` (seconds to minutes; ad-hoc signed), and refuses if the pinned archives are not already in `target/`, so it never downloads. It then drives `target/sidecar/agentic-daemon-<triple>`.
+- **From this checkout.** Run `bun packages/e2e/src/verify/verify.ts drive F12 --build`. It first runs `bun run --cwd apps/daemon build:sidecar` (seconds to minutes; ad-hoc signed), and refuses if the pinned archives are not already in `target/`, so it never downloads. It then drives `target/sidecar/Engine Core-<triple>`.
 - **Build scripts (`F12.build-scripts`).** It runs `apps/daemon/scripts/build-app-signing.test.ts` and `build-sidecar-lib.test.ts`. Evidence: `F12/bun-test-build-scripts.txt`.
 - **Finder (`F12.finder`).** Manual: the release checklist item. Do it only when no other Engine is running.
 

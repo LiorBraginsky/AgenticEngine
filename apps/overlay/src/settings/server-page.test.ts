@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import { answer } from "../ui/ask/ask.test-util.js";
 import { revisioned, sampleView } from "./fixtures.test-util.js";
 import { findsOf } from "./models-finds.js";
 import { openModels, tick, type ModelsHarness } from "./service-page.test-util.js";
@@ -35,7 +36,10 @@ async function openServer(id: string, view: SettingsView): Promise<() => EngineS
     async fetchFn(url: string, init?: RequestInit): Promise<Response> {
       const { pathname } = new URL(url);
       if (pathname === "/settings/voice-services") return new Response(JSON.stringify({ services: [] }));
-      if (pathname === "/settings/key") keysFor.push((JSON.parse(String(init?.body)) as { provider: string }).provider);
+      if (pathname === "/settings/key") {
+        const { provider, address } = JSON.parse(String(init?.body)) as { provider: string; address?: string };
+        keysFor.push(`${provider} ${address}`);
+      }
       if (pathname !== "/settings") return engine.fetchFn(url, init);
       const answer = await engine.fetchFn(url, init);
       const body = await answer.json() as SettingsView;
@@ -95,21 +99,21 @@ test("a new name is tidied like the name of an added server, and its fields stay
 
 test("a server online says what a new name and Remove do to its key, and after a rename takes the key for the new name", async () => {
   const servers = await openServer("compat:studio", viewWith({ studio: ONLINE, workshop: ON_MAC }));
-  expect(note("key-stays")).toBe("A new name asks for the key again. Remove leaves the key in your Keychain.");
+  expect(note("key-stays")).toBe("A new name or address asks for the key again and leaves the old key in the Keychain. Remove deletes the key of the name and address shown here.");
   await write("endpoint-name-studio", "shed", "change");
   find("setup-key")!.value = "typed";
   find("setup-key")!.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter" }) as unknown as Event);
   await tick();
-  expect([servers()["shed"], keysFor]).toEqual([ONLINE, ["compat:shed"]]);
+  expect([servers()["shed"], keysFor]).toEqual([ONLINE, [`compat:shed ${ONLINE.baseUrl}`]]);
   m.open("compat:workshop");
   await tick();
   expect(note("key-stays")).toBeUndefined();
 });
 
-test("a name under which Engine keeps the key of a service is refused with the reason, when adding and when renaming", async () => {
+test("a name that a service uses is refused with the reason, when adding and when renaming", async () => {
   const view = withRouter({ workshop: ON_MAC });
   const servers = await openServer("compat:workshop", view);
-  const why = "Engine keeps the key of Router under the name router. Write another name.";
+  const why = "Router uses the name router. Write another name.";
   await write("endpoint-name-workshop", "Router", "change");
   expect([note("name"), find("endpoint-name-workshop")?.value]).toEqual([why, "workshop"]);
   m.open("new-server");
@@ -123,7 +127,7 @@ test("a name under which Engine keeps the key of a service is refused with the r
 
 test("a server that already has the name of a service says why it can't have a key, until it is renamed", async () => {
   await openServer("server router", withRouter({ router: ONLINE }));
-  expect([note("clash"), note("key-stays"), find("setup-key")]).toStrictEqual(["Engine keeps the key of Router under the name router. Rename this server to give it its own key.", undefined, null]);
+  expect([note("clash"), note("key-stays"), find("setup-key")]).toStrictEqual(["Router uses the name router. Rename this server to add its key.", undefined, null]);
   await write("endpoint-name-router", "mine", "change");
   expect([note("clash"), m.page.current(), find("setup-key")?.type]).toStrictEqual([undefined, "compat:mine", "password"]);
 });
@@ -141,11 +145,12 @@ test("an address that is being written keeps its field while the page is drawn a
   expect(find("endpoint-url-workshop")?.value).toBe(ON_MAC.baseUrl);
 });
 
-test("Remove takes the server out and goes back to Models, where it is no longer listed", async () => {
+test("Remove asks, then takes the server out and goes back to Models, where it is no longer listed", async () => {
   const servers = await openServer("compat:workshop", viewWith({ workshop: ON_MAC }));
   expect(rows()).toContain("compat:workshop");
   find<HTMLButtonElement>("endpoint-remove-workshop")!.click();
-  await m.controller.flush();
+  await tick();
+  answer("Remove");
   await tick();
   expect([m.at(), Object.keys(servers()), rows().includes("compat:workshop")]).toEqual(["models", ["ollama"], false]);
 });

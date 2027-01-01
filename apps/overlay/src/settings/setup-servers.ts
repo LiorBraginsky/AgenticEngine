@@ -7,6 +7,13 @@ export function serverOf(choice: string, view: SettingsView): Server | undefined
   return view.catalog.providers.find((p) => p.keyProvider === choice)?.endpoint;
 }
 
+const SERVER_KEY = "compat:";
+
+export function addressOf(choice: string, view: SettingsView): string | undefined {
+  if (!choice.startsWith(SERVER_KEY)) return undefined;
+  return serverOf(choice, view)?.baseUrl ?? view.settings.endpoints[choice.slice(SERVER_KEY.length)]?.baseUrl;
+}
+
 export function listOf(choice: string, view: SettingsView): { endpoint: string } | { provider: string } | undefined {
   const server = serverOf(choice, view);
   if (server !== undefined) return { endpoint: server.name };

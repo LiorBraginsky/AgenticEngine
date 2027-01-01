@@ -42,6 +42,8 @@ export const connectedServices = (s: Screen): VoiceServiceView[] => s.services.l
 
 export const serviceLabel = (s: Screen, id: string): string => s.services.list().find((x) => x.id === id)?.label ?? id;
 
+export const isNotListed = (s: Screen, id: string, lang: VoiceLanguage): boolean => s.services.list().some((x) => x.id === id && isUnlisted(x, lang));
+
 export function connect(voice: VoiceSettings, id: string): void {
   const cloud = cloudOf(voice);
   if (!cloud.services.includes(id)) voice.cloud = { ...cloud, services: [...cloud.services, id] };

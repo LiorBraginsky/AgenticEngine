@@ -155,9 +155,10 @@ describe("redact: long and hostile input", () => {
         const input = unit.repeat(Math.ceil(chars / unit.length));
         let best = Infinity;
         for (let i = 0; i < 3; i++) {
-          const t = performance.now();
+          const before = process.cpuUsage();
           redact(input, 10_000_000);
-          best = Math.min(best, performance.now() - t);
+          const { user, system } = process.cpuUsage(before);
+          best = Math.min(best, (user + system) / 1000);
         }
         return best;
       };

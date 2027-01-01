@@ -22,6 +22,8 @@ export const hasKey = (voice: VoiceSettings, service: VoiceServiceView): boolean
 
 export const speakingServices = (voice: VoiceSettings, services: readonly VoiceServiceView[]): VoiceServiceView[] => services.filter((x) => hasKey(voice, x) && canSpeak(voice, x));
 
+export const searchableServices = (voice: VoiceSettings, services: readonly VoiceServiceView[]): string[] => speakingServices(voice, services).filter((x) => x.listsVoices).map((x) => x.id);
+
 function olderVoice({ tts }: VoiceSettings, l: VoiceLanguage): string | undefined {
   return tts.languages[l] ?? (BUILT_IN_VOICES.includes(tts.default) ? undefined : tts.default);
 }

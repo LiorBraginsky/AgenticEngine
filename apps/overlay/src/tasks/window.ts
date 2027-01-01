@@ -69,6 +69,7 @@ export function createTasksWindow({ root, api, shell, folded, ais, onOpen, onAns
 
   const desk = createCardDesk({
     api,
+    ais,
     now,
     onAnswered: (task) => {
       latest += 1;

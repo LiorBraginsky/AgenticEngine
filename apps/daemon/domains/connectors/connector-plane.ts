@@ -11,11 +11,13 @@ import { finalCard, type CardFor } from "./final-card.js";
 import { approvalCardApp, STOP_WORK_TOOL } from "./approval-card.js";
 import type { CardWords } from "./catalog.js";
 import { appFromResource, boundAppToolResult, howItWent, isPlainObject, resultText, wrapResultText } from "./results.js";
-import { AT_ONCE, AT_WORK, NOT_ASKED, OVERTAKEN, STOPPED, SPEAKING, STOP_WORK, TURN_ON_TOOL, WAITS, turnOnTool, TurnOnInput } from "./work-tools.js";
+import { AT_ONCE, AT_WORK, NOT_ASKED, OVERTAKEN, READY_WINDOW, STOPPED, SPEAKING, STOP_WORK, TURN_ON_TOOL, WAITS, turnOnTool, TurnOnInput } from "./work-tools.js";
 import { howItLeft, NOT_LOOKED_AT, REST_WAITS, runPlan, type StepWent } from "./plan.js";
 import type { Since } from "./interruptions.js";
+import { READ_WINDOW } from "./helper-tools.js";
 import { WORK_BUDGET_MS, WORK_CALLS_MAX, type Work } from "./work.js";
 
+const READY_WITHIN_MS = 2_000;
 export const CONNECTOR_CALLS_MAX_PER_TURN = 8;
 export const CONNECTOR_TURN_BUDGET_MS = 20_000;
 
@@ -31,7 +33,12 @@ export type ApprovedCallOutcome =
   | { ok: true; result: unknown }
   | { ok: false; error: string; message: string };
 
-export type ApprovedCall = Pick<PendingApproval, "threadId" | "connectorId" | "connectorInstance" | "toolName" | "arguments" | "kind" | "place" | "sends"> & { seen?: string; inPlan?: InPlan | undefined };
+export type ApprovedCall = Pick<PendingApproval, "threadId" | "connectorId" | "connectorInstance" | "toolName" | "arguments" | "kind" | "place" | "sends"> & { seen?: string; inPlan?: InPlan | undefined; next?: NextSend | undefined; said?: UserWords | undefined };
+
+export interface NextSend {
+  toolName: string;
+  arguments: Record<string, unknown>;
+}
 
 export interface ConnectorOffer extends CardWords {
   id: string;
@@ -47,6 +54,7 @@ export interface ApprovalGatePort {
   newRequest?(threadId: string, afterNo?: boolean): void;
   readonly askedFor?: AskedFor | undefined;
   offers?(): ConnectorOffer[];
+  maySee?(): boolean;
   takeAnswered(threadId: string | undefined): AnsweredApproval | undefined;
 }
 
@@ -66,8 +74,14 @@ interface Entry {
   wholeWork: CardWords | undefined;
 }
 
+export interface ReadyWindow {
+  text: string;
+  asked: Promise<boolean>;
+}
+
 interface Step {
   inPlan: InPlan;
+  next: NextSend | undefined;
   went: Omit<StepWent, "answer">;
 }
 
@@ -241,6 +255,24 @@ export class ConnectorTurn {
     this.mayRead = false;
   }
 
+  async readyWindow(): Promise<ReadyWindow | undefined> {
+    const gate = this.port.approvals;
+    const work = gate?.work;
+    const e = [...this.entries.values()].find(({ tool, wholeWork }) => wholeWork !== undefined && tool.name === READ_WINDOW && tool.readOnly && tool.policy === "auto");
+    if (!e?.wholeWork || !gate?.maySee?.() || !this.said || !this.mayRead || !work?.covers(this.threadId, e.connectorId, e.connectorInstance)) return undefined;
+    const asked = this.wanted.work(e.connectorId, e.wholeWork.ask);
+    const started = performance.now();
+    try {
+      const result = await withTimeout(this.port.callTool(e.connectorId, e.tool.name, {}, { timeoutMs: READY_WITHIN_MS }), READY_WITHIN_MS, "window read ahead");
+      const flat = resultText(result);
+      console.log(`[connectors] ${e.connectorId}/${e.tool.name} with the request: ${howItWent(result, flat.isError)} ${Math.round(performance.now() - started)} ms`);
+      return flat.isError || this.overtaken || !gate.maySee() ? undefined : { text: `${wrapResultText(e.connectorName, flat)}\n${READY_WINDOW}`, asked };
+    } catch (err: unknown) {
+      console.error(`[connectors] ${e.connectorId}/${e.tool.name} with the request failed:`, shortReason(err));
+      return undefined;
+    }
+  }
+
   dispatch(name: string, input: unknown): Promise<string> {
     this.finished = undefined;
     const asked = this.port.approvals?.work.mark();
@@ -313,7 +345,7 @@ export class ConnectorTurn {
     let result: unknown;
     try {
       if (whole && gate) {
-        const call = { threadId: this.threadId, connectorId: e.connectorId, connectorInstance: e.connectorInstance, toolName: e.tool.name, arguments: input, inPlan: step?.inPlan, ...(cleared?.does === "sends" ? { sends: true, seen: cleared.seen, ...(cleared.place ? { place: cleared.place } : {}) } : {}) };
+        const call = { threadId: this.threadId, connectorId: e.connectorId, connectorInstance: e.connectorInstance, toolName: e.tool.name, arguments: input, inPlan: step?.inPlan, next: step?.next, said: this.covers(e) ? this.said : undefined, ...(cleared?.does === "sends" ? { sends: true, seen: cleared.seen, ...(cleared.place ? { place: cleared.place } : {}) } : {}) };
         const done = await withTimeout(gate.run(call, ms), ms, "connector call");
         if (!done.ok) {
           took(`failed ${done.error}`);
@@ -346,8 +378,10 @@ export class ConnectorTurn {
     const own = [...this.entries].filter(([, { connectorId }]) => connectorId === e.connectorId);
     const known = new Map(own.flatMap(([name, { tool }]) => [[name, { name, tool }] as const, [tool.name, { name, tool }] as const]));
     const since = this.port.approvals?.work.mark();
-    const act = async (name: string, args: Record<string, unknown>, inPlan: InPlan) => {
-      const step: Step = { inPlan, went: { goesOn: false, wentOut: false, unknown: false } };
+    const act = async (name: string, args: Record<string, unknown>, inPlan: InPlan, last?: { name: string; args: Record<string, unknown> }) => {
+      const tool = last && known.get(last.name)?.tool;
+      const next = tool?.destructive ? { toolName: tool.name, arguments: last!.args } : undefined;
+      const step: Step = { inPlan, next, went: { goesOn: false, wentOut: false, unknown: false } };
       const answer = await this.act(name, args, asked, step);
       return { answer, ...step.went };
     };

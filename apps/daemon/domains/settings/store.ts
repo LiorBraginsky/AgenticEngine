@@ -2,7 +2,8 @@ import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { pathExists, readText, writeFileAtomic } from "@agentic/kernel";
 import { nothingRead, readSections, sameDamage, type SettingsRead, unreadWith } from "./damaged-file.js";
-import { defaultSettings, listAllowedModel, neverRemembers, parseSettings, type EngineSettings } from "./schema.js";
+import { defaultSettings, listAllowedModel, neverRemembers, parseSettings, pausedInUse, resumeInUse, type EngineSettings } from "./schema.js";
+import { hasRemoteServer, serversWithOldKeys, type ServerKeys } from "./server-keys.js";
 
 export const SETTINGS_FILENAME = "settings.json";
 
@@ -20,6 +21,7 @@ function revisionOf(s: EngineSettings): string {
 
 interface Loaded {
   settings: EngineSettings;
+  serverKeys: ServerKeys;
   error: string | null;
   damaged?: { text: string; dropped: string[]; models: unknown };
 }
@@ -31,13 +33,15 @@ export class SettingsStore {
   private damaged: Loaded["damaged"];
   private unread: boolean;
   private unreadModels: unknown;
+  private readonly serverKeys: ServerKeys;
   private readonly listeners = new Set<SettingsListener>();
   readonly loadError: string | null;
 
   constructor(dataDir: string, private readonly now: () => number = Date.now) {
     this.path = join(dataDir, SETTINGS_FILENAME);
     const loaded = SettingsStore.read(this.path);
-    this.current = loaded.settings;
+    this.serverKeys = loaded.serverKeys;
+    this.current = this.withServerKeys(loaded.settings);
     this.rev = revisionOf(this.current);
     this.loadError = loaded.error;
     this.damaged = loaded.damaged;
@@ -47,9 +51,14 @@ export class SettingsStore {
   }
 
   private static read(path: string): Loaded {
-    if (!pathExists(path)) return { settings: defaultSettings(), error: null };
+    if (!pathExists(path)) return { settings: defaultSettings(), serverKeys: {}, error: null };
     const text = readText(path);
-    const damaged = ({ settings, dropped }: SettingsRead, error: string, models: unknown): Loaded => ({ settings, error, damaged: { text, dropped, models } });
+    const damaged = ({ settings, dropped }: SettingsRead, error: string, models: unknown): Loaded => ({
+      settings,
+      serverKeys: dropped.includes("endpoints") || dropped.includes("serverKeys") ? {} : (settings.serverKeys ?? serversWithOldKeys(settings)),
+      error,
+      damaged: { text, dropped, models },
+    });
     let json: unknown;
     try {
       json = JSON.parse(text);
@@ -58,8 +67,8 @@ export class SettingsStore {
     }
     const r = readSections(json);
     if (r.settings.memory.facts === null && neverRemembers(json)) r.settings.memory.facts = "off";
-    const read = { ...r, settings: listAllowedModel(r.settings) };
-    if (r.issues.length === 0) return { settings: read.settings, error: null };
+    const read = { ...r, settings: resumeInUse(listAllowedModel(r.settings), r.dropped.includes("models")) };
+    if (r.issues.length === 0) return { settings: read.settings, serverKeys: read.settings.serverKeys ?? serversWithOldKeys(read.settings), error: null };
     return damaged(read, `${SETTINGS_FILENAME} is invalid: ${r.issues.join("; ")}`, (json as { models?: unknown } | null)?.models ?? null);
   }
 
@@ -71,14 +80,23 @@ export class SettingsStore {
     return this.rev;
   }
 
+  private withServerKeys(s: EngineSettings): EngineSettings {
+    const own = { ...s };
+    delete own.serverKeys;
+    return hasRemoteServer(own) ? { ...own, serverKeys: { ...this.serverKeys } } : own;
+  }
+
   save(input: unknown, opts: SaveOptions = {}): SaveResult {
     const wanted = opts.ifRevision;
     if (wanted !== undefined && !wanted.includes("*") && !wanted.includes(this.rev)) {
       return { ok: false, conflict: true, issues: ["settings changed since they were read"] };
     }
-    const r = parseSettings(input);
-    if (!r.ok) return r;
+    const parsed = parseSettings(typeof input === "object" && input !== null && !Array.isArray(input) ? { ...input, serverKeys: undefined } : input);
+    if (!parsed.ok) return parsed;
+    const r = { ok: true as const, value: this.withServerKeys(parsed.value) };
     const unread = this.unread && r.value.models.brain === null;
+    const paused = pausedInUse(r.value, unread);
+    if (paused.length > 0) return { ok: false, issues: paused.map((ref) => `myModels: ${ref} is paused, so it can't answer or remember until it is resumed`) };
     const was = this.current.memory;
     const starts = r.value.memory.summaries === "on" && (was.summaries !== "on" || was.since === null);
     r.value.memory.since = starts ? this.now() : was.since;

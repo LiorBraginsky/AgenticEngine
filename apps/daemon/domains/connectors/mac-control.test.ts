@@ -333,6 +333,14 @@ test("when the app was moved, control starts from its new place; another program
   expect(commandNow()).toBe("/Applications/Engine.app/mac-control");
 });
 
+test.each([["mac-control", "Engine Control"], ["agentic-daemon", "Engine Core"]])("a connector added when its program was called %s starts from %s, and stays on", async (before, after) => {
+  const { id } = only();
+  store.moveProgram(id, `/Applications/Engine.app/${before}`);
+  const command = `/Applications/Engine.app/${after}`;
+  await startAnew(command).closeAll();
+  expect(store.list()).toMatchObject([{ id, enabled: true, transport: { command } }]);
+});
+
 test("control that does not start stays off, so it is offered again", async () => {
   store.update(only().id, { enabled: false });
   const broken = startAnew(join(dir, "gone", "mac-control"));
@@ -361,6 +369,50 @@ test("over HTTP: the overlay can ask whether Engine controls the Mac, and Always
   expect((await post("work_state", {})).body).toContain('"on"');
   await post("stop_control", {});
   expect((await post("work_state", {})).body).toContain('"off"');
+});
+
+test.each(["turned off", "removed"])("control that is %s in Settings loses its permission, its waiting card and its light at once, and has no permission when it comes back", async (how) => {
+  const { routes } = connectorsRoutes({ store, manager, openLink: () => Promise.resolve(false) });
+  const settings = async (route: "connectors.update" | "connectors.remove", body?: object): Promise<number> => {
+    const serve = routes[route];
+    if (typeof serve !== "function") throw new Error("the route takes a request");
+    const url = new URL(`http://127.0.0.1:7777/connectors/${id}`);
+    return (await serve(new Request(url.href, { method: body ? "PATCH" : "DELETE", ...(body ? { body: JSON.stringify(body) } : {}) }), { url, params: { id } })).status;
+  };
+  const { id, instance } = only();
+  const { work, pending } = manager.approvals;
+  const asked = await open();
+  await asked.call("press", NEXT);
+  const lights: string[] = [];
+  work.onChange = (state) => lights.push(state);
+  work.allow("other", id, instance);
+  const midway = await open({ threadId: "other" });
+
+  expect(how === "removed" ? await settings("connectors.remove") : await settings("connectors.update", { enabled: false })).toBeLessThan(300);
+  expect(work.active).toBe(false);
+  expect(lights).toEqual(["on", "off"]);
+  expect(pending.take(asked.turn.pendingApproval!.id)).toBeUndefined();
+  expect(await midway.call("press", NEXT)).toContain("said something new");
+
+  if (how === "turned off") {
+    expect(await settings("connectors.update", { enabled: true })).toBe(200);
+    expect(work.covers("other", id, instance)).toBe(false);
+    expect(await manager.readyWithin(id, 10_000)).toBe(true);
+    expect(await (await open({ threadId: "other" })).call("press", NEXT)).toContain("needs_approval");
+  }
+  expect(calls()).toEqual([]);
+});
+
+test("turning another connector off does not end the work on the Mac", async () => {
+  const added = await store.add({ name: "Notes", transport: { type: "stdio", command: "/bin/false" } });
+  if (!added.ok) throw new Error(added.message);
+  const serve = connectorsRoutes({ store, manager, openLink: () => Promise.resolve(false) }).routes["connectors.update"];
+  if (typeof serve !== "function") throw new Error("the route takes a request");
+  const { id, instance } = only();
+  manager.approvals.work.allow("t", id, instance);
+  const url = new URL(`http://127.0.0.1:7777/connectors/${added.record.id}`);
+  expect((await serve(new Request(url.href, { method: "PATCH", body: JSON.stringify({ enabled: false }) }), { url, params: { id: added.record.id } })).status).toBe(200);
+  expect(manager.approvals.work.covers("t", id, instance)).toBe(true);
 });
 
 test("the log tells which tool ran, how it ended and how long it took, and nothing of what was in it", async () => {

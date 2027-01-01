@@ -302,7 +302,8 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
 
       const past = conversation.map((m) => (m.role === "assistant" ? { ...m, content: enginePort?.withoutMarks?.(m.content) ?? m.content } : m));
       const asked = !answer ? userMessage.content : goesOn && answer.kind !== "open" ? goOnAfter(answer) : withSpokenOutcome(userMessage.content, answer);
-      const ahead = new ReadAhead(goesOn ? undefined : await enginePort?.readAhead?.(engineTurn), asked, () => sawOutsideText("window"));
+      const shown = goesOn ? undefined : await enginePort?.readAhead?.(engineTurn);
+      const ahead = new ReadAhead(shown !== undefined ? { text: shown } : goesOn || engineTurn.untrustedSeen ? undefined : await connectorTurn?.readyWindow(), asked, () => sawOutsideText("window"));
       const request = new TurnRequest({ systemText: systemPromptText, fixedSystemChars: fixedSystemText.length, lastingSystemChars: lastingSystemText.length, conversation: past, asked: ahead.question, offered, memoryTools, engineTools }, historyBudget);
       let replyText = "";
       const record = new TurnRecord(turnCtx?.ordinalMap ?? new Map(), connectorTurn);
@@ -365,8 +366,20 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
           const useTools = request.tools.length > 0;
           const toCheck = request.askedAgain ? undefined : notDone(request.called);
           const holdReply = claimHeard && request.called.length === 0;
-          const words = tapText && !quiet ? new FromFirstWord((text) => { streamed = true; tapText({ type: "delta", text }); }, toCheck !== undefined || holdReply) : undefined;
-          let res = await complete(model, request.toModel(requestTools), phraseWentOn.signal, words && ((delta) => words.add(delta)));
+          const words = tapText && !quiet ? new FromFirstWord((text) => { streamed = true; tapText({ type: "delta", text }); }, toCheck !== undefined || holdReply || ahead.waiting !== undefined) : undefined;
+          const { waiting } = ahead;
+          let answering = true;
+          if (waiting && toCheck === undefined && !holdReply) background(waiting.answer.then((yes) => { if (yes && answering && !phraseWentOn.signal.aborted) words?.release(); }), "brain");
+          const answered = await complete(model, request.toModel(requestTools), waiting ? AbortSignal.any([phraseWentOn.signal, waiting.unwanted]) : phraseWentOn.signal, words && ((delta) => words.add(delta))).catch((err: unknown) => {
+            if (waiting?.unwanted.aborted) return undefined;
+            throw err;
+          }).finally(() => void (answering = false));
+          if (!answered || (waiting && !answered.ok && waiting.unwanted.aborted)) {
+            ahead.leaveOut();
+            continue;
+          }
+          if (answered.ok && !(await unlessAborted(ahead.wasAskedFor(), phraseWentOn.signal))) continue;
+          let res = answered;
 
           if (phraseWentOn.signal.aborted) {
             tapText?.({ type: "done" });

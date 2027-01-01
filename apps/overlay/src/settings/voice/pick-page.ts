@@ -1,5 +1,5 @@
 import { VOICE_LIBRARIES, voiceMode, type VoiceServiceView } from "@agentic/contracts";
-import { button, pressRow, tooltip, type TooltipPoint } from "../../ui/index.js";
+import { button, pressRow, textField, tooltip, type TooltipPoint } from "../../ui/index.js";
 import { dataLine } from "../data-line.js";
 import { dataConditionOf } from "../data-notice.js";
 import { block, h, setting } from "../dom.js";
@@ -16,11 +16,12 @@ import { GET_VOICE, type Screen, type ServiceName } from "./live.js";
 import { cutShortIn, isReady } from "./load.js";
 import { loadControl, loadFor, refusalOf } from "./load-control.js";
 import { labelOf, languageName, languagesLine, modelOf, NOT_LISTED, shortLabel, shortLanguages } from "./models-text.js";
-import { afterPress, hasKey, hearingService, isChosen, knownOf, movesOf, speakingService, speakingServices, usedFor, useModel, useService, type Move, type Press } from "./pick.js";
+import { afterPress, hasKey, hearingService, isChosen, knownOf, movesOf, searchableServices, speakingService, speakingServices, usedFor, useModel, useService, type Move, type Press } from "./pick.js";
 import { REASON_WORDS } from "./player.js";
 import type { CloudVoiceRow } from "./services-store.js";
 import { troubleOf } from "./service-trouble.js";
 import { listenButton } from "./speaker.js";
+import { speakerRows } from "./speaker-rows.js";
 import { helperIds } from "./stage.js";
 
 type Stage = VoiceModel["stage"];
@@ -180,6 +181,22 @@ function serviceVoices(s: Screen, x: VoiceServiceView): HTMLElement {
   );
 }
 
+function findVoice(s: Screen): HTMLElement | null {
+  const lists = searchableServices(s.voice, s.services.list());
+  if (lists.length === 0) return null;
+  const field = textField({
+    value: s.ui.findVoice, type: "search", name: "find-voice", label: "Find a voice", placeholder: "Find a voice", attrs: { autocomplete: "off", spellcheck: "false" },
+    onInput: (q) => { s.services.search(lists, q, true); s.set({ findVoice: q }); },
+  });
+  field.classList.add("v-search");
+  return field;
+}
+
+function voiceSound(s: Screen): HTMLElement | null {
+  const rows = speakerRows(s, neededModels(s.voice, voiceMode(s.voice)).speak, "speaks", speakingService(s.voice) !== undefined);
+  return rows.length === 0 ? null : block(nameOf("voice-sound"), rows);
+}
+
 function voiceServices(s: Screen): HTMLElement[] {
   const now = speakingService(s.voice);
   const able = speakingServices(s.voice, s.services.list());
@@ -192,10 +209,10 @@ function voiceServices(s: Screen): HTMLElement[] {
     const data = aboutData(s, x, [{ title: "When it speaks", text: `${textGoesTo(x.label)} ${known}` }]);
     if (now !== undefined && problem !== "") {
       const chosen = choiceRow(s, { key: `service ${x.id} ${now.voice}`, title: now.name, sub: chosenBut(problem), isUsed: true, press: () => undefined, end: toFix(s, x) });
-      return block(x.label, [h("div", { className: "v-picks" }, [chosen]), ...cloudLanguages(s, "speak-choice"), data]);
+      return block(x.label, [h("div", { className: "v-picks" }, [chosen]), ...cloudLanguages(s), data]);
     }
     const sends = unlisted.length === 0 ? "Sends Engine's answers" : unlisted.length === 1 ? `Sends Engine's answers. ${unlisted.map(languageName).join("")} not listed` : `Sends answers. ${unlisted.length} languages not listed`;
-    return block(x.label, [h("p", { className: "hint", attrs: { "data-note": `sends ${x.id}` }, text: sends }), x.starter === undefined ? ownNote(x) : null, serviceVoices(s, x), ...(x.id === now?.service ? cloudLanguages(s, "speak-choice") : []), data]);
+    return block(x.label, [h("p", { className: "hint", attrs: { "data-note": `sends ${x.id}` }, text: sends }), x.starter === undefined ? ownNote(x) : null, serviceVoices(s, x), ...(x.id === now?.service ? cloudLanguages(s) : []), data]);
   })];
 }
 
@@ -319,7 +336,7 @@ function beforePress(s: Screen, stage: Stage): HTMLElement {
     const isEasy = voiceMode(s.voice) === "easy";
     const points = [...(mine.length > MOST_NAMED ? [{ title: "You speak", text: `${listed(mine)}.` }] : []), ...(isEasy ? [] : told)];
     const lead = h("span", { className: "v-mine", text: `You speak ${mine.length > MOST_NAMED ? `${mine.length} languages` : listed(mine)}` });
-    const easy = h("span", { text: "Choosing here turns Easy off" });
+    const easy = h("span", { text: "Choosing a model turns Easy off" });
     return h("div", { className: "v-before" }, [
       h("div", { className: "st-lead", attrs: { "data-tip-row": "", ...(isEasy ? {} : { "data-note": "moves" }) } }, [points.length === 0 ? lead : tooltip(lead, { about: "your languages and a choice here", points })]),
       isEasy ? h("div", { className: "hint", attrs: { "data-note": "moves", "data-tip-row": "" } }, [tooltip(easy, { about: "what a choice here changes", points: told })]) : null,
@@ -348,6 +365,7 @@ export function pickPage(stage: Stage): (s: Screen) => (Node | null)[] {
         voiceOff(s),
         modelsProblem(s, () => modelsHere(s, stage).map((m) => m.id)),
         block("On this Mac", [onThisMac(s, stage), missing(s, stage), h("div", { className: "v-more" }, [getMore(s, stage)])]),
+        ...(stage === "tts" ? [voiceSound(s), findVoice(s)] : []),
         ...services,
       ])),
     ];

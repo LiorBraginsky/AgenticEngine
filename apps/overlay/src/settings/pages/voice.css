@@ -14,9 +14,7 @@
 .voice-fallback .ds-btn { flex: none; }
 .voice-fallback [aria-disabled="true"] { opacity: 0.6; }
 
-.v-setup { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-bottom: -10px; }
 .v-row-text { flex: 1 1 220px; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.v-setup-title { font: 600 var(--ds-text-body)/1.35 var(--ds-font); }
 .v-problem { margin: 0; }
 
 .v-load { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }

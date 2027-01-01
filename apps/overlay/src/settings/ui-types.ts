@@ -27,7 +27,7 @@ export interface UiState {
 }
 
 export interface VoicePages {
-  show(part: "main" | "listens" | "speaks" | "library", view: SettingsView, draft: EngineSettings, cb: Callbacks): HTMLElement;
+  show(part: "main" | "languages" | "listens" | "speaks" | "library", view: SettingsView, draft: EngineSettings, cb: Callbacks): HTMLElement;
   browse(kind: "stt" | "tts", from?: string): void;
   redraw?(): void;
   told?(before: EngineSettings, after: EngineSettings): Told | undefined;

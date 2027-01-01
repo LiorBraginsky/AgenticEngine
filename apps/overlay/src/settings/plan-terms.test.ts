@@ -79,3 +79,8 @@ test("when the voice services can't be read, What is sent still opens from the p
   expect([badge(), row()?.textContent]).toStrictEqual([[undefined, undefined], "What is sent"]);
   expect(sent()["Now"]).toBe("Your messages, your rules and what Engine remembers.");
 });
+
+test.each([["a key that only listens", "anthropic:claude-sonnet-4-6", ""], ["a plan that thinks and a key that listens", PLAN, "Your messages, your rules and what Engine remembers. "]])("when the voice services can't be read, %s: the page doesn't say that nothing is sent", async (_name, brain, thinks) => {
+  await openPage("openai", gptView({ hasKey: true, hears: true, brain, memory: "anthropic:claude-sonnet-4-6" }), undefined);
+  expect(sent()["Now"]).toBe(`${thinks}Engine can't read now which service gets your voice or speaks, so it may be this one.`);
+});

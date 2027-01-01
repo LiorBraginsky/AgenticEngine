@@ -196,8 +196,11 @@ const SENT: Readonly<Record<Part, string>> = { thinks: "your messages, your rule
 
 export function sentNow(k: Known, id: string): string {
   const parts = usedParts(k, id).filter((p, _at, all) => p !== "remembers" || !all.includes("thinks"));
-  if (parts.length === 0) return "Nothing now. Engine does not use this service.";
-  return `${capital(parts.map((p) => SENT[p]).join(", and "))}.`;
+  const { voice } = k.view.settings;
+  const isVoiceUnread = k.services.length === 0 && voiceMode(voice) === "cloud" && (voice.cloud?.hear ?? voice.cloud?.speak) !== undefined;
+  const now = parts.length === 0 ? [] : [`${capital(parts.map((p) => SENT[p]).join(", and "))}.`];
+  if (isVoiceUnread) return [...now, "Engine can't read now which service gets your voice or speaks, so it may be this one."].join(" ");
+  return now[0] ?? "Nothing now. Engine does not use this service.";
 }
 
 export const termsOf = ({ services }: Known, id: string): Consent["terms"][number] | undefined => {

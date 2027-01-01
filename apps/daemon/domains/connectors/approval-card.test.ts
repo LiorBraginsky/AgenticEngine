@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import { APPROVAL_SETTLE_MS } from "@agentic/contracts";
 import { Window } from "happy-dom";
 import { APPROVAL_CARD_HTML, approvalCardApp } from "./approval-card.js";
 import { PendingApprovals } from "./approvals.js";
@@ -49,6 +50,8 @@ async function initialized(c: ReturnType<typeof loadCard>, hostContext: Record<s
   c.fromHost({ jsonrpc: "2.0", method: "ui/notifications/tool-input", params: { arguments: app.app.tool_input } });
 }
 
+const pressable = (c: ReturnType<typeof loadCard>): Promise<void> => waitFor(() => !c.win.document.getElementById("allow")!.hasAttribute("aria-disabled"));
+
 test("handshake, then the untrusted names and arguments render as text; buttons wait for the tool input", async () => {
   const c = loadCard();
   expect(c.$("allow").disabled).toBe(true);
@@ -68,6 +71,7 @@ test("the question and the connector's reply are shown as text, never parsed as 
   await initialized(c);
   c.fromHost({ jsonrpc: "2.0", method: "ui/notifications/tool-input", params: { arguments: { ...app.app.tool_input, tool_name: markup } } });
   expect(c.$("heading").textContent).toBe(`${markup}?`);
+  await pressable(c);
   c.$("allow").click();
   const call = c.posted.find((m) => m.method === "tools/call")!;
   c.fromHost({ jsonrpc: "2.0", id: call.id, result: { content: [{ type: "text", text: `done ${markup}` }] } });
@@ -79,6 +83,7 @@ test("the question and the connector's reply are shown as text, never parsed as 
 test("Allow → one tools/call approve with the approval id; a second click does nothing; the result shows", async () => {
   const c = loadCard();
   await initialized(c);
+  await pressable(c);
   c.$("allow").click();
   c.$("allow").click();
   c.$("deny").click();
@@ -94,6 +99,7 @@ test("Allow → one tools/call approve with the approval id; a second click does
 test("Deny → tools/call deny; an error result is shown as an error", async () => {
   const c = loadCard();
   await initialized(c);
+  await pressable(c);
   c.$("deny").click();
   const call = c.posted.find((m) => m.method === "tools/call")!;
   expect(call.params).toEqual({ name: "deny", arguments: { approval_id: pending.id } });
@@ -144,6 +150,7 @@ test("Always allow → one tools/call approve_always with the approval id; every
   const c = loadCard();
   await initialized(c);
   expect(c.$("always").disabled).toBe(false);
+  await pressable(c);
   c.$("always").click();
   c.$("allow").click();
   const calls = c.posted.filter((m) => m.method === "tools/call");
@@ -179,4 +186,18 @@ test("the card takes the app's fonts, sizes and corner, and tells its new height
   const before = told();
   c.fromHost({ jsonrpc: "2.0", method: "ui/notifications/host-context-changed", params: { styles: { variables: { "--font-text-md-size": "18px", "--font-sans": `${"A, ".repeat(100)}serif` } } } });
   expect([own("--size"), own("--radius"), own("--font"), told()]).toEqual(["18px", "", "", before + 1]);
+});
+
+test("presses meant for the card before never answer a new card, until they pause for half a second", async () => {
+  const c = loadCard();
+  await initialized(c);
+  const calls = (): unknown[] => c.posted.filter((m) => m.method === "tools/call").map((m) => m.params?.["name"]);
+  const until = Date.now() + APPROVAL_SETTLE_MS * 1.5;
+  await waitFor(() => (c.$("always").click(), Date.now() > until));
+  const last = Date.now();
+  expect(calls()).toEqual([]);
+  await pressable(c);
+  expect(Date.now() - last).toBeGreaterThan(APPROVAL_SETTLE_MS * 0.9);
+  c.$("deny").click();
+  expect(calls()).toEqual(["deny"]);
 });

@@ -414,6 +414,21 @@ test("while a download runs, the rows it does not change stay where they are, wi
   expect([p.part("thinks") === row, p.isOn("thinks")]).toEqual([false, true]);
 });
 
+test("a failed save is told once, however often a download redraws the page", async () => {
+  const states: Record<string, ModelState> = { pokka: { state: "downloading", bytes: 1e6 } as ModelState };
+  const p = await openRow({ states, view: viewWith({ mode: "cloud", cloud: { services: ["north"], hear: { service: "north" } } }) });
+  p.answers.put = () => json(400, { issues: ["voice.cloud: refused"] });
+  await p.press("one-key speaks");
+  const alert = p.box().querySelector('[role="alert"]');
+  const before = p.text();
+  states["pokka"] = { state: "missing", bytes: 0 };
+  p.oneKey.recheck();
+  await tick();
+  expect(p.text()).not.toBe(before);
+  expect(alert).not.toBeNull();
+  expect(p.box().querySelector('[role="alert"]') === alert).toBe(true);
+});
+
 test("when the first save is refused after on and quickly off, the switch is free again and the earlier Undo is back", async () => {
   const p = await openRow();
   await p.press("one-key thinks");

@@ -320,7 +320,7 @@ export function createOneKey({ api, onSaved, onModels, openThinks, troubleOf, on
     const back = last === undefined || isPressed ? null : button("Undo", { kind: "plain", tight: true, onClick: () => undo(provider, last), attrs: { name: UNDO } });
     const text = isPressed ? "" : last?.said ?? undone;
     const rows = offer === undefined ? [] : rowsOf(k, offer);
-    const problems = PARTS.flatMap((p) => { const why = failed.get(`${provider} ${p}`); return why !== undefined ? [h("p", { className: "error", attrs: { role: "alert", "data-note": "one-key-failed" }, text: why })] : []; });
+    const problems = PARTS.flatMap((p) => { const why = failed.get(`${provider} ${p}`); return why !== undefined ? [once(`problem ${p}`, [provider, why], () => h("p", { className: "error", attrs: { role: "alert", "data-note": "one-key-failed" }, text: why }))] : []; });
     const title = `What ${offer?.service.label ?? ""} does for you`;
     list.setAttribute("aria-label", title);
     put(list, rows.map(rowOf));

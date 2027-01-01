@@ -1,4 +1,5 @@
 use super::*;
+use crate::second_look::Looked;
 
 const ANOTHER_PLACE: &str = "Nothing was sent. The window no longer shows the chat that the user allowed: call read_window, and send again only if it is the right one.";
 

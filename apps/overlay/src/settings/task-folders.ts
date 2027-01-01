@@ -62,13 +62,13 @@ export function mountTaskFolders(root: HTMLElement, api: SettingsApiDeps): TaskF
     if (result.kind !== "ok") {
       for (const b of buttons) b.disabled = false;
       said.textContent = NOT_REMOVED;
-      buttons[index]?.focus();
+      buttons[index]?.focus({ preventScroll: true });
       return;
     }
     draw(result.folders);
     said.textContent = `Removed: ${nameText(folder.path)}. What is already running or allowed in another way can still use it.`;
     const left = list.querySelectorAll("button");
-    (left[Math.min(index, left.length - 1)] ?? said).focus();
+    (left[Math.min(index, left.length - 1)] ?? said).focus({ preventScroll: true });
   }
 
   return {

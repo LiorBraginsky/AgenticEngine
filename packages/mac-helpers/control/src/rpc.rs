@@ -1,3 +1,4 @@
+use mac_windows::geometry::Rect;
 use serde_json::{json, Value};
 
 use crate::calls::{Answered, Call, Failed, CHECKED, TOOLS};
@@ -40,6 +41,10 @@ pub fn answer(line: &str, act: &mut dyn FnMut(Call) -> Answered) -> Option<Value
         _ => return Some(json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32601, "message": "unknown method" } })),
     };
     Some(json!({ "jsonrpc": "2.0", "id": id, "result": result }))
+}
+
+pub fn working_at(rect: Option<&Rect>) -> Value {
+    json!({ "jsonrpc": "2.0", "method": "notifications/engine/working_at", "params": { "rect": rect } })
 }
 
 #[cfg(test)]
@@ -114,5 +119,12 @@ mod tests {
         let told = answer(&call.to_string(), &mut |_| Answered { on: Some("AXButton in page".into()), same_page: Some(false), went_out: true, ..Answered::only(Ok("Pressed.".into())) });
         let known: Value = serde_json::from_str(include_str!("../fixtures/went-out.json")).expect("json");
         assert_eq!(told.expect("an answer")["result"], known);
+    }
+
+    #[test]
+    fn the_element_it_works_with_is_told_without_an_answer() {
+        let known: Value = serde_json::from_str(include_str!("../fixtures/working-at.json")).expect("json");
+        assert_eq!(working_at(Some(&Rect { x: 10.5, y: 20.0, w: 300.0, h: 24.0 })), known);
+        assert_eq!(working_at(None)["params"], json!({ "rect": null }));
     }
 }

@@ -51,7 +51,7 @@ export function createFallbackSlots(retry: (model: string) => void, languageOf?:
       ]),
       again,
     );
-    if (focused) again.focus();
+    if (focused) again.focus({ preventScroll: true });
   }
 
   return {

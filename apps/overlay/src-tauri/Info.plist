@@ -3,6 +3,6 @@
 <plist version="1.0">
 <dict>
   <key>NSMicrophoneUsageDescription</key>
-  <string>Engine listens only while voice is on, to hear what you say to it. Audio stays on this Mac.</string>
+  <string>Engine listens only while voice is on. Your voice stays on this Mac unless you choose a service to listen.</string>
 </dict>
 </plist>

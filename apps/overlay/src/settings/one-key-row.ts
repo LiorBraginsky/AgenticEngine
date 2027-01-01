@@ -64,7 +64,7 @@ export function createOneKey({ api, onSaved, onModels, onChange }: OneKeyDeps): 
 
   function focusOn(...names: string[]): void {
     const all = [...box.querySelectorAll<HTMLElement>("[name]")];
-    names.map((name) => all.find((n) => n.getAttribute("name") === name)).find((n) => n !== undefined)?.focus();
+    names.map((name) => all.find((n) => n.getAttribute("name") === name)).find((n) => n !== undefined)?.focus({ preventScroll: true });
   }
 
   function redraw(): void {

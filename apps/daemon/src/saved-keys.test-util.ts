@@ -68,7 +68,11 @@ export class SavedKeysDaemon {
     return JSON.parse(await readTextAsync(this.file)) as { serverKeys?: unknown };
   }
 
-  call(method: string, path: string, body?: unknown, headers: Record<string, string> = { authorization: `Bearer ${this.token}` }): Promise<Response> {
+  auth(): { authorization: string } {
+    return { authorization: `Bearer ${this.token}` };
+  }
+
+  call(method: string, path: string, body?: unknown, headers: Record<string, string> = this.auth()): Promise<Response> {
     return fetch(`http://127.0.0.1:${this.port}${path}`, { method, headers: { ...headers, "content-type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
   }
 

@@ -52,6 +52,7 @@ const SAMPLES: Record<HttpRouteId, Sample> = {
   "settings.view": { path: "/settings" },
   "settings.save": { path: "/settings", body: { version: 999 } },
   "settings.key": { path: "/settings/key", body: { provider: "no-such-provider", value: "x" } },
+  "settings.key-remove": { path: "/settings/key/remove", body: { provider: "no-such-provider" } },
   "settings.voice-models": { path: "/settings/voice-models" },
   "settings.voice-models-download": { path: "/settings/voice-models/download", body: { model: "no-such-model" } },
   "settings.voice-models-stop": { path: "/settings/voice-models/stop", body: { model: "no-such-model" } },
@@ -94,7 +95,10 @@ const NOT_PROVABLE: Partial<Record<HttpRouteId, string>> = {
   "rituals.run-skip": "skip looks the run up first; runs are made only by the scheduler, at a ritual's time on the real clock",
   ...(process.platform === "darwin"
     ? {}
-    : { "settings.key": "the key setter exists on macOS only; elsewhere the route and its other methods both answer 404 first" }),
+    : {
+        "settings.key": "the key setter exists on macOS only; elsewhere the route and its other methods both answer 404 first",
+        "settings.key-remove": "keys are deleted on macOS only; elsewhere the route and its other methods both answer 404 first",
+      }),
 };
 
 const UNKNOWN_PATH: Partial<Record<Route["surface"], string>> = {

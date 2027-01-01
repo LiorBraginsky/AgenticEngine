@@ -1,7 +1,7 @@
 import { createSurfaceRouter, readJsonBody, registerSecret, type HttpSurfaceBinding, type TimedEntry, type TokenVerifier } from "@agentic/kernel";
-import { KeyRequest, type SpeechState, type UsageQuery, type UsageReply, type VoiceFallbackView } from "@agentic/contracts";
+import { KeyRemoveRequest, KeyRequest, type SpeechState, type UsageQuery, type UsageReply, type VoiceFallbackView } from "@agentic/contracts";
 import { CHAT_CONNECTIONS, type ModelRole, parseBaseUrl, roleTarget, serverSecretName } from "../models/index.js";
-import { providerForSecretName, type ApiKeyName, type SetResult } from "../secrets/index.js";
+import { providerForSecretName, type ApiKeyName, type KeyRemoval, type SetResult } from "../secrets/index.js";
 import { voicePlan, ENGINE_SERVER, LOCAL_SERVERS, providersFor, REPLY_LANGUAGES, VOICE_MODELS, PRESENCE_MODES, CHARACTERS, THEMES, PILL_POSITIONS, PILL_STYLES } from "./catalog.js";
 import { PERMISSION_LEVELS, type EngineSettings } from "./schema.js";
 import { boundTo, isSameServer } from "./server-keys.js";
@@ -29,7 +29,9 @@ export interface SettingsHttpDeps extends VoiceServicesDeps {
   appliedSettings: () => EngineSettings;
   env: Record<string, string | undefined>;
   setKey?: (name: ApiKeyName, value: string) => Promise<SetResult>;
-  onKeyStored?: () => void;
+  removeKey?: (name: ApiKeyName) => Promise<KeyRemoval>;
+  keyInEnv?: (name: ApiKeyName) => boolean;
+  onKeysChanged?: () => void;
   voiceModels?: VoiceModelLibrary;
   whoAnswers?: () => { agent: string; brain: string | null };
   recentTurns?: () => readonly TimedEntry[];
@@ -52,6 +54,7 @@ const ROLES: readonly ModelRole[] = ["brain", "fast", "memory"];
 
 const SERVER_KEY = "compat:";
 const KEY_PATH = "/settings/key";
+const KEY_REMOVE_PATH = "/settings/key/remove";
 const MODELS_PATH = "/settings/voice-models";
 const DOWNLOAD_PATH = "/settings/voice-models/download";
 const REMOVE_PATH = "/settings/voice-models/remove";
@@ -66,6 +69,7 @@ export function settingsRoutes(deps: SettingsHttpDeps): HttpSurfaceBinding<"sett
       "settings.view": () => viewResponse(deps),
       "settings.save": (req) => saveRoute(req, deps),
       "settings.key": (req) => keyRoute(req, deps),
+      "settings.key-remove": (req) => keyRemoveRoute(req, deps),
       "settings.voice-models": () => (deps.voiceModels ? Response.json(voiceModelsView(deps.voiceModels, deps)) : notFound()),
       "settings.voice-models-download": (req) => downloadRoute(req, deps),
       "settings.voice-models-stop": (req) => stopRoute(req, deps),
@@ -84,7 +88,7 @@ export function settingsRoutes(deps: SettingsHttpDeps): HttpSurfaceBinding<"sett
     },
     fallback: (_req, { url }) => {
       const p = url.pathname;
-      if (p === KEY_PATH && !deps.setKey) return notFound();
+      if ((p === KEY_PATH && !deps.setKey) || (p === KEY_REMOVE_PATH && !deps.removeKey)) return notFound();
       if ((p === MODELS_PATH || p === DOWNLOAD_PATH || p === REMOVE_PATH || p === STOP_PATH) && !deps.voiceModels) return notFound();
       return methodNotAllowed();
     },
@@ -103,6 +107,13 @@ export async function readJson(req: Request, maxBytes = MAX_BODY_BYTES): Promise
 
 let keyWrites: Promise<void> = Promise.resolve();
 
+function otherAddress(settings: EngineSettings, provider: string, address: string | undefined, again: string): Response | undefined {
+  if (!provider.startsWith(SERVER_KEY)) return undefined;
+  if (address === undefined) return Response.json({ error: "bad_body", detail: "a server's key needs the server's address" }, { status: 400 });
+  const now = settings.endpoints[provider.slice(SERVER_KEY.length)]?.baseUrl ?? "";
+  return isSameServer(address, now) ? undefined : Response.json({ error: "address_changed", detail: `The address of this server has changed. Check it, then ${again}.` }, { status: 409 });
+}
+
 async function keyRoute(req: Request, deps: SettingsHttpDeps): Promise<Response> {
   if (!deps.setKey) return notFound();
   const read = await readJson(req);
@@ -113,11 +124,8 @@ async function keyRoute(req: Request, deps: SettingsHttpDeps): Promise<Response>
   const settings = deps.settings.get();
   const name = deps.voiceServices?.keyName(provider) ?? keysFor(settings).find((k) => k.provider === provider)?.name;
   if (name === undefined) return Response.json({ error: "unknown_provider", detail: "unknown provider" }, { status: 400 });
-  if (provider.startsWith(SERVER_KEY)) {
-    const now = settings.endpoints[provider.slice(SERVER_KEY.length)]?.baseUrl ?? "";
-    if (address === undefined) return Response.json({ error: "bad_body", detail: "a server's key needs the server's address" }, { status: 400 });
-    if (!isSameServer(address, now)) return Response.json({ error: "address_changed", detail: "The address of this server has changed. Check it, then paste the key again." }, { status: 409 });
-  }
+  const moved = otherAddress(settings, provider, address, "paste the key again");
+  if (moved !== undefined) return moved;
   const run = keyWrites.then(() => deps.setKey?.(name, value) ?? Promise.resolve({ ok: false, detail: "off" } as SetResult));
   keyWrites = run.then(() => undefined, () => undefined);
   const r = await run;
@@ -128,11 +136,39 @@ async function keyRoute(req: Request, deps: SettingsHttpDeps): Promise<Response>
   registerSecret(value);
   console.log(`[settings] stored ${name} in the Keychain`);
   try {
-    deps.onKeyStored?.();
+    deps.onKeysChanged?.();
   } catch (err: unknown) {
     console.error("[settings] applying the new key failed:", err instanceof Error ? err.message : String(err));
   }
   return Response.json(view(deps));
+}
+
+async function keyRemoveRoute(req: Request, deps: SettingsHttpDeps): Promise<Response> {
+  const { removeKey } = deps;
+  if (!removeKey) return notFound();
+  const read = await readJson(req);
+  if (!read.ok) return read.res;
+  const asked = KeyRemoveRequest.safeParse(read.body);
+  if (!asked.success) return Response.json({ error: "bad_body" }, { status: 400 });
+  const { provider, address } = asked.data;
+  const settings = deps.settings.get();
+  const name = keysFor(settings).find((k) => k.provider === provider)?.name;
+  if (name === undefined) return Response.json({ error: "unknown_provider", detail: "unknown provider" }, { status: 400 });
+  const moved = otherAddress(settings, provider, address, "try again");
+  if (moved !== undefined) return moved;
+  const run = keyWrites.then(() => removeKey(name));
+  keyWrites = run.then(() => undefined, () => undefined);
+  const removal = await run;
+  console.log(`[settings] deleting ${name} from the Keychain: ${removal}`);
+  try {
+    deps.onKeysChanged?.();
+  } catch (err: unknown) {
+    console.error("[settings] letting go of a deleted key failed:", err instanceof Error ? err.message : String(err));
+    return Response.json({ error: "still_in_use", detail: "Engine could not let go of this key. Restart Engine." }, { status: 500 });
+  }
+  if (removal === "gone") return Response.json(view(deps));
+  const detail = removal === "still_there" ? `The key is still in your Keychain. Try again, or delete ${name} in Keychain Access.` : "Engine couldn't check whether the key is gone.";
+  return Response.json({ error: removal === "still_there" ? "not_removed" : "not_checked", detail }, { status: 422 });
 }
 
 async function removeRoute(req: Request, deps: SettingsHttpDeps): Promise<Response> {
@@ -323,7 +359,10 @@ function view(deps: SettingsHttpDeps) {
           return [role, t.configError ? { ref: null, error: t.configError } : { ref, error: null }];
         }),
       ),
-      keys: keysFor(settings).map((k) => ({ ...k, state: deps.keyStatus(k.name) })),
+      keys: keysFor(settings).map((k) => {
+        const state = deps.keyStatus(k.name);
+        return { ...k, state, ...(state === "present" && deps.keyInEnv?.(k.name) === true ? { inEnv: true as const } : {}) };
+      }),
       whoAnswers: deps.whoAnswers?.() ?? null,
       recentTurns: deps.recentTurns?.() ?? [],
     },

@@ -42,7 +42,7 @@ vendors as prices and quality move every few months.
 3. **Capabilities, not vendor checks.** Features ask "does this role support tools / streaming /
    prompt caching?" No code may branch on a provider id (removes `id === "anthropic-api"`).
 4. **Keys per provider** in the host's secure store (Keychain on Mac), entered through the
-   settings screen. Never in files, logs, config, or the repo. `.env` stays dev-only.
+   settings screen. Never in files, logs, config, or the repo. `.env` stays dev-only. A key is used only with the address it was saved for. The person can delete a service's key in Settings; Engine then confirms that it is gone.
 5. **Who pays for inference** (open, the owner to decide): bring-your-own-key for the beta is the
    working assumption; a hosted proxy with Free and Pro tiers comes later. Whatever is chosen, the
    core does not care: a hosted proxy is just another provider endpoint.

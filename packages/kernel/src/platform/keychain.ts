@@ -22,10 +22,11 @@ export async function keychainInteractive(commands: Uint8Array, timeoutMs: numbe
   return proc.exited;
 }
 
-export async function keychainRemove(service: string, account: string): Promise<number> {
+export async function keychainRemove(service: string, account: string, timeoutMs?: number): Promise<number> {
   const proc = Bun.spawn([SECURITY, "delete-generic-password", "-s", service, "-a", account], {
     stdout: "ignore",
     stderr: "ignore",
+    timeout: timeoutMs,
   });
   return proc.exited;
 }

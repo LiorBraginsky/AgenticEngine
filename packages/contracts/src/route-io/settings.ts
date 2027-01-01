@@ -200,6 +200,7 @@ export interface KeyStatus {
   provider: string;
   setCommand: string;
   state: KeyState;
+  inEnv?: true;
 }
 
 export interface RunningRole {
@@ -251,6 +252,9 @@ export type LocalModelsReply = { reachable: true; models: string[] } | { reachab
 
 export const KeyRequest = z.object({ provider: z.string(), value: z.string(), address: z.string().optional() });
 export type KeyRequest = z.infer<typeof KeyRequest>;
+
+export const KeyRemoveRequest = z.strictObject({ provider: z.string().min(1).max(100), address: z.string().max(2048).optional() });
+export type KeyRemoveRequest = z.infer<typeof KeyRemoveRequest>;
 export interface VoiceModelRequest { model: string }
 
 export const OpenPlaceRequest = z.strictObject({ what: z.enum(["logs"]) });

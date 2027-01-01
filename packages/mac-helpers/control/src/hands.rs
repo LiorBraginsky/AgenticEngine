@@ -72,17 +72,21 @@ pub struct Hands {
     readings: VecDeque<Reading>,
     last: u64,
     written: RefCell<Drafts<Element>>,
-    on: RefCell<Option<String>>,
-    look: RefCell<Option<Look>>,
     looked: RefCell<Option<(Element, Look)>>,
-    lines: RefCell<Vec<Line>>,
-    holds: RefCell<Option<String>>,
     asked_at: Instant,
-    same_page: Option<bool>,
     left: Option<planned::Left>,
-    is_on_now: bool,
-    before: Option<Vec<Node>>,
+}
+
+#[derive(Default)]
+struct ThisCall {
+    on: Option<String>,
+    look: Option<Look>,
+    lines: Vec<Line>,
+    holds: Option<String>,
+    same_page: Option<bool>,
     went_out: bool,
+    before: Option<Vec<Node>>,
+    is_on_now: bool,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -131,68 +135,62 @@ impl Hands {
     pub fn new() -> Self {
         Element::whole_screen();
         let ignored = std::iter::successors(Some(std::process::id() as i32), |pid| parent_of(*pid)).collect();
-        Hands { ignored, readings: VecDeque::new(), last: 0, written: RefCell::new(Drafts::new()), on: RefCell::default(), look: RefCell::default(), looked: RefCell::default(), lines: RefCell::default(), holds: RefCell::default(), asked_at: Instant::now(), same_page: None, left: None, is_on_now: false, before: None, went_out: false }
+        Hands { ignored, readings: VecDeque::new(), last: 0, written: RefCell::new(Drafts::new()), looked: RefCell::default(), asked_at: Instant::now(), left: None }
     }
 
     pub fn act(&mut self, call: Call, asked_at: Instant) -> Answered {
         self.asked_at = asked_at;
-        self.on.take();
-        self.look.take();
-        self.lines.take();
-        self.holds.take();
-        self.same_page = None;
-        self.is_on_now = false;
-        self.before = None;
-        self.went_out = false;
+        let mut this = ThisCall::default();
         let result = if let Call::InPlan(step, order) = call {
-            self.step(*step, order)
+            self.step(*step, order, &mut this)
         } else {
             self.left = None;
-            self.done(call)
+            self.done(call, &mut this)
         };
-        Answered { result, on: self.on.take(), look: self.look.take(), lines: self.lines.take(), holds: self.holds.take(), same_page: self.same_page, went_out: self.went_out }
+        let ThisCall { on, look, lines, holds, same_page, went_out, .. } = this;
+        Answered { result, on, look, lines, holds, same_page, went_out }
     }
 
-    fn done(&mut self, call: Call) -> Result<String, Failed> {
+    fn done(&mut self, call: Call, this: &mut ThisCall) -> Result<String, Failed> {
         if !is_allowed(true) {
             return failed("no_permission", NOT_ALLOWED);
         }
         let held_in = match &call {
-            Call::Press(Target { element, .. }) | Call::PressChecked(Target { element, .. }) | Call::PressFinal(Target { element, .. }) | Call::PressEnter(Target { element, .. }) | Call::PressEnterFinal { element, .. } | Call::PressSamePlace { element, .. } | Call::TypeText { element, .. } | Call::Scroll { element, .. } => self.held_in(element),
-            _ => None,
+            Call::LookFinal { .. } => None,
+            call => call.target().and_then(|target| self.held_in(&target.element)),
         };
-        let done = self.carry_out(call);
-        self.told(done, held_in)
+        let done = self.carry_out(call, this);
+        self.told(done, held_in, this)
     }
 
     fn held_in(&self, element: &str) -> Option<i32> {
         element_id(element).and_then(|(id, _)| self.readings.iter().find(|r| r.id == id)).map(|r| r.sight.front.pid)
     }
 
-    fn carry_out(&mut self, call: Call) -> Done {
+    fn carry_out(&mut self, call: Call, this: &mut ThisCall) -> Done {
         match call {
             Call::ListWindows(_) => Ok(Did::Said(self.list())),
             Call::ReadWindow(_) => self.read().map(Did::Said),
             Call::SwitchTo { app, window } => self.switch_to(&app, window.as_deref()),
             Call::CloseWindow { app, window } => self.close(&app, window.as_deref()),
             Call::OpenApp { app } => self.open(&app),
-            Call::Press(target) => self.press(&target, Press::Asked),
-            Call::PressChecked(target) => self.press(&target, Press::Checked),
-            Call::PressFinal(target) => self.press(&target, Press::Allowed),
-            Call::PressEnter(target) => self.press_enter(&target, None),
-            Call::PressEnterFinal { app, name, element, text } => self.press_enter(&Target { app, name, element }, Some(&text)),
-            Call::LookFinal { app, name, element, text } => self.look_final(&Target { app, name, element }, text.is_some()),
-            Call::PressSamePlace { app, name, element, text, place } => self.press_same_place(&Target { app, name, element }, text.as_deref(), &place),
-            Call::TypeText { app, name, element, text, replace, take } => self.type_text(&Target { app, name, element }, &text, replace, take),
-            Call::Scroll { app, name, element, direction, pages } => self.scroll(&Target { app, name, element }, direction, pages.unwrap_or(1)),
-            Call::InPlan(step, _) => self.carry_out(*step),
+            Call::Press(target) => self.press(&target, Press::Asked, this),
+            Call::PressChecked(target) => self.press(&target, Press::Checked, this),
+            Call::PressFinal(target) => self.press(&target, Press::Allowed, this),
+            Call::PressEnter(target) => self.press_enter(&target, None, this),
+            Call::PressEnterFinal { app, name, element, text } => self.press_enter(&Target { app, name, element }, Some(&text), this),
+            Call::LookFinal { app, name, element, text } => self.look_final(&Target { app, name, element }, text.is_some(), this),
+            Call::PressSamePlace { app, name, element, text, place } => self.press_same_place(&Target { app, name, element }, text.as_deref(), &place, this),
+            Call::TypeText { app, name, element, text, replace, take } => self.type_text(&Target { app, name, element }, &text, replace, take, this),
+            Call::Scroll { app, name, element, direction, pages } => self.scroll(&Target { app, name, element }, direction, pages.unwrap_or(1), this),
+            Call::InPlan(step, _) => self.carry_out(*step, this),
         }
     }
 
-    fn told(&mut self, done: Done, held_in: Option<i32>) -> Result<String, Failed> {
+    fn told(&mut self, done: Done, held_in: Option<i32>, this: &mut ThisCall) -> Result<String, Failed> {
         match done {
             Ok(Did::Said(text)) => Ok(text),
-            Ok(Did::Acted(what, pid) | Did::Unsure(what, pid)) => Ok(format!("{what} {}", self.after(pid))),
+            Ok(Did::Acted(what, pid) | Did::Unsure(what, pid)) => Ok(format!("{what} {}", self.after(pid, this))),
             Err(Failed { code: "window_changed", why }) => {
                 let same_app = held_in.is_some() && front(&self.ignored).map(|f| f.pid) == held_in;
                 let now = if same_app { self.read().map_or_else(|e| e.why, |text| format!("This is how it looks now.\n{text}")) } else { "Call read_window to see what is in front now.".into() };
@@ -206,8 +204,8 @@ impl Hands {
         if self.asked_at.elapsed() < ACT_WITHIN { Ok(()) } else { failed("too_late", TOO_LATE) }
     }
 
-    fn after(&mut self, pid: i32) -> String {
-        let before = self.before.take().or_else(|| self.readings.back().filter(|r| r.sight.front.pid == pid).map(|r| r.nodes.clone()));
+    fn after(&mut self, pid: i32, this: &mut ThisCall) -> String {
+        let before = this.before.take().or_else(|| self.readings.back().filter(|r| r.sight.front.pid == pid).map(|r| r.nodes.clone()));
         let since = Instant::now();
         sleep(SETTLE);
         loop {
@@ -263,7 +261,7 @@ impl Hands {
         }
     }
 
-    fn held(&self, target: &Target) -> Result<Held<'_>, Failed> {
+    fn held(&self, target: &Target, this: &ThisCall) -> Result<Held<'_>, Failed> {
         let (id, n) = element_id(&target.element).ok_or_else(|| Failed::new("bad_element_id", "This is not an element id. Use an id from the last answer that shows the window, or call read_window."))?;
         let reading = self.readings.iter().find(|r| r.id == id).ok_or_else(changed)?;
         let (node, name) = reading.nodes.get(n).zip(reading.names.get(n)).ok_or_else(changed)?;
@@ -272,7 +270,7 @@ impl Hands {
             return failed("name_mismatch", format!("Nothing was done. The element {} is {:?} in the app {:?}. If it is the one you mean, give exactly these names; otherwise take another id.", target.element.trim(), name.text, reading.app));
         }
         allowed(reading.sight.front.pid)?;
-        if node.marks.contains(&"disabled") && !self.is_on_now {
+        if node.marks.contains(&"disabled") && !this.is_on_now {
             return failed("turned_off", TURNED_OFF);
         }
         self.check_same(reading, name)?;
@@ -302,10 +300,10 @@ impl Hands {
         }
     }
 
-    fn touches(&self, held: &Held) {
+    fn touches(&self, held: &Held, this: &mut ThisCall) {
         let role = held.element.kind().role;
         let in_page = held.element.parents().any(|e| e.kind().role == "AXWebArea");
-        self.on.replace(Some(if in_page { format!("{role} in page") } else { role }));
+        this.on = Some(if in_page { format!("{role} in page") } else { role });
         tell_place(self.rect(held).ok().as_ref());
     }
 }

@@ -56,6 +56,13 @@ run locally, but are slower and less natural.
 7. **Protocol additions** (guarded surface, implemented with the voice work): session voice
    state (`listening` / `thinking` / `speaking` / `idle`), partial captions, barge-in/cancel of
    the current reply, and session resume.
+8. **Whose voice it is** (added 2026-12-25, the owner). Engine stays silent only when both are true: the voice is not the one of this conversation, and the words are not said to Engine. When it is not sure, it answers.
+   - The voice sample is made from phrases said to Engine in this conversation. It lives in memory only and is dropped when the voice conversation ends. It is never written to disk, logged or sent anywhere. If it proves wrong, Engine drops it and starts again.
+   - Voices are compared on this computer by a small model, by the same rule in every language. Until there is a sample, or if the model is missing, Engine answers everyone, as before.
+   - Whether another voice speaks to Engine is asked of the model that answers the user, so the words go nowhere new. The first phrases of a conversation are asked about too, to choose the ones for the sample.
+   - A skipped phrase is shown dimmed with an "Answer" button. It does not enter the conversation, memory, actions or permissions.
+   - Another voice never answers a permission request or a question Engine asks, and neither does a phrase answered through the button. A phrase under one second is too short to tell and counts as before.
+   - Another voice does not interrupt Engine: Engine lowers its volume for about a second while it decides. It does not keep the conversation open either.
 
 ## Phase 1 spike result (proposed, awaiting the owner's acceptance)
 

@@ -2,22 +2,19 @@ import { basename } from "node:path";
 import { z } from "zod";
 import { LookedAtFinal, SecondLookAsked, type PressLook } from "@agentic/contracts";
 import { PendingApprovals, type PendingApproval, type SendPlace } from "./approvals.js";
-import { likelyPlace, Texts, type AskedFor, type Judged, type UserWords, type Written } from "./asked.js";
+import { likelyPlace, type AskedFor, type Judged, type UserWords } from "./asked.js";
 import { answerOf, type AnsweredApproval } from "./answers.js";
 import { buildCatalogConnector, entryOf, type CatalogEntry } from "./catalog.js";
 import { type ApprovalGatePort, type ApprovedCall, type ApprovedCallOutcome, type ConnectorOffer } from "./connector-plane.js";
+import { LOOK_FINAL, LOOKS_UP, OPENS, PRESS_SAME_PLACE } from "./helper-tools.js";
 import { howItWent, resultText } from "./results.js";
 import type { ConnectorManager } from "./manager.js";
 import type { ConnectorStore } from "./store.js";
+import { Texts, type Written } from "./texts.js";
 import { Work } from "./work.js";
 
 const ANSWER_KEPT_MS = 60_000;
-const LOOK_FINAL = "look_final";
-const PRESS_SAME_PLACE = "press_same_place";
 const CHECKED_PRESS_NEEDS_MS = 9_000;
-
-const LOOKS_UP = "press_enter";
-const OPENS = new Set(["press", "press_final", "open_app", "switch_to"]);
 const WINDOW_CHANGED = "Nothing was sent. The window changed after it was looked at, or the user began to speak: call read_window, and send again only if it is still the right place and text.";
 const Where = z.object({ app: z.string().catch(""), name: z.string().catch(""), window: z.string().catch(""), text: z.string().catch(""), replace: z.boolean().catch(false) });
 const whereIn = (call: ApprovedCall): z.infer<typeof Where> => Where.parse(call.arguments);

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
 import { CatalogEntry, buildCatalogConnector, catalogView, macControlEntry } from "./catalog.js";
-import type { AboutToSend } from "./asked.js";
+import type { AboutToSend } from "./texts.js";
 import { ConnectorTurn, type ConnectorTurnOpts } from "./connector-plane.js";
 import { resolveSpokenApproval } from "./answers.js";
 import { connectorsRoutes } from "./http-routes.js";

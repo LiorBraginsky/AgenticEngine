@@ -71,6 +71,7 @@ const SAMPLES: Record<HttpRouteId, Sample> = {
   "settings.rules": { path: "/settings/rules" },
   "settings.rules-answer": { path: "/settings/rules/answer", body: { id: crypto.randomUUID(), answer: "remove" } },
   "settings.rules-edit": { path: "/settings/rules/edit", body: { before: "x", text: "" } },
+  "settings.open": { path: "/settings/open", body: {} },
   "proactive.list": { path: "/proactive" },
   "proactive.status": { path: "/proactive/status" },
   "proactive.item": { path: () => `/proactive/items/${someId()}`, body: {} },

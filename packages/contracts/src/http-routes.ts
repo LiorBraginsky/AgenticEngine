@@ -82,6 +82,7 @@ export const HTTP_ROUTES = [
   { id: "settings.rules", surface: "settings", method: "GET", path: "/settings/rules", auth: "token" },
   { id: "settings.rules-answer", surface: "settings", method: "POST", path: "/settings/rules/answer", auth: "token" },
   { id: "settings.rules-edit", surface: "settings", method: "POST", path: "/settings/rules/edit", auth: "token" },
+  { id: "settings.open", surface: "settings", method: "POST", path: "/settings/open", auth: "token" },
 
   { id: "proactive.list", surface: "proactive", method: "GET", path: "/proactive", auth: "token" },
   { id: "proactive.status", surface: "proactive", method: "GET", path: "/proactive/status", auth: "token" },

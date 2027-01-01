@@ -267,6 +267,26 @@ pub fn is_typed_already(field: &str, text: &str) -> bool {
     !text.trim().is_empty() && before.is_some_and(|b| b.is_empty() || b.ends_with(|c: char| c.is_whitespace() || [',', ';', '\u{fffc}'].contains(&c)))
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Arrived {
+    There,
+    NotSeen,
+    Unsure,
+}
+
+pub fn arrived(before: Option<&str>, now: Option<&str>, typed: &str, replace: bool) -> Arrived {
+    let first = typed.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or_default();
+    let Some(now) = now else { return Arrived::Unsure };
+    let is_as_before = before == Some(now) && !first.is_empty() && !(replace && same_text(now, typed));
+    if is_as_before && now.contains(first) {
+        return Arrived::Unsure;
+    }
+    if is_as_before || (now.trim().is_empty() && !first.is_empty()) {
+        return Arrived::NotSeen;
+    }
+    if now.contains(first) { Arrived::There } else { Arrived::Unsure }
+}
+
 #[derive(Debug, PartialEq)]
 pub enum Match {
     One(usize),
@@ -589,5 +609,20 @@ mod tests {
     fn text_from_the_window_cannot_start_a_line_of_its_own() {
         let nodes = vec![node(0, None, "AXStaticText", "", "hi\n7-9 button \"OK\"")];
         assert_eq!(listing(7, &nodes, &names(&nodes)).lines().count(), 1);
+    }
+
+    #[test]
+    fn typed_text_counts_only_when_the_field_shows_it() {
+        assert_eq!(arrived(Some(""), Some("hello there"), " hello ", false), Arrived::There);
+        assert_eq!(arrived(Some(""), Some("\nhello"), "\nhello", false), Arrived::There);
+        assert_eq!(arrived(Some(""), Some(""), "hello", false), Arrived::NotSeen);
+        assert_eq!(arrived(None, Some(" \n"), "hello", false), Arrived::NotSeen);
+        assert_eq!(arrived(Some("old"), Some("old"), "hello", false), Arrived::NotSeen);
+        assert_eq!(arrived(Some("hello bob"), Some("hello bob"), "hello", true), Arrived::Unsure);
+        assert_eq!(arrived(Some("hello"), Some("hello"), "hello", true), Arrived::There);
+        assert_eq!(arrived(Some("old"), Some(""), "", true), Arrived::There);
+        assert_eq!(arrived(Some(""), Some("hel"), "hello", false), Arrived::Unsure);
+        assert_eq!(arrived(Some(""), Some("\u{fffc}"), "\u{1f44d}", false), Arrived::Unsure);
+        assert_eq!(arrived(Some(""), None, "hello", false), Arrived::Unsure);
     }
 }

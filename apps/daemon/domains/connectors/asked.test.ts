@@ -3,12 +3,13 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { resolveSpokenApproval } from "./answers.js";
-import { likelyPlace, type AboutToSend } from "./asked.js";
+import { likelyPlace } from "./asked.js";
 import { CatalogEntry, buildCatalogConnector, macControlEntry } from "./catalog.js";
 import { ConnectorTurn, type ConnectorToolPort } from "./connector-plane.js";
 import { ConnectorGate } from "./gate.js";
 import { createMemoryConnectorSecrets } from "./secrets.js";
 import { ConnectorStore } from "./store.js";
+import type { AboutToSend } from "./texts.js";
 
 const LINES = [{ id: "00000000000000a1", text: "Ann" }];
 const TEXT = { app: "Chats", name: "Message", element: "1-5", text: "I come at 5" };

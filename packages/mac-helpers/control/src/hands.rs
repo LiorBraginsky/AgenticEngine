@@ -100,6 +100,9 @@ impl Field for Element {
     fn holds(&self) -> Holds {
         Element::holds(self, "AXValue")
     }
+    fn value(&self) -> Option<String> {
+        self.text("AXValue")
+    }
     fn is_gone(&self) -> bool {
         Element::holds(self, "AXRole") == Holds::Gone
     }

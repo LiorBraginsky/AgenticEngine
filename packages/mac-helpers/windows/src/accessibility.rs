@@ -99,7 +99,7 @@ impl Element {
         self.get("AXParent").and_then(as_element)
     }
 
-    fn pid(&self) -> Option<i32> {
+    pub fn pid(&self) -> Option<i32> {
         let mut pid = 0;
         let err = unsafe { self.0.pid(NonNull::from(&mut pid)) };
         (err == AXError::Success).then_some(pid)

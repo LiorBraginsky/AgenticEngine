@@ -20,7 +20,6 @@ export interface LanguageStep {
   voice(): VoiceChoices;
   models(): string[];
   setStored(stored: VoiceChoices): void;
-  touched(): boolean;
 }
 
 const FRESH: VoiceChoices = { stt: DEFAULT_STT, tts: { default: recommendedVoice(DEFAULT_LANGUAGE), languages: {} } };
@@ -33,7 +32,6 @@ export function createLanguageStep(deps: LanguageStepDeps): LanguageStep {
   let stored = FRESH;
   let adding = false;
   let search = "";
-  let touched = false;
   let note: HTMLElement | undefined;
 
   const choice = (): VoiceChoice => ({ add: [...added], remove: [...removed] });
@@ -43,14 +41,12 @@ export function createLanguageStep(deps: LanguageStepDeps): LanguageStep {
   function add(l: VoiceLanguage): void {
     removed.delete(l);
     added.add(l);
-    touched = true;
     close();
   }
 
   function remove(l: VoiceLanguage): void {
     added.delete(l);
     removed.add(l);
-    touched = true;
     deps.redraw(".ob-add");
   }
 
@@ -165,6 +161,5 @@ export function createLanguageStep(deps: LanguageStepDeps): LanguageStep {
     setStored(v) {
       stored = v;
     },
-    touched: () => touched,
   };
 }

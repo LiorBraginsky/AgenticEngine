@@ -184,6 +184,7 @@ function turnsRoute(deps: SettingsHttpDeps): Response {
   const plan = voicePlan(v);
   const speaking = deps.voiceServices?.speaking();
   return Response.json({
+    revision: deps.settings.revision(),
     whoAnswers: deps.whoAnswers?.() ?? null,
     voice: { enabled: deps.voiceEnabled?.() ?? v.enabled, stt: deps.voiceServices?.hearing()?.label ?? plan.stt, tts: Object.fromEntries(Object.entries(plan.tts).map(([l, model]) => [l, speaking?.speaks(l) ? speaking.label : model])) },
     recentTurns: deps.recentTurns?.() ?? [],

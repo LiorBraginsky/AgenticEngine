@@ -59,7 +59,7 @@ export interface ConnectorRowDeps {
   open: boolean;
   importedFrom?: string;
   onOpen(open: boolean): void;
-  onListClosed(): void;
+  onClosed(): void;
   patch(patch: ConnectorPatch): void;
   signIn(button: HTMLButtonElement): void;
   check(button: HTMLButtonElement): void;
@@ -91,7 +91,7 @@ function about(c: ConnectorView): HTMLElement {
   return text;
 }
 
-function toolRow(c: ConnectorView, t: ConnectorView["tools"][number], { patch, onListClosed }: ConnectorRowDeps): HTMLLIElement {
+function toolRow(c: ConnectorView, t: ConnectorView["tools"][number], { patch, onClosed }: ConnectorRowDeps): HTMLLIElement {
   const row = h("li", "cx-tool");
   row.dataset["tool"] = t.name;
   const name = h("span", "cx-tool-name", t.title ?? t.name);
@@ -105,7 +105,7 @@ function toolRow(c: ConnectorView, t: ConnectorView["tools"][number], { patch, o
     size: "small",
     value: c.default_tools?.includes(t.name) ? "default" : t.policy,
     groups: [{ options: CHOICES }],
-    onClose: onListClosed,
+    onClose: onClosed,
     onChange: (value) => {
       policy.disabled = true;
       patch(value === "default" ? { default_tools: [t.name] } : { tools: { [t.name]: value } });
@@ -129,6 +129,33 @@ function enabledRow(c: ConnectorView, patch: ConnectorRowDeps["patch"]): HTMLEle
   return field("Enabled", enable);
 }
 
+function deleteButton({ onClosed, remove }: ConnectorRowDeps): HTMLButtonElement {
+  let asking: AbortController | undefined;
+  const ask = (del: HTMLButtonElement, on: boolean): void => {
+    asking?.abort();
+    asking = on ? new AbortController() : undefined;
+    del.textContent = on ? "Confirm delete" : "Delete";
+    del.classList.toggle("armed", on);
+    del.toggleAttribute("data-question", on);
+  };
+  const takeBack = (del: HTMLButtonElement): void => {
+    ask(del, false);
+    onClosed();
+  };
+  return action("delete", "cx-delete", "Delete", (del) => {
+    if (asking !== undefined) {
+      asking.abort();
+      del.removeAttribute("data-question");
+      del.disabled = true;
+      return remove();
+    }
+    ask(del, true);
+    const signal = asking!.signal;
+    window.addEventListener("pointerdown", (e) => { if (e.target !== del) takeBack(del); }, { capture: true, signal });
+    del.addEventListener("focusout", (e) => { if (e.relatedTarget !== null) takeBack(del); }, { signal });
+  });
+}
+
 function server(c: ConnectorView, deps: ConnectorRowDeps): HTMLElement {
   const text = h("div", "cx-about");
   text.append(h("div", "cx-transport", transportSummary(c.transport)));
@@ -137,17 +164,7 @@ function server(c: ConnectorView, deps: ConnectorRowDeps): HTMLElement {
   const row = h("div", "cx-server");
   row.append(text);
   if (c.enabled && c.status !== "connecting") row.append(action("check", "cx-check", c.status === "ready" ? "Check" : "Check again", deps.check));
-  let armed = false;
-  row.append(action("delete", "cx-delete", "Delete", (del) => {
-    if (!armed) {
-      armed = true;
-      del.textContent = "Confirm delete";
-      del.classList.add("armed");
-      return;
-    }
-    del.disabled = true;
-    deps.remove();
-  }));
+  row.append(deleteButton(deps));
   return row;
 }
 

@@ -116,7 +116,7 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
   const companion = createCompanionView(document.body, opts.pref, {
     onOrbClick: () => cstep({ type: "orb-click" }),
     onOrbDoubleClick: () => cstep({ type: "orb-double-click" }),
-    onMenu: () => openMenu(), onClose: endFromPill,
+    onMenu: () => openMenu(), onClose: endFromPill, onAnswer: (turnId) => opts.voice()?.answerSkipped(turnId),
     onMicOn: () => { if (opts.voice()?.active === true) setMic(false); },
     onBubble: (shown) => {
       queue(async () => {

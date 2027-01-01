@@ -76,7 +76,7 @@ impl Hands {
         }
         let rect = self.rect(&held)?;
         if how == Press::Checked || hold == Hold::Looks || (how == Press::Asked && line.as_ref().is_some_and(|line| looks_final(held.element, line))) {
-            let look = line.as_ref().and_then(|line| look_at(held.element, line, &target.app, false, &self.ignored)).map(|seen| seen.look);
+            let look = line.as_ref().and_then(|line| self.looked_at(&held, line, target, false, this)).map(|seen| seen.look);
             let same = how == Press::Checked && self.looked.take().is_some_and(|(element, seen)| element.is(held.element) && look.as_ref() == Some(&seen));
             if !same {
                 self.looked.replace(look.clone().filter(|_| how == Press::Asked).map(|look| (held.element.clone(), look)));

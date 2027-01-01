@@ -1,6 +1,6 @@
 use super::*;
 use crate::place::field_for;
-use crate::page::{differs, goes_on, may_begin, went_out, same_part, step_of, Step};
+use crate::page::{differs, goes_on, may_begin, pauses_after, same_part, step_of, Pauses, Step};
 
 const SETTLED_WITHIN: Duration = Duration::from_millis(1500);
 
@@ -71,16 +71,15 @@ impl Hands {
         this.same_page = done.is_ok().then_some(false);
         let acted = matches!(done, Ok(Did::Acted(..)));
         let field = may_send.filter(|_| acted).and_then(|by_enter| field_for(&begun.before, begun.target.n, by_enter));
-        this.before = Some(begun.before.clone());
-        let told = self.told(done, held_in, this);
-        let now = self.readings.back().filter(|now| self.readings.iter().find(|r| r.id == begun.reading).is_some_and(|seen| now.id != seen.id && now.sight.shows_the_same_page(&seen.sight)));
-        this.went_out = field.zip(now).is_some_and(|(field, now)| went_out(&begun.before, field, &now.nodes));
-        told
+        this.sent_from = field.map(|field| Sent { reading: begun.reading, field });
+        this.before = Some(begun.before);
+        self.told(done, held_in, this)
     }
 
     fn begin(&mut self, target: &Target, call: &Call, left: Option<Left>, this: &mut ThisCall) -> Result<Option<Begun>, Failed> {
         let (id, n) = element_id(&target.element).ok_or_else(changed)?;
         let (now, _) = self.see()?;
+        let read_at = Instant::now();
         let seen = self.readings.iter().find(|r| r.id == id).ok_or_else(changed)?;
         if !now.sight.shows_the_same_page(&seen.sight) {
             return Err(changed());
@@ -89,7 +88,7 @@ impl Hands {
         if !(now.whole && seen.whole) {
             return if left.is_none() { Ok(None) } else { Err(changed()) };
         }
-        let before = now.nodes;
+        let before = now.nodes.clone();
         let last = left.as_ref().map_or(&seen.nodes, |left| &left.nodes);
         if !may_begin(&seen.nodes, last, &before) {
             return Err(changed());
@@ -108,6 +107,7 @@ impl Hands {
             Call::Press(_) | Call::PressChecked(_) => held.element.lineage().map_or(Step::Leads, |line| step_of(&line.own, &line.above)),
             _ => Step::Leads,
         };
+        this.just_read = Some((Shown { app: now.app, title: now.title, sight: now.sight, nodes: now.nodes }, read_at));
         Ok(Some(Begun { reading: id, target: target_now, value: held.element.text("AXValue"), element: held.element.clone(), step, before }))
     }
 
@@ -115,15 +115,19 @@ impl Hands {
         if begun.step == Step::Leads {
             return Err("leads");
         }
+        let Pauses { between_looks, quiet_for } = pauses_after(&begun.step);
         let since = Instant::now();
-        sleep(SETTLE);
+        sleep(between_looks);
         let mut last = self.page_now(begun.reading)?;
+        let mut quiet_since = Instant::now();
         while since.elapsed() < SETTLED_WITHIN {
-            sleep(SETTLE);
+            sleep(between_looks);
             let now = self.page_now(begun.reading)?;
-            let settled = !differs(&last, &now);
+            if differs(&last, &now) {
+                quiet_since = Instant::now();
+            }
             last = now;
-            if !settled || (begun.step == Step::Set && begun.element.text("AXValue") == begun.value) {
+            if quiet_since.elapsed() < quiet_for || (begun.step == Step::Set && begun.element.text("AXValue") == begun.value) {
                 continue;
             }
             let seen = self.readings.iter().find(|r| r.id == begun.reading).ok_or("other_page")?;

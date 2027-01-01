@@ -15,9 +15,10 @@ use crate::drafts::{Drafts, Field};
 use crate::forward::{app_of, comes_forward, wait_until};
 use crate::input;
 use crate::listing::{change, element_id, listing, names, only_looks_up, same_name, Change, Name};
+use crate::page::went_out;
 use crate::place::Line;
 use crate::rpc::working_at;
-use crate::second_look::look_at;
+use crate::second_look::Shown;
 
 mod planned;
 mod pressing;
@@ -28,6 +29,7 @@ mod windows;
 const TURNED_OFF: &str = "Nothing was done. This element is turned off in the app right now.";
 const KEEP: usize = 4;
 const SETTLE: Duration = Duration::from_millis(250);
+const POLL: Duration = Duration::from_millis(60);
 const CHANGE_FOR: Duration = Duration::from_millis(1000);
 const SAME_FIELD: f64 = 12.0;
 const NOT_ALLOWED: &str = "macOS does not let Engine use other apps yet. Nothing was done. Tell the user: open System Settings, Privacy & Security, Accessibility, turn Engine on there, then try again.";
@@ -61,6 +63,7 @@ fn off_limits(why: Closed) -> Failed {
 struct Reading {
     id: u64,
     app: String,
+    title: String,
     sight: Sight,
     nodes: Vec<Node>,
     names: Vec<Name>,
@@ -89,7 +92,14 @@ struct ThisCall {
     stopped: Option<&'static str>,
     unread: Option<String>,
     before: Option<Vec<Node>>,
+    just_read: Option<(Shown, Instant)>,
+    sent_from: Option<Sent>,
     is_on_now: bool,
+}
+
+struct Sent {
+    reading: u64,
+    field: usize,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -213,8 +223,10 @@ impl Hands {
 
     fn after(&mut self, pid: i32, this: &mut ThisCall) -> String {
         let before = this.before.take().or_else(|| self.readings.back().filter(|r| r.sight.front.pid == pid).map(|r| r.nodes.clone()));
+        let sent = this.sent_from.take();
+        let pause = if sent.is_some() { POLL } else { SETTLE };
         let since = Instant::now();
-        sleep(SETTLE);
+        sleep(pause);
         loop {
             if let Some(other) = front(&self.ignored).filter(|f| f.pid != pid) {
                 let name = app_of(other.pid).map(|(_, name, _)| name).unwrap_or_default();
@@ -224,9 +236,17 @@ impl Hands {
                 Ok(seen) => seen,
                 Err(e) => return format!("The window cannot be read after it: {}", e.why),
             };
+            this.went_out = sent.as_ref().zip(before.as_ref()).is_some_and(|(sent, before)| {
+                let there = self.readings.iter().find(|r| r.id == sent.reading).is_some_and(|seen| reading.sight.shows_the_same_page(&seen.sight));
+                there && went_out(before, sent.field, &reading.nodes)
+            });
+            if sent.is_some() && !this.went_out && since.elapsed() < CHANGE_FOR {
+                sleep(pause);
+                continue;
+            }
             let changed = before.as_ref().map_or(Change::Seen, |b| change(b, &reading.nodes, reading.whole));
             if changed != Change::Seen && since.elapsed() < CHANGE_FOR {
-                sleep(SETTLE);
+                sleep(pause);
                 continue;
             }
             self.keep(reading);
@@ -259,7 +279,7 @@ impl Hands {
         let typed = nodes.iter().find(|node| node.marks.contains(&"focused") && takes_text(&node.role)).and_then(|node| Some((node.n, sight.element(node.n)?.text("AXValue")?)));
         let whole = typed.filter(|(_, v)| (LISTED_CHARS + 1..=MAX_SHOWN).contains(&v.chars().count())).map(|(n, v)| format!("\nThe whole text in {}-{n}: {v:?}", self.last)).unwrap_or_default();
         let out = format!("App {:?}, window {:?}. Each line: element id, kind, name, value.\n{text}{whole}{limits}", window.app, window.title);
-        Ok((Reading { id: self.last, app: window.app, sight, nodes, names, whole: !(blind || partial) }, out))
+        Ok((Reading { id: self.last, app: window.app, title: window.title, sight, nodes, names, whole: !(blind || partial) }, out))
     }
 
     fn keep(&mut self, reading: Reading) {

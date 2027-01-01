@@ -37,7 +37,7 @@ function toast(ui: UiState, cb: Callbacks): HTMLElement {
       box.append(about, button(t.more.label, { kind: "plain", tight: true, onClick: () => cb.more?.(), attrs: { name: "toast-more", "aria-describedby": about.id } }));
     }
     if (t.kind === "saved") box.appendChild(button("Undo", { kind: "plain", tight: true, onClick: () => cb.undo(), attrs: { name: "toast-undo", "data-action": "undo" } }));
-    if (t.discard) box.appendChild(button("Discard", { kind: "plain", tight: true, onClick: () => cb.discard(), attrs: { "data-action": "discard" } }));
+    if (t.discard) box.appendChild(button("Discard", { kind: "danger", size: "small", onClick: () => cb.discard(), attrs: { "data-action": "discard" } }));
   }
   if (ui.issues.length) {
     box.appendChild(h("ul", { className: "issues", attrs: { "data-issues": "" } }, ui.issues.map((i) => h("li", { text: i }))));
@@ -46,12 +46,23 @@ function toast(ui: UiState, cb: Callbacks): HTMLElement {
   return box;
 }
 
+function keepInSight(root: HTMLElement, notice: HTMLElement): void {
+  const pane = root.closest<HTMLElement>("main");
+  const before = pane?.style.getPropertyValue("--st-notice") ?? "";
+  const height = notice.hidden ? "" : `${notice.offsetHeight}px`;
+  if (pane === null || height === before) return;
+  pane.style.setProperty("--st-notice", height);
+  const active = document.activeElement;
+  if (height !== "" && active !== pane && pane.contains(active) && !notice.contains(active)) active?.scrollIntoView({ block: "nearest" });
+}
+
 export function updateToast(root: HTMLElement, ui: UiState, cb: Callbacks): void {
   const old = root.querySelector("[data-toast]");
   const next = toast(ui, cb);
   const held = old?.contains(document.activeElement) === true ? document.activeElement?.getAttribute("name") : undefined;
   if (old) old.replaceWith(next);
   else root.appendChild(next);
+  keepInSight(root, next);
   if (held === undefined) return;
   const buttons = [...next.querySelectorAll("button")];
   const button = buttons.find((b) => b.getAttribute("name") === held) ?? buttons[0];

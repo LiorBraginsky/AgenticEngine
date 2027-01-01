@@ -113,6 +113,8 @@ export interface Fact {
   text: string;
 }
 
+export const KEY_PAYS = "Any cost goes to your key";
+
 export interface Consent {
   sent: string;
   facts: Fact[];
@@ -129,7 +131,7 @@ export const whenItThinks = (view: SettingsView, isMemoryApart: boolean): Fact[]
 
 export function consentFor(k: Known, { service }: Offer, parts: readonly Part[]): Consent {
   return {
-    sent: `${capital(listed(parts.map((p) => SENT[p])))} will go to ${service.label} and are paid with your key.`,
+    sent: `${capital(listed(parts.map((p) => SENT[p])))} will go to ${service.label}. ${KEY_PAYS}.`,
     facts: [...whenItThinks(k.view, !parts.includes("remembers")), { title: "Before you press", text: "Nothing changes until you press the button." }],
     terms: service.terms === undefined ? [] : [{ ...service.terms, label: service.label }],
   };

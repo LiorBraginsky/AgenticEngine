@@ -138,7 +138,7 @@ export function createServicePage({ api, oneKey, retention, macModels, open: ope
   }
 
   const planBlock = (way: SetupWay, name: string): HTMLElement => once("plan", [way, name], () => {
-    const press = way.inUse || way.disabled ? h("span", { className: "hint", text: way.inUse ? "In use" : "Soon" }) : button("Sign in", { onClick: () => setup.open(way.choice), attrs: { name: "sign-in" } });
+    const press = way.inUse || way.disabled ? h("span", { className: "hint", text: way.inUse ? "In use" : "Soon" }) : button("Sign in", { kind: "connect", onClick: () => setup.open(way.choice), attrs: { name: "sign-in" } });
     return setting("services", block("Or use your plan", [h("div", { className: "field" }, [
       h("span", { className: "field-text" }, [h("span", { className: "field-label", text: `Sign in with ${name}` }), h("span", { className: "hint", text: "No key needed" })]), press,
     ])]));

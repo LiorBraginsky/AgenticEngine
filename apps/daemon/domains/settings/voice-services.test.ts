@@ -176,7 +176,7 @@ test("only the default language is no hint; a language added in Settings reaches
 });
 
 test("Google's words about the free tier cover what it is sent and what it answers", () => {
-  expect(listed(connections(SPEECH_ADAPTERS), "google")?.terms).toEqual({ text: expect.stringContaining("uses what you send and what it answers"), at: "https://ai.google.dev/gemini-api/terms", brief: expect.objectContaining({ badge: "Free tier: not private", line: "People may read what you send" }) });
+  expect(listed(connections(SPEECH_ADAPTERS), "google")?.terms).toEqual({ text: expect.stringContaining("uses what you send and what it answers"), at: "https://ai.google.dev/gemini-api/terms", brief: expect.objectContaining({ badge: "Free plan isn't private", line: "There, people may read your data" }) });
 });
 
 test("every service whose data terms were read says them shortly too: a badge of 4 words, a line of 6, up to 4 points", () => {

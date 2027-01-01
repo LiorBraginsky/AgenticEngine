@@ -61,6 +61,7 @@ async function main(): Promise<void> {
     onRename: (id, item) => showTitle(id, id, item, true),
     onChange: (id, from, item) => {
       finder.close();
+      if (id !== from) controller.leave();
       showTitle(id, from, item);
       for (const [page, hook] of hooks) if (page !== id) hook.onLeave?.();
       hooks.get(id)?.onOpen?.(item);

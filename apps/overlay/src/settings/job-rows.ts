@@ -66,12 +66,18 @@ export function downloadText(part: Part, { size, isGoing }: ReturnType<typeof do
 
 export const memoryToo = (label: string): string => `Thinks turns Remembers on too, so talks and facts go to ${label}.`;
 
+function ifOff(part: Part, doer: string | undefined): string {
+  if (doer === undefined) return "If off, it follows Thinks";
+  const text = `If off, ${doer} ${doer.includes(" and ") ? part.slice(0, -1) : part}`;
+  return text.split(" ").length <= MOST_WORDS ? text : `If off, ${doer}`;
+}
+
 function switchRow(k: Known, offer: Offer, part: Part, simulate: Simulate): JobRow {
   const isOn = offer.uses.has(part);
   const row = { id: part, title: TITLES[part], isOn, isUsed: isOn };
   const now = doerOf(k, part);
   const next = simulate({ part, on: !isOn });
-  if (next === undefined) return { ...row, short: SENDS[part], isStuck: true, aside: part === "thinks" && isOn ? "Off: choose another model" : now ?? "", facts: [{ title: "Turning it off", text: "No other model is left to answer you, so this opens Thinks, where you choose one." }] };
+  if (next === undefined) return { ...row, short: SENDS[part], isStuck: true, aside: part === "thinks" && isOn ? "If off, choose another model" : now ?? "", facts: [{ title: "Turning it off", text: "No other model is left to answer you, so this opens Thinks, where you choose one." }] };
   const after = { ...k, view: { ...k.view, settings: next } };
   const then = doerOf(after, part);
   const { facts, dropped } = movesOf(k, next);
@@ -86,11 +92,11 @@ function switchRow(k: Known, offer: Offer, part: Part, simulate: Simulate): JobR
   ].filter((t) => t !== "");
   const what = isSame ? `Memory follows the model that thinks, so ${label} still remembers.` : `${capital(then ?? "nothing")}${now === undefined ? "" : ` instead of ${now}`}.`;
   const download = downloadText(part, load, bare(then) ?? "", k.models?.canDownload === true);
-  const size = load.size === undefined ? (load.isGoing ? `${isOn ? "Off: " : ""}still downloading` : undefined) : `${isOn ? "Off: " : ""}${load.size} ${isOn ? "download" : "to download"}`;
+  const size = load.size === undefined ? (load.isGoing ? `${isOn ? "if off, " : ""}still downloading` : undefined) : isOn ? `off downloads ${load.size}` : `${load.size} to download`;
   const short = size !== undefined ? `${SENDS_SHORT[part]}. ${capital(size)}` : part === "speaks" && !isOn ? unlistedIn(k, offer) || SENDS[part] : SENDS[part];
   return {
     ...row, short, facts: [{ title: isOn ? "Turning it off" : "Turning it on", text: [what, download].filter((t) => t !== undefined).join(" ") }, ...facts],
-    aside: isOn ? `Off: ${isSame ? "follows Thinks" : bare(then) ?? "nothing"}` : bare(now) ?? "",
+    aside: isOn ? ifOff(part, isSame ? undefined : bare(then) ?? "nothing") : bare(now) ?? "",
     ...(notes.length === 0 ? {} : { note: notes.join(" ") }),
   };
 }

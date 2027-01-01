@@ -1,5 +1,5 @@
 import { background } from "../lifecycle/background.js";
-import { button, controlOf, dropdown, hasOpenList, icon, pressRow, tooltip, type IconName } from "../ui/index.js";
+import { button, controlOf, dropdown, hasOpenList, icon, pressRow, pressWith, tooltip, type IconName } from "../ui/index.js";
 import type { TroubleOf } from "./answers-now.js";
 import { loadSettings, type SettingsApiDeps } from "./api.js";
 import { field, h, heading, keeper, put, setting, yesNo } from "./dom.js";
@@ -71,6 +71,12 @@ interface Edit {
   focus: readonly string[];
   change(next: EngineSettings, latest: SettingsView): string | undefined;
   done(saved: SettingsView, before: EngineSettings, lostReply: Touched[] | undefined): void;
+}
+
+function setRowOf(id: string, row: HTMLButtonElement, about: HTMLElement): HTMLElement {
+  const el = pressWith(row, [about], "sp-set");
+  Object.assign(el.dataset, { set: id, tipRow: "" });
+  return el;
 }
 
 const isSetRow = (row: Edit["row"]): row is SetRow => SETS.some((s) => s === row);
@@ -347,10 +353,7 @@ export function createOneKey({ api, onSaved, onModels, openThinks, openSpeaks, t
       h("span", isFailed ? { className: "is-bad", text: "Not saved" } : { text: set.short }),
       set.first === "" ? null : h("span", { text: set.first }),
     ]);
-    return once(`set ${set.id}`, [provider, set, isWaiting, isFailed], () => h("div", { className: "sp-set", attrs: { "data-set": set.id, "data-tip-row": "" } }, [
-      pressRow({ title: set.title, sub: sub(), mark: true, look: "bare", onClick: () => choose(set), attrs: { name: `set ${set.id}`, ...(isWaiting ? { "aria-disabled": "true" } : {}) } }),
-      tooltip(h("span"), { about: set.title, points: set.facts }),
-    ]));
+    return once(`set ${set.id}`, [provider, set, isWaiting, isFailed], () => setRowOf(set.id, pressRow({ title: set.title, sub: sub(), mark: true, look: "bare", onClick: () => choose(set), attrs: { name: `set ${set.id}`, ...(isWaiting ? { "aria-disabled": "true" } : {}) } }), tooltip(h("span"), { about: set.title, points: set.facts })));
   }
 
   function setsNow(k: Known, offer: Offer): ReadySet[] {

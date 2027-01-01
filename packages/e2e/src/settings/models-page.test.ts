@@ -511,7 +511,7 @@ test.each([[960, 720], [640, 480]])("at %i x %i the page opens with who pays, th
   expect(await s.locator("#settings-main").evaluate((n) => n.scrollTop)).toBe(0);
   const first = set.getByText(/^\d+ MB to download\. Voice off$/);
   await first.waitFor();
-  expect([await isInSight(first), await isInSight(s.getByText("Paid with your key", { exact: true }))]).toEqual([true, true]);
+  expect([await isInSight(first), await isInSight(s.getByText("Any cost goes to your key", { exact: true }))]).toEqual([true, true]);
   await e.context.route((u) => u.pathname === "/settings", (route) => (route.request().method() === "PUT" ? route.fulfill({ status: 400, headers: { "access-control-allow-origin": "*" }, json: { issues: ["refused"] } }) : route.fallback()));
   await set.click();
   const refused = set.getByText("Not saved", { exact: true });

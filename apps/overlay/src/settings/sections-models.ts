@@ -16,7 +16,7 @@ export const SERVER_TYPES: readonly Segment<EndpointProfile>[] = [{ value: "olla
 
 const ROLE_LABELS: Record<Role, { title: string; hint: string }> = {
   brain: { title: "Conversation", hint: "Answers you and uses tools." },
-  memory: { title: "Memory", hint: "Remembers in the background, if you turned that on. Uses the conversation model unless you pick another." },
+  memory: { title: "Memory", hint: "Remembers with the conversation model, unless you pick another." },
   fast: { title: "Fast", hint: "Quick small jobs. Not used yet." },
 };
 
@@ -35,7 +35,7 @@ export function assistantSection(view: SettingsView, draft: EngineSettings, cb: 
       return h("li", { className: r.error ? "error" : "", text: `${ROLE_LABELS[role].title}: ${r.error ?? r.ref ?? "—"}` });
     }),
   ]);
-  return section("assistant", "Developer", [row("test-agent", agent, "Works offline and calls no model. Engine default is the real model."), running]);
+  return section("assistant", "Developer", [row("test-agent", agent, "Test agent is offline. Default is the real model."), running]);
 }
 
 function roleRow(role: Role, view: SettingsView, draft: EngineSettings, cb: Callbacks): HTMLElement {

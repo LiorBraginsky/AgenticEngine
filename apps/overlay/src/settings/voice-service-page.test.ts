@@ -155,7 +155,10 @@ test("a key already in the Keychain needs no typing; Disconnect leaves it there 
   const other = { ...LARK, id: "other", label: "Eastwind", keyProvider: "speech:other" };
   const p = await open({ services: [{ ...LARK }, other], voice: { mode: "cloud", cloud: { services: ["other"], hear: { service: "other" } } } });
   expect(find("form")).toBeNull();
+  const look = (): boolean[] => ["ds-btn-connect", "ds-btn-danger"].map((c) => find('[name="service lark"]')!.classList.contains(c));
+  expect(look()).toEqual([true, false]);
   await press("service lark");
+  expect(look()).toEqual([false, true]);
   expect(p.cloud()).toEqual({ services: ["other", "lark"], hear: { service: "other" } });
   await press("one-key speaks");
   expect(p.cloud()?.speak?.service).toBe("lark");

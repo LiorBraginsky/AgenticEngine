@@ -73,7 +73,7 @@ export function createVoiceServicePage({ api, oneKey, open, edit, flush, isHere,
     h("p", { className: "vm-ok", attrs: { role: "status", tabindex: "-1", "data-note": "connected", "data-voice-done": "" }, text: done?.isChange === true ? "✓ New key saved." : "✓ Connected. Now choose what it does for you." })));
 
   const leaveRow = (service: string, label: string, hint: string): HTMLElement => field(
-    "Disconnect", button("Disconnect", { onClick: () => change((voice) => disconnect(voice, service)), attrs: { name: `service ${service}`, "aria-label": `Disconnect ${label}` } }), hint, false,
+    "Disconnect", button("Disconnect", { kind: "danger", onClick: () => change((voice) => disconnect(voice, service)), attrs: { name: `service ${service}`, "aria-label": `Disconnect ${label}` } }), hint, false,
     [{ title: "What changes", text: `Engine stops using ${label}. What it did goes back to the models on this Mac.` }],
   );
 
@@ -98,7 +98,7 @@ export function createVoiceServicePage({ api, oneKey, open, edit, flush, isHere,
   }
 
   const readyToConnect = (service: VoiceServiceView): HTMLElement => once("ready", service, () => inServices(block("Key", [
-    field("API key", button("Connect", { kind: "primary", onClick: () => change((voice) => connect(voice, service.id)), attrs: { name: `service ${service.id}`, "aria-label": `Connect ${service.label}` } }), "In the macOS Keychain"),
+    field("API key", button("Connect", { kind: "connect", onClick: () => change((voice) => connect(voice, service.id)), attrs: { name: `service ${service.id}`, "aria-label": `Connect ${service.label}` } }), "In the macOS Keychain"),
     beforeConnect(service),
   ])));
 

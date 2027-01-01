@@ -41,6 +41,7 @@ export interface SettingsControllerDeps {
 }
 
 export interface SettingsController {
+  leave(): void;
   load(): Promise<void>;
   follow(): Promise<boolean>;
   seeKeys(keys: KeyStatus[]): void;
@@ -70,6 +71,7 @@ export function createSettingsController(deps: SettingsControllerDeps): Settings
   let chain: Promise<void> | null = null;
   let nextIsUndo = false;
   let joins: UndoEntry | null = null;
+  let isLeft = false;
   let saveGen = 0;
   let passed: HTMLElement | undefined;
   let changed: HTMLElement | undefined;
@@ -130,6 +132,7 @@ export function createSettingsController(deps: SettingsControllerDeps): Settings
       if (!draft) return;
       if (!isInNotice(document.activeElement)) changed = placeOf(document.activeElement);
       mutate(draft);
+      isLeft = false;
       ui.dirty = isDirty();
       if (!ui.dirty) joins = null;
       if (!ui.dirty && (ui.issues.length || ui.toast?.kind === "error")) {
@@ -269,7 +272,7 @@ export function createSettingsController(deps: SettingsControllerDeps): Settings
       }
       joins = null;
       const told = undoing ? undefined : deps.voice?.told?.(latest.view.settings, r.view.settings);
-      showToast({ kind: undoing ? "undone" : "saved", text: undoing ? "Undone" : "Saved", ...told });
+      showToast(isLeft ? null : { kind: undoing ? "undone" : "saved", text: undoing ? "Undone" : "Saved", ...told });
       deps.onSaved?.(structuredClone(r.view.settings));
       if (statusChanged || !same(before, draft)) paint();
       else updateToast(deps.root, ui, cb);
@@ -304,6 +307,7 @@ export function createSettingsController(deps: SettingsControllerDeps): Settings
     ui.dirty = isDirty();
     if (!ui.dirty) return true;
     nextIsUndo = true;
+    isLeft = false;
     paint();
     background(startSave(), "settings/controller");
     return true;
@@ -364,5 +368,11 @@ export function createSettingsController(deps: SettingsControllerDeps): Settings
     },
     flush,
     undo,
+    leave() {
+      isLeft = true;
+      if (ui.toast === null || ui.toast.kind === "error") return;
+      showToast(null);
+      updateToast(deps.root, ui, cb);
+    },
   };
 }

@@ -51,7 +51,7 @@ function fakeTimer() {
   };
 }
 
-interface SetupOpts { hostKey?: (e: KeyboardEvent) => boolean; openWindow?: () => void; openSettings?: () => void }
+interface SetupOpts { taken?: readonly string[]; hostKey?: (e: KeyboardEvent) => boolean; openWindow?: () => void; openSettings?: () => void }
 
 function setup(messages = history(6, NOW), opts: SetupOpts = {}) {
   host = document.createElement("div");
@@ -76,7 +76,7 @@ function setup(messages = history(6, NOW), opts: SetupOpts = {}) {
         timer,
         now: () => clock.now,
         ...(opts.hostKey === undefined ? {} : { hostKey: opts.hostKey }),
-        ...(opts.openWindow === undefined ? {} : { openWindow: opts.openWindow }),
+        ...(opts.openWindow === undefined ? {} : { openWindow: opts.openWindow, ownShortcuts: () => Promise.resolve(opts.taken ?? []) }),
         ...(opts.openSettings === undefined ? {} : { openSettings: opts.openSettings }),
       });
       return mem;
@@ -443,9 +443,10 @@ function cmdO(at: EventTarget = document.activeElement ?? document.body, mod: "m
   return e;
 }
 
-test("\"Open in window\" is a labelled button in the palette's Memory title row, reachable by Tab; without an opener (the Memory window's own page) there is none", () => {
+test("\"Open in window\" is a labelled button in the palette's Memory title row, reachable by Tab; without an opener (the Memory window's own page) there is none", async () => {
   const { q, openMemoryRow } = setup(history(6, NOW), { openWindow: () => {} });
   openMemoryRow();
+  await settle();
   const btn = q<HTMLButtonElement>(".pl-mem-head .pl-mem-window");
   expect(btn.tagName).toBe("BUTTON");
   expect(btn.type).toBe("button");
@@ -462,6 +463,14 @@ test("\"Open in window\" is a labelled button in the palette's Memory title row,
     + readFileSync(join(import.meta.dir, "..", "memory.ts"), "utf8");
   expect(windowPage).not.toContain("pl-mem-window");
   expect(windowPage).not.toContain("createPaletteMemory");
+});
+
+test.each([["CommandOrControl+O", "Control+O"], ["Control+O", "Meta+O"]])("a shortcut of the person, %s, is not named as the way to open the window", async (taken, free) => {
+  const { q, openMemoryRow } = setup(history(6, NOW), { openWindow: () => {}, taken: [taken] });
+  openMemoryRow();
+  await settle();
+  const btn = q<HTMLButtonElement>(".pl-mem-window");
+  expect([btn.textContent, btn.title.includes("⌘O"), btn.getAttribute("aria-keyshortcuts")]).toEqual([free === "Meta+O" ? "Open in window⌘O" : "Open in window", free === "Meta+O", free]);
 });
 
 test("the button opens the Memory window once, and the palette leaves Memory through its one exit: commands, the field focused, no poll, no keys", async () => {

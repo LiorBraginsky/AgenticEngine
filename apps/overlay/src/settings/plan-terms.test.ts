@@ -58,7 +58,7 @@ test("a plan without a key: the page says nothing of the key's terms, and that E
   expect(`${m.card("service").textContent} ${m.card("service-data").textContent}`).not.toMatch(/trains on none|Recordings not kept|30 days|paid with your key/);
 });
 
-test.each([["thinks", null, "When it thinks and remembers, your plan pays. For the rest, your key pays."], ["thinks, with its memory elsewhere", "anthropic:claude-sonnet-4-6", "When it thinks, your plan pays. For the rest, your key pays."]])("a plan that %s and a key that listens: each has its own terms and its own payer", async (_name, memory, pays) => {
+test.each([["thinks", null, "When it thinks and remembers, your plan pays. For the rest, any cost goes to your key."], ["thinks, with its memory elsewhere", "anthropic:claude-sonnet-4-6", "When it thinks, your plan pays. For the rest, any cost goes to your key."]])("a plan that %s and a key that listens: each has its own terms and its own payer", async (_name, memory, pays) => {
   await openPage("openai", gptView({ hasKey: true, hears: true, memory }), [GPT]);
   expect(badge()).toEqual(["Plan terms not checked", "Your key has its own terms"]);
   expect(pointsIn(row())).toEqual([{ title: "Your plan", text: NOT_READ }, { title: "With your key: Training", text: "None of this is used." }]);
@@ -70,14 +70,14 @@ test.each([["thinks", null, "When it thinks and remembers, your plan pays. For t
 test("on the card with the switches the plan pays for what it does, and a move to the key is said before the press", async () => {
   await openPage("openai", gptView({ hasKey: true, hears: true, memory: "anthropic:claude-sonnet-4-6" }), [GPT]);
   const lines = [...m.card("service").querySelectorAll(".sp-before")].map((n) => n.textContent);
-  expect(lines).toEqual(["Thinks moves from your plan to your key.", "When it thinks, your plan pays. For the rest, your key pays."]);
+  expect(lines).toEqual(["Thinks moves from your plan to your key.", "When it thinks, your plan pays. For the rest, any cost goes to your key."]);
 });
 
 test("a key that thinks, with the plan not used: the key's terms and the key pays", async () => {
   await openPage("openai", gptView({ hasKey: true, brain: "openai:o-1" }), [GPT]);
   expect(badge()).toEqual(["Recordings not kept", "Messages kept up to 30 days"]);
   const said = sent();
-  expect([said["Who pays"], said["Data terms of your plan"]]).toStrictEqual(["What ChatGPT does for you is paid with your key.", undefined]);
+  expect([said["Who pays"], said["Data terms of your plan"]]).toStrictEqual(["Any cost of what ChatGPT does for you goes to your key. Engine can't see if your key is on a free plan.", undefined]);
 });
 
 test("when the voice services can't be read, What is sent still opens from the page, and no badge claims anything", async () => {
@@ -102,7 +102,7 @@ test("right after a sign-in with a plan, the page offers only what the plan does
   const text = (selector: string): (string | null)[] => [...m.card("service").querySelectorAll(selector)].map((n) => n.textContent);
   expect(text("[data-set] .ds-press-title")).toEqual(["Everything", "Nothing for now"]);
   expect(text("[data-set] .ds-press-sub")).toEqual(["Sends voice and answers too", "Thinks and remembers, as now"]);
-  expect(text(".sp-before")[0]).toBe("When it thinks and remembers, your plan pays. For the rest, your key pays.");
+  expect(text(".sp-before")[0]).toBe("When it thinks and remembers, your plan pays. For the rest, any cost goes to your key.");
   await press('[name="set all"]');
   const { models, voice } = m.controller.draft()!;
   expect([models.brain, voice.cloud?.hear?.service, voice.cloud?.speak?.service]).toEqual([PLAN, "openai", "openai"]);

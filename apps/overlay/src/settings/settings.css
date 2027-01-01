@@ -81,6 +81,7 @@ main[data-tab="get-voice"] [data-tab]:not([data-tab="get-voice"]) { display: non
   z-index: 5;
 }
 .st-toast[hidden] { display: none; }
+.st-shell main:has([data-toast]:not([hidden])) { margin-bottom: calc(var(--st-notice, 0px) + 2 * var(--ds-space-4)); }
 .st-toast[data-more] { justify-content: flex-end; }
 .st-toast[data-more] > :is(.st-toast-text, .hint) { flex: 1 0 100%; }
 .st-toast[data-kind="error"] { color: var(--ds-bad); }

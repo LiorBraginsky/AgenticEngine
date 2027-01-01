@@ -90,7 +90,7 @@ test("right after a key the page asks once what the service should do, each choi
   ]);
   for (const [, line] of sets()) expect(line!.split(" ").length).toBeLessThanOrEqual(6);
   expect([switches(), engine.puts]).toEqual([{}, []]);
-  expect(inSight()).toEqual(["Paid with your key", "Listening or speaking turns Easy off", "Northwind doesn't list Ukrainian for speaking."]);
+  expect(inSight()).toEqual(["Any cost goes to your key", "Listening or speaking turns Easy off", "Northwind doesn't list Ukrainian for speaking."]);
   expect(find("[data-terms]") === null).toBe(false);
   expect(points("voice")).toEqual(expect.arrayContaining(["Listens: Northwind instead of Whisper large-v3-turbo on this Mac.", "What stays: Thinks: claude-sonnet-4-6.", "Voice setup: Voice setup moves from Easy to Cloud."]));
   expect(m.card().querySelectorAll(".ds-btn-primary")).toHaveLength(0);
@@ -214,7 +214,7 @@ test("each set says itself, in at most 6 words, what it downloads and that Voice
 
 test("who pays stands over the sets, before the first press", async () => {
   await afterKey();
-  const payer = [...m.card().querySelectorAll(".sp-before")].find((n) => n.textContent === "Paid with your key")!;
+  const payer = [...m.card().querySelectorAll(".sp-before")].find((n) => n.textContent === "Any cost goes to your key")!;
   expect(payer.compareDocumentPosition(find("[data-set]")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
 });
 

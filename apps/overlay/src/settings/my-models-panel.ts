@@ -1,4 +1,4 @@
-import { button, pressRow } from "../ui/index.js";
+import { button, pressRow, pressWith } from "../ui/index.js";
 import { background } from "../lifecycle/background.js";
 import { loadSettings, type SettingsApiDeps } from "./api.js";
 import { TOOLS_WARNING } from "./custom-server.js";
@@ -112,8 +112,8 @@ export function mountMyModels(el: HTMLElement, deps: MyModelsDeps): MyModelsPane
     pick.tabIndex = tabbable ? 0 : -1;
     if (m.problem !== undefined && !m.inUse) pick.setAttribute("aria-disabled", "true");
     else if (!m.inUse) pick.addEventListener("click", guard(() => switchModel(deps.api, m.ref)));
-    const drop = button("Remove", { kind: "link", tone: "quiet", className: "link", onClick: guard(() => listModel(deps.api, m, false)), attrs: { "aria-label": `Remove ${m.name}`, "data-action": "remove", "data-focus": `remove ${m.ref}` } });
-    return h("div", { className: "mm-row" }, [pick, m.inUse ? null : drop]);
+    const drop = button("Remove", { kind: "link", tone: "danger", className: "link", onClick: guard(() => listModel(deps.api, m, false)), attrs: { "aria-label": `Remove ${m.name}`, "data-action": "remove", "data-focus": `remove ${m.ref}` } });
+    return pressWith(pick, [m.inUse ? null : drop], "mm-row");
   }
 
   function list(v: SettingsView, rows: readonly ModelRow[], now: AnswersNow): HTMLElement {

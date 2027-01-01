@@ -1,7 +1,7 @@
 import { voiceMode, type SpeechModel, type VoiceServiceView } from "@agentic/contracts";
 import { isKeylessServer, pageOf, serverNameOf, serviceAt, type Service, type ServiceRow } from "./model-service.js";
 import { BRAIN_VAR, defaultRef, isChosen, keyOf, modelName, myModels, problemOf, providerOf, talkingRef } from "./my-models.js";
-import { consentFor, DOES, isForced, MEMORY_VAR, offerFor, PARTS, rememberingNow, serviceNow, speechGoesTo, thinkingNow, whenItThinks, type Consent, type Fact, type Known, type Offer, type Part } from "./one-key.js";
+import { consentFor, DOES, isForced, KEY_PAYS, MEMORY_VAR, offerFor, PARTS, rememberingNow, serviceNow, speechGoesTo, thinkingNow, whenItThinks, type Consent, type Fact, type Known, type Offer, type Part } from "./one-key.js";
 import { testAgent, type TroubleOf } from "./answers-now.js";
 import { parseRef } from "./refs.js";
 import type { KeyTrouble } from "./remote-models.js";
@@ -185,11 +185,12 @@ export const planTerms = (name: string): string => `Engine hasn't read the data 
 
 function whoPays(view: SettingsView, id: string, name: string): string {
   const plan = planUse(view, id);
-  if (plan === "with key") return `When it ${listed(partsOnPlan(view, id))}, your plan pays. For the rest, your key pays.`;
-  return `What ${name} does for you is paid ${plan === "alone" ? "by your plan" : "with your key"}.`;
+  if (plan === "with key") return `When it ${listed(partsOnPlan(view, id))}, your plan pays. For the rest, any cost goes to your key.`;
+  if (plan === "alone") return `What ${name} does for you is paid by your plan.`;
+  return `Any cost of what ${name} does for you goes to your key. Engine can't see if your key is on a free plan.`;
 }
 
-export const payerLine = (view: SettingsView, id: string, name: string): string => (planUse(view, id) === "none" ? "Paid with your key" : whoPays(view, id, name));
+export const payerLine = (view: SettingsView, id: string, name: string): string => (planUse(view, id) === "none" ? KEY_PAYS : whoPays(view, id, name));
 
 function isOurs(view: SettingsView, id: string, ref: string | null): boolean {
   if (ref === null) return false;

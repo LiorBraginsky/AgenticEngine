@@ -2,7 +2,6 @@ export { aiName, namesOf, localServerLabel, voicePlan, VOICE_HELPERS, VOICE_MODE
 export { applySettingsUnderEnv, envBeforeSettings, relayerSettings } from "./env-layer.js";
 export type { LayerResult } from "./env-layer.js";
 export { handleSettingsHttp, readJson, settingsRoutes } from "./http-routes.js";
-export { openFolderMacOS } from "./open-place.js";
 export type { KeyState } from "./http-routes.js";
 export type { FetchFn } from "./local-models.js";
 export { defaultSettings, parseSettings } from "./schema.js";

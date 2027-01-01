@@ -25,9 +25,9 @@ export interface OpenPlaceDeps {
   readJson: typeof readJson;
 }
 
-export function openPlaceRoute({ logsDir, openFolder, readJson: read }: OpenPlaceDeps): (req: Request) => Promise<Response> {
+export function openPlaceRoute({ logsDir, openFolder = openFolderMacOS, readJson: read }: OpenPlaceDeps): (req: Request) => Promise<Response> {
   return async (req) => {
-    if (logsDir === undefined || openFolder === undefined) return Response.json({ error: "not_found" }, { status: 404 });
+    if (logsDir === undefined) return Response.json({ error: "not_found" }, { status: 404 });
     const body = await read(req);
     if (!body.ok) return body.res;
     if (!OpenPlaceRequest.safeParse(body.body).success) return Response.json({ error: "bad_request" }, { status: 400 });

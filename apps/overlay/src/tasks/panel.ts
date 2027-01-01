@@ -1,7 +1,7 @@
-import { TASK_MESSAGE_MAX_CHARS, type NoTasks, type TaskRow, type TasksReply, type TaskViewReply } from "@agentic/contracts";
+import { TASK_MESSAGE_MAX_CHARS, type TaskRow, type TasksReply, type TaskViewReply } from "@agentic/contracts";
 import { background } from "../lifecycle/background.js";
 import { button, dropdown, el, type Dropdown } from "../ui/index.js";
-import type { TaskAis } from "./ais.js";
+import { restsText, type TaskAis } from "./ais.js";
 import type { TasksApi } from "./api.js";
 import type { TaskCardView } from "./card.js";
 import { cardKey, createCardDesk, type DeskCard } from "./card-desk.js";
@@ -58,7 +58,6 @@ export interface TasksPanel {
 
 const NOT_REACHED = "Engine isn’t answering. Trying again…";
 const NOT_SENT = "Couldn’t send that. Try again.";
-const RESTS: Readonly<Record<NoTasks, string>> = { paused: "Not sent. The model of this task is paused. Resume it in Settings, Models.", off: "Not sent. The model of this task is off for tasks. Add it in Settings, Models, Tasks." };
 const NOT_DONE = "That didn’t work. Try again.";
 const GETS_ALL = "The new model gets everything this task has read so far.";
 const NO_OTHER_AI = "No other AI with a key is set up. You can add one in Settings.";
@@ -131,6 +130,7 @@ export function createTasksPanel(deps: TasksPanelDeps): TasksPanel {
 
   const desk = createCardDesk({
     api,
+    ais: deps.ais,
     now,
     onAnswered: () => {
       latest += 1;
@@ -171,11 +171,11 @@ export function createTasksPanel(deps: TasksPanelDeps): TasksPanel {
 
   const bypassTag = (): HTMLElement | null => (mode() === "bypass" ? el("span", "tk-tag", ["Bypass"]) : null);
 
-  function act(label: string, run: () => Promise<boolean>, primary = false): HTMLElement {
+  function act(label: string, run: () => Promise<boolean>, primary = false, whyNot?: () => Promise<string | undefined>): HTMLElement {
     const b = button(label, {
       disabled: busy,
       ...(primary ? { kind: "primary" as const } : {}),
-      onClick: () => background(perform(run), "tasks/panel"),
+      onClick: () => background(perform(run, whyNot), "tasks/panel"),
     });
     return named(b);
   }
@@ -185,16 +185,17 @@ export function createTasksPanel(deps: TasksPanelDeps): TasksPanel {
     return b;
   }
 
-  async function perform(run: () => Promise<boolean>): Promise<void> {
+  async function perform(run: () => Promise<boolean>, whyNot?: () => Promise<string | undefined>): Promise<void> {
     if (busy) return;
     const id = taskId;
     busy = true;
     note = undefined;
     paint();
     const worked = await run();
+    const why = worked ? undefined : await whyNot?.();
     if (taskId !== id) return;
     busy = false;
-    if (!worked) note = NOT_DONE;
+    if (!worked) note = why ?? NOT_DONE;
     choices = undefined;
     await refresh();
     paint();
@@ -208,11 +209,18 @@ export function createTasksPanel(deps: TasksPanelDeps): TasksPanel {
     paint();
   }
 
-  function threadButtons({ task, result }: TaskViewReply): (HTMLElement | null)[] {
+  async function whyRests(view: TaskViewReply | undefined, said: string): Promise<string | undefined> {
+    const first = view?.steps.find((s) => s.n === 1);
+    const isUnderWay = view?.task.status !== "done" && (first === undefined || first.status === "done");
+    return view === undefined || isUnderWay ? undefined : restsText(deps.ais, view.task, said);
+  }
+
+  function threadButtons(view: TaskViewReply): (HTMLElement | null)[] {
+    const { task, result } = view;
     if (isActive(task)) return [act("Stop", () => api.stop(task.id))];
     if (task.status === "done") return [result === null ? null : named(button("Copy text", { onClick: () => deps.copy(thread?.result ?? "") }))];
     const other = named(button("Try another AI", { disabled: busy, onClick: () => background(offerOthers(task.id), "tasks/panel") }));
-    return [other, act("Continue", () => api.resume(task.id), true)];
+    return [other, act("Continue", () => api.resume(task.id), true, () => whyRests(view, "Not started."))];
   }
 
   async function useAi(id: string, ref: string): Promise<string | undefined> {
@@ -435,11 +443,9 @@ export function createTasksPanel(deps: TasksPanelDeps): TasksPanel {
       sending.add(id);
       const sent = await api.message(id, said);
       sending.delete(id);
-      const ref = thread?.task.id === id && thread.task.status === "done" ? thread.task.model?.ref : undefined;
-      if (!sent && ref !== undefined) await deps.ais.refresh();
+      const why = sent || thread?.task.id !== id ? undefined : await whyRests(thread, "Not sent.");
       if (taskId === id) {
-        const why = ref === undefined ? undefined : deps.ais.whyNone(ref);
-        note = sent ? undefined : why === undefined ? NOT_SENT : RESTS[why];
+        note = sent ? undefined : why ?? NOT_SENT;
         paint();
         await refresh();
       }

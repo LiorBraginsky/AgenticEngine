@@ -4,6 +4,7 @@ import { workText } from "../settings/model-state.js";
 import type { DropdownOption } from "../ui/index.js";
 
 const MARK_SIZE = 18;
+const RESTS: Readonly<Record<NoTasks, string>> = { paused: "The model of this task is paused. Resume it in Settings, Models.", off: "The model of this task is off for tasks. Add it in Settings, Models, Tasks." };
 
 export type AiOption = DropdownOption & { lead: Element };
 
@@ -20,6 +21,13 @@ function stateOf({ ref, inUse, problem, ...marks }: ModelRow, tasks: readonly Ta
   const why = whyNoTasks(marks);
   if (why !== undefined) return why === "paused" ? "Paused" : "Off for tasks";
   return inUse ? "Answers you" : workText(tasks, ref);
+}
+
+export async function restsText(ais: Pick<TaskAis, "refresh" | "whyNone">, { model }: TaskRow, said: string): Promise<string | undefined> {
+  if (model === undefined) return undefined;
+  await ais.refresh();
+  const why = ais.whyNone(model.ref);
+  return why === undefined ? undefined : `${said} ${RESTS[why]}`;
 }
 
 export function taskAis(load: () => Promise<SettingsView | undefined>): TaskAis {

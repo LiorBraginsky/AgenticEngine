@@ -15,6 +15,7 @@ import { createMemoryStep } from "./memory-step.js";
 import { createModelStep, type ModelStepDeps } from "./model-step.js";
 import { button, dsRoot } from "../ui/ds.js";
 import type { UsageChoice } from "./usage.js";
+import type { VoiceChoice } from "./voice-choice.js";
 
 export interface OnboardingResult extends UsageChoice {
   pref: PresencePref;
@@ -107,17 +108,16 @@ function mountHero(host: HTMLElement, pref: PresencePref, deps?: PresenceDeps): 
 export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: OnboardingCallbacks): OnboardingHandle {
   let step = 0;
   let pref = init.presence;
-  let voiceConfirmed = false;
+  let confirmedVoice: VoiceChoice | undefined;
   let refocus: string | undefined;
   let ended = false;
   const confirmed = (): ConfirmedPicks => {
     const hotkeys = shortcuts.recorded();
-    return { ...(voiceConfirmed ? { voiceOn: true, voice: languages.choice() } : {}), ...(hotkeys !== undefined ? { hotkeys } : {}) };
+    return { ...(confirmedVoice !== undefined ? { voiceOn: true, voice: confirmedVoice } : {}), ...(hotkeys !== undefined ? { hotkeys } : {}) };
   };
   const result = (): OnboardingResult => ({
     pref,
     ...confirmed(),
-    ...(languages.touched() ? { voice: languages.choice() } : {}),
     ...(memory.answer() !== undefined ? { memory: memory.answer() } : {}),
     ...(color.picked() !== undefined ? { fill: color.picked() } : {}),
   });
@@ -287,7 +287,7 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
       kind: "primary",
       onClick: () => {
         if (at("language")) {
-          voiceConfirmed = true;
+          confirmedVoice = languages.choice();
           cb.onLanguages?.(confirmed());
         }
         if (at("model") && model?.next() === true) return;

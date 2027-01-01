@@ -1,5 +1,7 @@
 import { test, expect, afterEach } from "bun:test";
 import { mountAbout } from "./about.js";
+import { openLogs as askForLogs } from "./api.js";
+import { LOGS_FAILED } from "./logs-row.js";
 
 let host: HTMLElement | null = null;
 afterEach(() => {
@@ -7,10 +9,10 @@ afterEach(() => {
   host = null;
 });
 
-function mount(version: () => Promise<string>, openAdvanced = () => {}) {
+function mount(version: () => Promise<string>, openAdvanced = () => {}, openLogs = () => Promise.resolve(true)) {
   host = document.createElement("section");
   document.body.appendChild(host);
-  return mountAbout(host, { version, openAdvanced });
+  return mountAbout(host, { version, openLogs, openAdvanced });
 }
 
 test("shows the installed version in a grouped row", async () => {
@@ -29,4 +31,35 @@ test("the Advanced row opens the Advanced page", async () => {
   await mount(() => Promise.resolve("0.1.0"), () => { opened += 1; });
   host!.querySelector<HTMLButtonElement>('[data-setting="advanced"] button')!.click();
   expect(opened).toBe(1);
+});
+
+const logs = () => host!.querySelector<HTMLElement>('[data-setting="logs"]')!;
+const note = () => logs().querySelector('[data-note="failed"]')?.textContent;
+
+test("Show logs says in its own row that the folder did not open, and a good try clears it", async () => {
+  let opens = false;
+  await mount(() => Promise.resolve("0.1.0"), undefined, () => Promise.resolve(opens));
+  expect(note()).toBeUndefined();
+  logs().querySelector<HTMLButtonElement>("button")!.click();
+  await Promise.resolve();
+  expect(note()).toBe(LOGS_FAILED);
+  opens = true;
+  logs().querySelector<HTMLButtonElement>("button")!.click();
+  await Promise.resolve();
+  expect(note()).toBeUndefined();
+});
+
+test("the page names only the kind of place, never a path", async () => {
+  const sent: [string, unknown][] = [];
+  const answer = (status: number) => askForLogs({
+    baseUrl: "http://127.0.0.1:1",
+    token: "t",
+    fetchFn: (url, init) => {
+      sent.push([url, init?.body]);
+      return Promise.resolve(new Response(null, { status }));
+    },
+  });
+  expect(await answer(204)).toBe(true);
+  expect(await answer(500)).toBe(false);
+  expect(sent[0]).toEqual(["http://127.0.0.1:1/settings/open", '{"what":"logs"}']);
 });

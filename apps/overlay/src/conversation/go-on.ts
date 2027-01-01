@@ -18,8 +18,8 @@ export const allowsMore = (tool: string): boolean => tool !== DENY_TOOL;
 
 const ask = (deps: ConnectorsApiDeps, tool_name: string) => callAppTool(deps, { connector_id: FIRST_PARTY_CONNECTOR_ID, tool_name, arguments: {} });
 
-export async function stopWork(deps: ConnectorsApiDeps): Promise<void> {
-  await ask(deps, STOP_WORK_TOOL);
+export async function stopWork(deps: ConnectorsApiDeps): Promise<boolean> {
+  return (await ask(deps, STOP_WORK_TOOL)).kind === "ok";
 }
 
 const WorkState = z.object({ content: z.tuple([z.object({ text: z.enum(["on", "off"]) })]) });

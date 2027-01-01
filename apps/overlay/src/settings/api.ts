@@ -109,6 +109,10 @@ export async function updateSettings(deps: SettingsApiDeps, change: (view: Setti
   }
 }
 
+export async function openLogs(deps: SettingsApiDeps): Promise<boolean> {
+  return reached(await clientOf(deps).send("settings.open", { body: { what: "logs" } }, timeoutOf(deps)))?.ok === true;
+}
+
 export type KeyResult = LoadResult | { kind: "not-stored"; detail: string };
 
 export async function storeKey(deps: SettingsApiDeps, provider: string, value: string): Promise<KeyResult> {

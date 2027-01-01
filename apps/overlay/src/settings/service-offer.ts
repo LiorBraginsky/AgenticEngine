@@ -145,10 +145,35 @@ export function keyToFix(view: SettingsView, troubleOf: TroubleOf): string | und
   return key.state !== "present" || !canCheck || troubleOf(key.provider) === "key_refused" ? pageOf(view, { ref }) : undefined;
 }
 
+function isPlan(view: SettingsView, id: string, ref: string | null): boolean {
+  const entry = ref === null ? undefined : providerOf(view, ref);
+  return entry?.connection === "sign-in" && serviceAt(view, id).name === serviceAt(view, entry.vendor).name;
+}
+
+const partsOnPlan = (view: SettingsView, id: string): Part[] => [
+  ...(isPlan(view, id, thinkingNow(view)) ? ["thinks" as const] : []),
+  ...(isPlan(view, id, rememberingNow(view)) ? ["remembers" as const] : []),
+];
+
+export type PlanUse = "none" | "alone" | "with key";
+
+export function planUse(view: SettingsView, id: string): PlanUse {
+  if (partsOnPlan(view, id).length === 0) return "none";
+  return (view.status.keys.find((k) => k.provider === id)?.state ?? "missing") === "missing" ? "alone" : "with key";
+}
+
+export const planTerms = (name: string): string => `Engine hasn't read the data terms of your ${name} plan, so it can't say what ${name} keeps or who reads it. Look in its own terms before you send anything personal.`;
+
+function whoPays(view: SettingsView, id: string, name: string): string {
+  const plan = planUse(view, id);
+  if (plan === "with key") return `When it ${listed(partsOnPlan(view, id))}, your plan pays. For the rest, your key pays.`;
+  return `What ${name} does for you is paid ${plan === "alone" ? "by your plan" : "with your key"}.`;
+}
+
 function isOurs(view: SettingsView, id: string, ref: string | null): boolean {
   if (ref === null) return false;
   if (id === CUSTOM_ENDPOINT) return parseRef(ref)?.endpoint === CUSTOM_ENDPOINT;
-  return keyOf(view, ref)?.provider === id || (providerOf(view, ref)?.connection === "sign-in" && serviceAt(view, id).name === serviceAt(view, providerOf(view, ref)?.vendor ?? "").name);
+  return keyOf(view, ref)?.provider === id || isPlan(view, id, ref);
 }
 
 const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
@@ -187,17 +212,19 @@ export function whatItGets(k: Known, id: string, { choice, troubleOf }: { choice
   const before = offer === undefined ? beforeKey(k, id, troubleOf) : undefined;
   const consent = offer === undefined || choice === undefined || partsOn(view, offer, choice).length === 0 ? undefined : consentFor(k, offer, choice);
   const service = k.services.find((s) => s.keyProvider === id && s.custom !== true);
+  const plan = planUse(view, id);
   const facts: Fact[] = [
     { title: "Now", text: sentNow(k, id) },
     ...(consent === undefined ? [] : [{ title: "After you press", text: consent.sent }]),
     ...(before === undefined ? [] : [{ title: "When you connect", text: before.lines.join(" ") }]),
     ...(consent?.facts ?? before?.facts ?? []),
     ...whenItThinks(view, offer?.can.has("remembers") === true),
-    ...(service?.hears === true ? [{ title: "When it listens", text: voiceGoesTo(name) }] : []),
-    ...(service?.speaks === true ? [{ title: "When it speaks", text: speechGoesTo(name) }] : []),
+    ...(service?.hears === true && plan !== "alone" ? [{ title: "When it listens", text: voiceGoesTo(name) }] : []),
+    ...(service?.speaks === true && plan !== "alone" ? [{ title: "When it speaks", text: speechGoesTo(name) }] : []),
     { title: "When it remembers", text: `The talks and facts Engine remembers go to ${name}.` },
-    { title: "Who pays", text: `What ${name} does for you is paid with your key.` },
+    { title: "Who pays", text: whoPays(view, id, name) },
+    ...(plan === "none" ? [] : [{ title: "Data terms of your plan", text: planTerms(name) }]),
   ];
   const own = termsOf(k, id);
-  return { facts: facts.filter((f, at) => facts.findIndex((x) => x.title === f.title) === at), terms: consent?.terms ?? (own === undefined ? [] : [own]) };
+  return { facts: facts.filter((f, at) => facts.findIndex((x) => x.title === f.title) === at), terms: plan === "alone" ? [] : (consent?.terms ?? (own === undefined ? [] : [own])) };
 }

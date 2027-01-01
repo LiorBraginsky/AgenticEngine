@@ -120,8 +120,10 @@ const troubleOf = (s: Screen, x: VoiceServiceView): string => (keyProblem(s.voic
 
 const chosenBut = (problem: string): string => `Chosen. ${problem}`;
 
+const inSight = (note: string): string => note.split(/(?<=\.)\s/)[0] ?? note;
+
 const ownNote = (x: VoiceServiceView): HTMLElement | null =>
-  x.starter !== undefined && x.custom !== true ? null : h("p", { className: "hint", attrs: { "data-note": `about ${x.id}` }, text: x.note ?? `${NOT_LISTED}.` });
+  x.starter !== undefined && x.custom !== true ? null : h("p", { className: "hint", attrs: { "data-note": `about ${x.id}` }, text: inSight(x.note ?? `${NOT_LISTED}.`) });
 
 const hearingAble = (s: Screen): VoiceServiceView[] => s.services.list().filter((x) => hasKey(s.voice, x) && canHear(s.voice, x));
 

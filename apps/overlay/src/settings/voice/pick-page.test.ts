@@ -15,7 +15,7 @@ const TWO = { default: "macos-say", languages: { en: "pokka", uk: "pokka" } } as
 const service = (id: string, label: string, more: Partial<VoiceServiceView> = {}): VoiceServiceView => ({ id, label, hears: true, speaks: true, listsVoices: true, key: "present", connected: false, ...more });
 const NORTH = service("north", "Northwind", { starter: { id: "v1", name: "Ada", languages: ["en", "pl"] }, terms: { text: "Northwind keeps nothing.", at: "https://north.invalid/data" } });
 const QUIET = service("quiet", "Fernsound", { listsVoices: false });
-const EARS = service("ears", "Eastwind", { speaks: false, listsVoices: false, note: "Hears 35 languages." });
+const EARS = service("ears", "Eastwind", { speaks: false, listsVoices: false, note: "Does not know every language. It hears 35, without Arabic." });
 const LOST = service("lost", "Larkspur", { key: "missing" });
 const VOICES = { reachable: true as const, voices: [{ id: "v1", name: "Ada", note: "warm", sample: true }, { id: "v2", name: "Bruno", sample: false }] };
 
@@ -207,7 +207,8 @@ test("under a name on Listens, Speaks and Get more voice models stand at most si
 test("services with a key can hear: the page says where your voice goes and that Voice moves to Cloud, and an older cloud voice is not switched on by it", async () => {
   const p = await open({ services: [{ ...NORTH, note: "Lists 2 languages for its voices." }, QUIET, EARS, LOST], voice: { cloud: { services: ["old"], speak: { service: "old", voice: "x", name: "X" } } } });
   expect(rows(p.listens()).slice(2).map(([id]) => id)).toEqual(["service north", "service quiet", "service ears"]);
-  expect([sub(p.listens(), "service north"), sub(p.listens(), "service ears"), note(p.listens(), "about ears")]).toEqual(["Your voice goes to Northwind", "Your voice goes to Eastwind", "Hears 35 languages."]);
+  expect([sub(p.listens(), "service north"), sub(p.listens(), "service ears"), note(p.listens(), "about ears")]).toEqual(["Your voice goes to Northwind", "Your voice goes to Eastwind", "Does not know every language."]);
+  expect(pointsIn(data(p.listens(), "ears"))[0]?.text).toBe("Your voice goes to Eastwind. Does not know every language. It hears 35, without Arabic.");
   expect(pointsIn(data(p.listens(), "north"))[0]).toEqual({ title: "When it listens", text: "Your voice goes to Northwind. Languages not listed." });
   expect(data(p.listens(), "north").textContent).toContain("Northwind keeps nothing. Northwind data terms");
   expect(note(p.listens(), "moves")).toBe("Choose a service and Voice moves to Cloud. Speaks stays with Pokka on this Mac. Choosing a service drops your older choice for Speaks, X from old.");

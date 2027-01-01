@@ -27,6 +27,20 @@ export function refill(host: HTMLElement, nodes: readonly Node[]): void {
   if (name !== null && !host.contains(document.activeElement)) [...host.querySelectorAll<HTMLElement>("[name]")].find((n) => n.getAttribute("name") === name)?.focus({ preventScroll: true });
 }
 
+export type Keep = (name: string, state: unknown, make: () => HTMLElement) => HTMLElement;
+
+export function keeper(): Keep {
+  const made = new Map<string, { key: string; el: HTMLElement }>();
+  return (name, state, make) => {
+    const key = JSON.stringify(state);
+    const had = made.get(name);
+    if (had?.key === key) return had.el;
+    const el = make();
+    made.set(name, { key, el });
+    return el;
+  };
+}
+
 export interface SelectOptions<T extends string> extends Omit<DropdownOptions<T>, "groups" | "action"> {
   options: readonly DropdownOption<T>[];
 }

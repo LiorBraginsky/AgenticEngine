@@ -4,14 +4,14 @@ import { CUSTOM_ENDPOINT } from "./custom-server.js";
 import { dataLine } from "./data-line.js";
 import { accountOf, dataConditionOf, dataNotice, termsNote, TROUBLE_NAMES, typedNotice } from "./data-notice.js";
 import type { RetentionWatch } from "./data-retention.js";
-import { block, h, refill, setting } from "./dom.js";
+import { block, h, keeper, refill, setting } from "./dom.js";
 import { KEY_PROBLEMS, keyItem, LOCAL, sentItem, serviceAt, serviceItem, usesLocal } from "./model-service.js";
 import type { OneKey } from "./one-key-row.js";
 import type { PageId } from "./page-list.js";
 import type { PageItem } from "./tabs.js";
 import { mountProviderSetup, optionFor, type ProviderSetup, type SetupWay } from "./provider-setup.js";
 import type { KeyTrouble } from "./remote-models.js";
-import { answersAfter, answersInstead, beforeKey, termsOf, whatItGets } from "./service-offer.js";
+import { answersAfter, answersInstead, beforeKey, planUse, termsOf, whatItGets } from "./service-offer.js";
 import type { KeyStatus, SettingsView } from "./types.js";
 import type { Callbacks } from "./ui-types.js";
 
@@ -54,7 +54,7 @@ interface Done {
 export function createServicePage({ api, oneKey, retention, macModels, open: openPage, onKeys, onSaved }: ServicePageDeps): ServicePage {
   const bodies: Readonly<Record<ServicePart, HTMLElement>> = { service: h("div", { className: "st-page" }), "service-key": h("div", { className: "st-page" }), "service-data": h("div", { className: "st-page" }) };
   const form = h("section", { className: "card sp-form" });
-  const made = new Map<string, { key: string; el: HTMLElement }>();
+  const once = keeper();
   let onStep = (): void => undefined;
   let view: SettingsView | undefined;
   let cb: Pick<Callbacks, "copy" | "voice"> | undefined;
@@ -62,15 +62,6 @@ export function createServicePage({ api, oneKey, retention, macModels, open: ope
   let isWaiting = false;
   let isSettingUpMac = false;
   let done: Done | undefined;
-
-  function once(name: string, state: unknown, make: () => HTMLElement): HTMLElement {
-    const key = JSON.stringify(state);
-    const had = made.get(name);
-    if (had?.key === key) return had.el;
-    const el = make();
-    made.set(name, { key, el });
-    return el;
-  }
 
   const troubleOf = (provider: string): KeyTrouble["kind"] | undefined => retention.stateOf(provider).trouble?.kind;
   const isRunning = (): boolean => setup.busy() || setup.screen() === "working";
@@ -143,8 +134,8 @@ export function createServicePage({ api, oneKey, retention, macModels, open: ope
   const isKnown = (v: SettingsView, id: string): boolean => v.catalog.providers.some((p) => p.keyProvider === id);
 
   function dataRow(v: SettingsView, id: string): HTMLElement | null {
-    const of = { id, label: serviceAt(v, id).name, terms: termsOf(oneKey.known(v), id), condition: dataConditionOf(v, id), state: retention.stateOf(id) };
-    if (!isKnown(v, id) || (!oneKey.hasServices() && of.condition === undefined)) return null;
+    if (!isKnown(v, id)) return null;
+    const of = { id, label: serviceAt(v, id).name, terms: termsOf(oneKey.known(v), id), condition: dataConditionOf(v, id), state: retention.stateOf(id), plan: planUse(v, id), isRead: oneKey.hasServices() };
     return once("data", of, () => setting("services", dataLine({ ...of, api, onSent: () => openPage("service-data", sentItem(v, id)) })));
   }
 
@@ -153,8 +144,10 @@ export function createServicePage({ api, oneKey, retention, macModels, open: ope
 
   function sentParts(v: SettingsView, id: string): HTMLElement[] {
     const { facts, terms } = whatItGets(oneKey.known(v), id, { choice: oneKey.choiceFor(id), troubleOf });
-    const [condition, state] = [dataConditionOf(v, id), retention.stateOf(id)];
-    return [once("sent", [id, facts, terms, condition, state, hasKey(v, id)], () => {
+    const plan = planUse(v, id);
+    const [condition, state] = [plan === "alone" ? undefined : dataConditionOf(v, id), retention.stateOf(id)];
+    const ofKey = (label: string): string => (plan === "with key" && label === serviceAt(v, id).name ? " with your key" : "");
+    return [once("sent", [id, facts, terms, condition, state, plan, hasKey(v, id)], () => {
       const rule = dataNotice({ condition, account: undefined }, api);
       rule.show(state, !hasKey(v, id));
       const note = (of: (typeof terms)[number]): HTMLElement => {
@@ -165,7 +158,7 @@ export function createServicePage({ api, oneKey, retention, macModels, open: ope
       return setting("services", h("div", { attrs: { "data-sent": id } }, [
         ...facts.map((f) => said(f.title, h("span", { className: "hint", text: f.text }))),
         condition === undefined ? null : said("Your setting", rule.line),
-        ...terms.map((t) => said(`Data terms of ${t.label}`, note(t))),
+        ...terms.map((t) => said(`Data terms of ${t.label}${ofKey(t.label)}`, note(t))),
       ]));
     })];
   }

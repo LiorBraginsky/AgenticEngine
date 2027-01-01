@@ -74,7 +74,7 @@ const openSent = (): void => at(`[name="sent ${ID}"]`)!.click();
 const sent = (): string | null => {
   if (at(`[name="sent ${ID}"]`) === null) return null;
   openSent();
-  const rule = line().textContent;
+  const rule = at('[data-note="data"]')?.textContent ?? null;
   models.open(ID);
   return rule;
 };

@@ -300,3 +300,25 @@ test("a save that never arrived is still called not saved", async () => {
   expect(p.find("one-key-back")).toBeUndefined();
   expect(p.engine.get().voice.mode).toBe("easy");
 });
+
+test("while a download runs, the rows it does not change stay where they are, with their explanation open and their focus", async () => {
+  const states: Record<string, ModelState> = { pokka: { state: "downloading", bytes: 1e6 } as ModelState };
+  const p = await openRow({ states, view: viewWith({ mode: "cloud", cloud: { services: ["north"], hear: { service: "north" } } }) });
+  const row = p.part("thinks")!;
+  const sign = row.querySelector<HTMLElement>(".ds-tip-sign")!;
+  sign.focus();
+  sign.click();
+  const gone: Node[] = [];
+  const watch = new window.MutationObserver((all) => { for (const { removedNodes } of all) gone.push(...removedNodes); });
+  watch.observe(p.m.root, { childList: true, subtree: true });
+  const before = p.text();
+  states["pokka"] = { state: "missing", bytes: 0 };
+  p.oneKey.recheck();
+  await tick();
+  watch.disconnect();
+  expect(p.text()).not.toBe(before);
+  expect(gone.filter((n) => n.contains(sign)).length).toBe(0);
+  expect([p.part("thinks") === row, document.activeElement === sign, sign.getAttribute("aria-expanded")]).toEqual([true, true, "true"]);
+  await p.press("one-key thinks");
+  expect([p.part("thinks") === row, (p.find("one-key thinks") as HTMLInputElement).checked]).toEqual([false, false]);
+});

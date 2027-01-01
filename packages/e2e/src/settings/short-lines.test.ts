@@ -20,7 +20,7 @@ afterEach(async () => {
 }, CLEANUP_LIMIT_MS);
 afterAll(async () => { await closeBrowser(); });
 
-const LINES = ".ds-press-sub:visible, .field-text > .hint:visible, .v-row-text > .hint:visible, [data-note^='sends ']:visible, .v-mine:visible, .ds-badge:visible, .v-state:visible";
+const LINES = ".ds-press-sub:visible, .field-text > .hint:visible, [data-note^='about ']:visible, .v-row-text > .hint:visible, [data-note^='sends ']:visible, .v-mine:visible, .ds-badge:visible, .v-state:visible";
 
 interface Line { text: string; rows: number; over: number }
 const linesOf = (s: Page): Promise<Line[]> => s.locator("#settings-main").locator(LINES).evaluateAll((all) => all.map((n) => {

@@ -91,6 +91,14 @@ pub enum StepIs {
 pub struct Nothing {}
 
 impl Call {
+    pub fn target(&self) -> Option<Target> {
+        match self {
+            Call::Press(target) | Call::PressChecked(target) | Call::PressFinal(target) | Call::PressEnter(target) => Some(target.clone()),
+            Call::PressEnterFinal { app, name, element, .. } | Call::LookFinal { app, name, element, .. } | Call::PressSamePlace { app, name, element, .. } | Call::TypeText { app, name, element, .. } | Call::Scroll { app, name, element, .. } => Some(Target { app: app.clone(), name: name.clone(), element: element.clone() }),
+            Call::ListWindows(_) | Call::ReadWindow(_) | Call::SwitchTo { .. } | Call::CloseWindow { .. } | Call::OpenApp { .. } | Call::InPlan(..) => None,
+        }
+    }
+
     pub fn parse(params: &serde_json::Value) -> Result<Call, String> {
         let name = params.get("name").cloned().unwrap_or_default();
         let arguments = params.get("arguments").filter(|a| !a.is_null()).cloned().unwrap_or_else(|| serde_json::json!({}));
@@ -125,6 +133,18 @@ mod tests {
             Call::parse(&json!({ "name": tool["name"], "arguments": arguments })).unwrap_or_else(|e| panic!("{}: {e}", tool["name"]));
         }
         assert_eq!(tools.len(), 14);
+    }
+
+    #[test]
+    fn a_call_names_its_element_exactly_when_its_schema_asks_for_one() {
+        let tools: Vec<serde_json::Value> = serde_json::from_str(TOOLS).expect("json");
+        for tool in &tools {
+            let required: Vec<&str> = tool["inputSchema"]["required"].as_array().into_iter().flatten().filter_map(|k| k.as_str()).collect();
+            let arguments: serde_json::Map<String, serde_json::Value> = required.iter().map(|k| ((*k).to_string(), json!(if *k == "direction" { "down" } else { k }))).collect();
+            let call = Call::parse(&json!({ "name": tool["name"], "arguments": arguments })).expect("call");
+            let expected = required.contains(&"element").then(|| Target { app: "app".into(), name: "name".into(), element: "element".into() });
+            assert_eq!(call.target(), expected, "{}", tool["name"]);
+        }
     }
 
     #[test]

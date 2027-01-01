@@ -8,13 +8,13 @@ const TAKEN: &str = "Typed, and Tab was pressed so that the field takes it. The 
 const TAKEN_AS_IS: &str = "The text was in the field already, so nothing was typed; Tab was pressed so that the field takes it. Check that it took exactly the one the user meant before you go on.";
 
 impl Hands {
-    pub(super) fn type_text(&self, target: &Target, text: &str, replace: bool, take: bool) -> Done {
-        let held = self.held(target)?;
+    pub(super) fn type_text(&self, target: &Target, text: &str, replace: bool, take: bool, this: &mut ThisCall) -> Done {
+        let held = self.held(target, this)?;
         if held.node.role == PASSWORD {
             return failed("password_field", "Nothing was typed. This is a password field: ask the user to type it.");
         }
         let pid = held.sight.front.pid;
-        self.touches(&held);
+        self.touches(&held, this);
         self.focus(&held)?;
         let line = held.element.lineage();
         let is_own = line.as_ref().is_some_and(|l| is_own_field(&l.above));
@@ -55,12 +55,12 @@ impl Hands {
         Ok(Did::Acted("Typed. The text is in the field; nothing was sent. If the user asked to send it, call press_enter_final or press_final now: Engine asks them if that is needed. Never ask with words instead.", pid))
     }
 
-    pub(super) fn press_enter(&self, target: &Target, shown: Option<&str>) -> Done {
-        let held = self.held(target)?;
+    pub(super) fn press_enter(&self, target: &Target, shown: Option<&str>, this: &mut ThisCall) -> Done {
+        let held = self.held(target, this)?;
         if held.node.role == PASSWORD {
             return failed("password_field", "Nothing was pressed. This is a password field: the user has to do this step.");
         }
-        self.touches(&held);
+        self.touches(&held, this);
         let line = held.element.lineage();
         if shown.is_none() && !line.as_ref().is_some_and(|l| only_looks_up(&l.own, &l.above)) {
             return failed("may_send", "Nothing was pressed. Enter in this field may send something: use press_enter_final. If the field only has to take what is typed, such as a recipient, call type_text again with the same text and take: it is not typed twice.");

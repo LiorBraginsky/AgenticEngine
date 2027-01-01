@@ -1,9 +1,11 @@
 import { background } from "../../lifecycle/background.js";
 import { loadVoiceModels, removeVoiceModel, requestVoiceDownload, stopVoiceModel, type SettingsApiDeps, type VoiceModelsResult } from "../api.js";
-import type { VoiceModelsView } from "../types.js";
+import type { ModelState, VoiceModelsView } from "../types.js";
 import { isBusy } from "./load.js";
 
 const MAX_FAILED_POLLS = 5;
+
+type IsDone = (state: ModelState["state"] | undefined) => boolean;
 
 export interface VoiceModelsDeps {
   api: SettingsApiDeps;
@@ -42,7 +44,8 @@ export function createVoiceModels(deps: VoiceModelsDeps): VoiceModelsStore {
   const asked = new Set<string>();
   let view: VoiceModelsView | null = null;
   const failed = new Map<string, string>();
-  let note = "";
+  let unread = "";
+  let refused: { id: string; words: string; isDone: IsDone } | null = null;
   let timer: unknown = null;
   let destroyed = false;
   let seq = 0;
@@ -54,7 +57,8 @@ export function createVoiceModels(deps: VoiceModelsDeps): VoiceModelsStore {
     applied = n;
     failures = r.kind === "ok" || r.kind === "refused" ? 0 : failures + 1;
     if (r.kind === "ok") view = r.view;
-    note = r.kind === "ok" ? "" : wordsOf(r);
+    unread = r.kind === "ok" ? "" : wordsOf(r);
+    if (r.kind === "ok" && refused?.isDone(r.view.states[refused.id]?.state) === true) refused = null;
     deps.onChange();
     schedule();
   }
@@ -67,6 +71,23 @@ export function createVoiceModels(deps: VoiceModelsDeps): VoiceModelsStore {
     }, deps.pollMs ?? 1000);
   }
 
+  type Send = (api: SettingsApiDeps, id: string) => Promise<VoiceModelsResult>;
+
+  async function press(ids: readonly string[], send: Send, isDone: IsDone, onAnswer: (id: string, r: VoiceModelsResult) => void): Promise<void> {
+    unread = "";
+    refused = null;
+    deps.onChange();
+    for (const id of ids) {
+      await ask(async () => {
+        const r = await send(deps.api, id);
+        onAnswer(id, r);
+        if (r.kind !== "ok") refused = { id, words: wordsOf(r), isDone };
+        return r;
+      });
+    }
+    if (!destroyed) deps.onChange();
+  }
+
   async function ask(send: () => Promise<VoiceModelsResult>): Promise<void> {
     if (destroyed) return;
     const n = ++seq;
@@ -75,20 +96,14 @@ export function createVoiceModels(deps: VoiceModelsDeps): VoiceModelsStore {
 
   const refresh = (): Promise<void> => ask(() => loadVoiceModels(deps.api));
 
-  const each = async (ids: readonly string[], send: (api: SettingsApiDeps, id: string) => Promise<VoiceModelsResult>): Promise<void> => {
-    for (const id of ids) {
-      failed.delete(id);
-      await ask(async () => {
-        const r = await send(deps.api, id);
-        if (r.kind !== "ok") failed.set(id, wordsOf(r));
-        return r;
-      });
-    }
+  const each = (ids: readonly string[], send: Send, isDone: IsDone): Promise<void> => {
+    for (const id of ids) failed.delete(id);
+    return press(ids, send, isDone, (id, r) => { if (r.kind !== "ok") failed.set(id, wordsOf(r)); });
   };
 
   return {
     view: () => view,
-    note: () => note,
+    note: () => unread || (refused?.words ?? ""),
     asked: () => asked,
     failed: (id) => failed.get(id) ?? "",
     refresh,
@@ -97,18 +112,10 @@ export function createVoiceModels(deps: VoiceModelsDeps): VoiceModelsStore {
         asked.add(id);
         failed.delete(id);
       }
-      deps.onChange();
-      for (const id of ids) {
-        await ask(async () => {
-          const r = await requestVoiceDownload(deps.api, id);
-          asked.delete(id);
-          return r;
-        });
-      }
-      deps.onChange();
+      await press(ids, requestVoiceDownload, (at) => at !== undefined && at !== "missing" && at !== "failed", (id) => asked.delete(id));
     },
-    stop: (ids) => each(ids, stopVoiceModel),
-    remove: (ids) => each(ids, removeUnused),
+    stop: (ids) => each(ids, stopVoiceModel, (at) => at !== "queued" && at !== "downloading"),
+    remove: (ids) => each(ids, removeUnused, (at) => at === "missing"),
     destroy() {
       destroyed = true;
       if (timer !== null) clearTimer(timer);

@@ -13,6 +13,6 @@ import { connect, service, serviceData, serviceKey } from "./service.js";
 import { spending } from "./spending.js";
 import { getModels, thinks } from "./thinks.js";
 import { voice } from "./voice.js";
-import { getVoice, listens, speaks } from "./voice-pages.js";
+import { getVoice, languages, listens, speaks, speaksFirst } from "./voice-pages.js";
 
-export const PAGES: Readonly<Record<PageId, SettingsPage>> = { general, look, voice, memory, permissions, connectors, models, spending, advanced, listens, speaks, "get-voice": getVoice, thinks, "get-models": getModels, connect, service, "service-key": serviceKey, "service-data": serviceData, limits, ...memorySections };
+export const PAGES: Readonly<Record<PageId, SettingsPage>> = { general, look, voice, memory, permissions, connectors, models, spending, advanced, languages, "speaks-first": speaksFirst, listens, speaks, "get-voice": getVoice, thinks, "get-models": getModels, connect, service, "service-key": serviceKey, "service-data": serviceData, limits, ...memorySections };

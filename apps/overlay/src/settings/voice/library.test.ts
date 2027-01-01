@@ -169,3 +169,22 @@ test("a slow older reply never overwrites a newer one", async () => {
   expect(store.view()?.states["kokoro-en"]?.state).toBe("installed");
   store.destroy();
 });
+
+test("a check that overtakes a refused download does not swallow the refusal, and it goes away once the model is on its way", async () => {
+  const replies: ((r: Response) => void)[] = [];
+  const store = createVoiceModels({ api: bare(() => new Promise((resolve) => replies.push(resolve))), onChange: () => undefined, setTimer: () => 0, clearTimer: () => undefined });
+  const asked = store.download(["kokoro-en"]);
+  const check = async (state: ModelState): Promise<void> => {
+    const done = store.refresh();
+    replies.at(-1)!(json(200, viewWith({ "kokoro-en": state })));
+    await done;
+  };
+  await check({ state: "missing", bytes: 0 });
+  replies[0]!(json(409, { error: "busy", detail: "No room on this disk." }));
+  await asked;
+  await check({ state: "missing", bytes: 0 });
+  expect(store.note()).toBe("No room on this disk.");
+  await check({ state: "queued", bytes: 0 });
+  expect(store.note()).toBe("");
+  store.destroy();
+});

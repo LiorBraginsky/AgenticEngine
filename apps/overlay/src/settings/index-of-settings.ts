@@ -29,17 +29,22 @@ export const SETTINGS = [
 
   { id: "voice-on", name: "Voice conversation", page: "voice", words: "turn on off microphone mic talk speak listen" },
   { id: "voice-setup", name: "Voice setup", page: "voice", words: "easy manual cloud how engine listens speaks" },
-  { id: "reply-language", name: "Reply language", page: "voice", words: "answer translate" },
+  { id: "languages", name: "Languages", page: "voice", words: "language you speak add another reply translate" },
   { id: "speaking-speed", name: "Speaking speed", page: "voice", words: "slow normal fast faster slower tempo rate speech" },
-  { id: "listens-with", name: "Listens with", page: "voice", words: "hears speech recognition microphone transcription dictation model" },
-  { id: "speaks-with", name: "Speaks with", page: "voice", words: `voices sound speech languages add a language ${LANGUAGES}` },
+  { id: "listens-with", name: "Listens", page: "voice", words: "listens with hears speech recognition microphone transcription dictation model" },
+  { id: "speaks-with", name: "Speaks", page: "voice", words: "speaks with voice voices sound speech speaking model" },
   { id: "voice-unused", name: "Not used", page: "voice", words: "unused voice models delete remove free up disk space storage" },
   { id: "voice-models", name: "Get more voice models", page: "voice", words: "all download list" },
   { id: "microphone-silence", name: "Turn the microphone off after silence", page: "voice", words: "mic mute quiet minutes never stop listening automatically limits" },
-  { id: "speak-first", name: "Speak first", page: "voice", words: "proactive reminders rituals notifications interrupt tasks" },
-  { id: "quiet-hours", name: "Quiet hours", page: "voice", words: "do not disturb night silence mute sleep time tasks" },
-  { id: "private-place", name: "This place is private", page: "voice", words: "privacy home office headphones aloud tasks" },
-  { id: "speak-first-now", name: "Can Engine speak first right now?", page: "voice", words: "why quiet muted unmute checks restore never for tasks" },
+  { id: "speaks-first", name: "When Engine speaks first", page: "voice", words: "proactive reminders rituals quiet hours private interrupt" },
+
+  { id: "spoken-languages", name: "Languages you speak", page: "languages", words: `add a language remove another model for each language manual ${LANGUAGES}` },
+  { id: "reply-language", name: "Reply language", page: "languages", words: "answer translate" },
+
+  { id: "speak-first", name: "Speak first", page: "speaks-first", words: "proactive reminders rituals notifications interrupt tasks" },
+  { id: "quiet-hours", name: "Quiet hours", page: "speaks-first", words: "do not disturb night silence mute sleep time tasks" },
+  { id: "private-place", name: "This place is private", page: "speaks-first", words: "privacy home office headphones aloud tasks" },
+  { id: "speak-first-now", name: "Can Engine speak first right now?", page: "speaks-first", words: "why quiet muted unmute checks restore never for tasks" },
 
   { id: "now", name: titleOf("now"), page: "memory", words: "current conversation summary keeps in mind" },
   { id: "history", name: titleOf("history"), page: "memory", words: "conversation chat messages said log past" },
@@ -77,7 +82,8 @@ export const SETTINGS = [
 
   { id: "listen-choice", name: "Which model hears you", page: "listens", words: "listens with choose switch change listening speech recognition microphone transcription" },
 
-  { id: "speak-choice", name: "Which voice speaks to you", page: "speaks", words: "speaks with choose switch change speaking voices sound" },
+  { id: "speak-choice", name: "Which voice speaks to you", page: "speaks", words: "speaks with choose switch change speaking voices sound find a voice" },
+  { id: "voice-sound", name: "How the voice sounds", page: "speaks", words: "female male accent voice language listen sample speaker" },
 
   { id: "voice-downloads", name: "Download a voice model", page: "get-voice", words: "get more listening speaking languages credits licence license size gb" },
 

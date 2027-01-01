@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use tauri::Manager;
 
 pub const DAEMON_ADDR: &str = "127.0.0.1:7777";
-const SIDECAR_NAME: &str = "agentic-daemon";
+const SIDECAR_NAME: &str = "Engine Core";
 const STOP_GRACE: Duration = Duration::from_secs(10);
 pub const TOKEN_WAIT: Duration = Duration::from_secs(15);
 const EXTRA_PATH: [&str; 2] = ["/opt/homebrew/bin", "/usr/local/bin"];
@@ -424,7 +424,7 @@ fn daemon_command(bin: &Path, data_dir: &Path, path: String, resources: Option<&
         if server.is_file() {
             cmd.env("AGENTIC_MODEL_SERVER", server);
         }
-        for (name, helper) in [("AGENTIC_SCREEN_HELPER", "screen-helper"), ("AGENTIC_MAC_CONTROL", "mac-control")] {
+        for (name, helper) in [("AGENTIC_SCREEN_HELPER", "Engine Screen"), ("AGENTIC_MAC_CONTROL", "Engine Control")] {
             let program = res.join("mac-helpers").join(helper);
             if program.is_file() {
                 cmd.env(name, program);
@@ -733,7 +733,7 @@ mod tests {
 
     #[test]
     fn the_daemon_does_not_inherit_what_chooses_the_code_or_the_keys() {
-        let cmd = daemon_command(Path::new("/app/agentic-daemon"), Path::new("/data"), "/usr/bin".into(), None);
+        let cmd = daemon_command(Path::new("/app/Engine Core"), Path::new("/data"), "/usr/bin".into(), None);
         for name in [
             "AGENTIC_ENV",
             "MEMORY_DEBUG",
@@ -755,16 +755,16 @@ mod tests {
     #[test]
     fn the_daemon_gets_the_helpers_the_app_carries() {
         let res = temp_dir("resources");
-        for file in ["bin/uv", "ort-wasm/ort.wasm", "model-server/llama-server", "mac-helpers/screen-helper", "mac-helpers/mac-control", "voice-worker/voice_worker.py"] {
+        for file in ["bin/uv", "ort-wasm/ort.wasm", "model-server/llama-server", "mac-helpers/Engine Screen", "mac-helpers/Engine Control", "voice-worker/voice_worker.py"] {
             fs::create_dir_all(res.join(file).parent().unwrap()).unwrap();
             fs::write(res.join(file), "").unwrap();
         }
-        let cmd = daemon_command(Path::new("/app/agentic-daemon"), Path::new("/data"), "/usr/bin".into(), Some(&res));
+        let cmd = daemon_command(Path::new("/app/Engine Core"), Path::new("/data"), "/usr/bin".into(), Some(&res));
         assert_eq!(env_of(&cmd, "PATH"), Some(Some(format!("{}:/usr/bin", res.join("bin").display()).into())));
         assert_eq!(env_of(&cmd, "AGENTIC_ORT_WASM_DIR"), Some(Some(res.join("ort-wasm"))));
         assert_eq!(env_of(&cmd, "AGENTIC_MODEL_SERVER"), Some(Some(res.join("model-server/llama-server"))));
-        assert_eq!(env_of(&cmd, "AGENTIC_SCREEN_HELPER"), Some(Some(res.join("mac-helpers/screen-helper"))));
-        assert_eq!(env_of(&cmd, "AGENTIC_MAC_CONTROL"), Some(Some(res.join("mac-helpers/mac-control"))));
+        assert_eq!(env_of(&cmd, "AGENTIC_SCREEN_HELPER"), Some(Some(res.join("mac-helpers/Engine Screen"))));
+        assert_eq!(env_of(&cmd, "AGENTIC_MAC_CONTROL"), Some(Some(res.join("mac-helpers/Engine Control"))));
         assert_eq!(env_of(&cmd, "AGENTIC_VOICE_WORKER_SCRIPT"), Some(Some(res.join("voice-worker/voice_worker.py"))));
         let _ = fs::remove_dir_all(&res);
     }

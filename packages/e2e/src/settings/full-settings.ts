@@ -138,7 +138,10 @@ export async function openInner(s: Page, id: string): Promise<void> {
   else if (["service", "service-key", "service-data"].includes(id)) await s.locator("[data-service]:visible").first().click();
   else if (id === "thinks" || id === "get-models") await s.locator('[data-job="thinks"] .ds-job-name').first().click();
   else if (!["listens", "speaks", "get-voice"].includes(id)) await s.locator(`button[data-setting="${id}"], [data-setting="${id}"] button`).click();
-  if (id === "listens" || id === "speaks" || id === "get-voice") await s.locator(`[data-job="${id === "listens" ? "listens" : "speaks"}"] .ds-job-name`).click();
+  if (id === "listens" || id === "speaks" || id === "get-voice") {
+    const job = id === "listens" ? "listens" : "speaks";
+    await s.locator(`[data-job="${job}"] .ds-job-name:visible, [name="open ${job}"]:visible`).click();
+  }
   if (id === "get-voice") await s.locator('[name="get-voice"]:visible').click();
   if (id === "get-models") await s.locator('[name="get-models"]').click();
   if (id === "service-data") await s.locator('[name^="sent "]:visible').click();

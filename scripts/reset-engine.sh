@@ -81,10 +81,10 @@ fi
 if [ "$DRY" != 1 ]; then
   osascript -e "tell application id \"$BUNDLE_ID\" to quit" >/dev/null 2>&1 || true
   for _ in $(seq 1 20); do
-    pgrep -f "agentic-daemon" >/dev/null 2>&1 || break
+    pgrep -f "agentic-daemon|Engine Core" >/dev/null 2>&1 || break
     sleep 0.5
   done
-  pkill -f "agentic-daemon" >/dev/null 2>&1 || true
+  pkill -f "agentic-daemon|Engine Core" >/dev/null 2>&1 || true
 fi
 
 wipe

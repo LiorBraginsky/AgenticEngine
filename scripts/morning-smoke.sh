@@ -96,16 +96,16 @@ if [ "$APP" = 1 ]; then
   if [ "$(uname)" = "Darwin" ]; then
     step "build:app (daemon sidecar + .app)" bun run build:app
     APP_PATH="$(ls -d apps/overlay/src-tauri/target/release/bundle/macos/*.app 2>/dev/null | head -1)"
-    if [ -n "$APP_PATH" ] && [ -x "$APP_PATH/Contents/MacOS/agentic-daemon" ]; then
+    if [ -n "$APP_PATH" ] && [ -x "$APP_PATH/Contents/MacOS/Engine Core" ]; then
       pass "app bundle has the daemon: $APP_PATH ($(du -sh "$APP_PATH" | cut -f1))"
-      SIDECAR="$REPO/$APP_PATH/Contents/MacOS/agentic-daemon"
+      SIDECAR="$REPO/$APP_PATH/Contents/MacOS/Engine Core"
       if codesign -v "$SIDECAR" >/dev/null 2>&1; then pass "bundled daemon is signed (ad hoc is fine)"; else fail "bundled daemon signature invalid (codesign -v)"; fi
     else
-      fail "no .app with Contents/MacOS/agentic-daemon under apps/overlay/src-tauri/target/release/bundle/macos"
+      fail "no .app with Contents/MacOS/Engine Core under apps/overlay/src-tauri/target/release/bundle/macos"
     fi
   else
     step "build:sidecar (compiled daemon)" bun run --cwd apps/daemon build:sidecar
-    SIDECAR="$(ls "$REPO"/apps/overlay/src-tauri/target/sidecar/agentic-daemon-* 2>/dev/null | head -1)"
+    SIDECAR="$(ls "$REPO"/apps/overlay/src-tauri/target/sidecar/"Engine Core"-* 2>/dev/null | head -1)"
   fi
 fi
 echo

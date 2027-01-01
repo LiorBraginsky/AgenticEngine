@@ -10,7 +10,7 @@ import { loadControl, modelNote } from "./load-control.js";
 import { inUse, tile } from "./menu.js";
 import { labelOf, languageName } from "./models-text.js";
 
-export function cloudLanguages(s: Screen, at: "speaks-with" | "speak-choice" = "speaks-with"): HTMLElement[] {
+export function cloudLanguages(s: Screen): HTMLElement[] {
   const now = cloudOf(s.voice).speak;
   const service = s.services.list().find((x) => x.id === now?.service);
   if (now === undefined || service === undefined) return [];
@@ -43,9 +43,8 @@ export function cloudLanguages(s: Screen, at: "speaks-with" | "speak-choice" = "
     });
     const who = isLocal ? "A voice on this Mac speaks it." : "Its voice speaks it anyway. If it sounds bad, pick a voice on this Mac.";
     const full = `${unlisted.includes(lang) ? `${unlistedNote(label)}. ` : ""}${who}`;
-    if (at === "speaks-with") return setting(at, field(languageName(lang), box, full));
     const short = `${unlisted.includes(lang) ? "Not listed. " : ""}${isLocal ? "This Mac speaks it" : "Its voice speaks it"}`;
-    return setting(at, field(languageName(lang), box, short, false, [{ title: languageName(lang), text: full }]));
+    return setting("speak-choice", field(languageName(lang), box, short, false, [{ title: languageName(lang), text: full }]));
   }
 
   return ownRowLanguages(s.voice, service).map((lang) => row(lang, now.name, service.label));

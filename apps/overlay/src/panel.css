@@ -198,6 +198,8 @@ body {
   flex-direction: column;
   justify-content: flex-end;
 }
+#companion .cp-bubble:has(> .cp-skipped) .cp-clip { max-height: 40px; }
+#companion .cp-skipped { display: grid; grid-template: 20px / minmax(0, 1fr); align-items: center; text-align: left; }
 #companion .cp-bubble[data-kind="offer"] { padding-inline: var(--ds-space-2); display: flex; flex-direction: column; align-items: center; gap: var(--ds-space-2); }
 #companion .cp-dismiss { position: absolute; right: var(--ds-space-2); bottom: var(--ds-space-2); }
 #companion .cp-bubble[hidden] { display: none; }

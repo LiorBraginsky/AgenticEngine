@@ -39,9 +39,11 @@ windows: when the wanted element was missing, it pressed another one instead of 
 7. **A live window** is kept in memory from Accessibility notifications, with a read before each step
    as the fallback. Only the front window, only during a conversation, and only while seeing is on or
    work is allowed.
-8. **A ready window cannot start an action.** The model gets it for an action only after the separate
-   question has said, from the person's own words, that they asked for one. This replaces asking the
-   model again without the window.
+8. **A ready window cannot start an action.** While work is allowed and See the screen is on, the
+   model gets the window together with each request, and the separate question, asked at the same
+   time, decides from the person's own words whether they asked for an action. Until it says yes,
+   nothing the model made of the window is done, said or shown. On no, or without an answer, that is
+   thrown away and the model is asked again without the window.
 
 ## Consequences
 

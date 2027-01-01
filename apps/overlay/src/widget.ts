@@ -53,6 +53,7 @@ import { loadSettings, loadVoiceModels, requestVoiceDownload } from "./settings/
 import { backoffCeilingMs } from "./ws/backoff.js";
 import { OutboxItem, postCardEvent, type CardAction, type CardEvent, type CardEventResult } from "./proactive/api.js";
 import { renderProactiveCard } from "./proactive/card.js";
+import { followWaiting } from "./proactive/waiting.js";
 import { isTaskItem, renderTaskNews, type TaskCardHandlers } from "./proactive/task-card.js";
 import { createTasksApi } from "./tasks/api.js";
 import { createEventQueue, teardownEffects } from "./proactive/order.js";
@@ -450,6 +451,7 @@ background(listen<unknown>(EV_SHOW_PROACTIVE, (event) => {
     };
   });
 }), "widget");
+followWaiting(content, () => proactiveOnScreen?.token);
 background(listen<unknown>(EV_PROACTIVE_DROP, (event) => {
   const token = (event.payload as { token?: unknown } | null)?.token;
   if (typeof token !== "number") return;

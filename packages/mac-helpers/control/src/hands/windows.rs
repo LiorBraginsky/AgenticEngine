@@ -1,7 +1,7 @@
 use std::process::Command;
 
 use mac_windows::accessibility::{as_elements, Performed};
-use mac_windows::geometry::shortened;
+use mac_windows::geometry::{lies_over, shortened};
 use mac_windows::reading::owners;
 use objc2_app_kit::NSWorkspace;
 use objc2_foundation::{NSBundle, NSString};
@@ -127,7 +127,9 @@ impl Hands {
             found => found?,
         };
         allowed(pid)?;
-        let there = || front(&self.ignored).is_some_and(|f| f.pid == pid && chosen.as_ref().and_then(Element::rect).map_or(true, |r| r.close_to(&f.rect(), SAME_FIELD)));
+        let is_used = |w: &Element| Element::app(pid).get("AXFocusedWindow").and_then(as_element).is_some_and(|used| used.is(w));
+        let is_shown = |w: &Element, f: &Rect| w.rect().map_or(true, |r| r.close_to(f, SAME_FIELD) || lies_over(&r, f) && is_used(w));
+        let there = || front(&self.ignored).is_some_and(|f| f.pid == pid && chosen.as_ref().map_or(true, |w| is_shown(w, &f.rect())));
         if comes_forward(pid, chosen.as_ref(), there) {
             return Ok(Did::Acted("It is in front now.", pid));
         }

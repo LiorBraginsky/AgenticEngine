@@ -51,47 +51,57 @@ test("on Listens the row under the pointer is lit to its end, and presses wherev
   await waitFor("the model chosen", async () => (await press.getAttribute("aria-pressed")) === "true" || undefined);
 }, T);
 
-test.each([[960, 720], [640, 480]])("at %i x %i the notice that a change is saved covers no control of General at any place, and goes with the page", async (width, height) => {
+test.each([[960, 720], [640, 480]])("at %i x %i the notice that a change is saved lies over the page and moves nothing, and goes with the page", async (width, height) => {
   const e = (engine = await startFull());
-  const s = await open(e, "General", { width, height });
+  const s = await open(e, "Look", { width, height });
   const notice = s.locator("[data-toast]");
   const main = s.locator("#settings-main");
-  await main.locator('[name="hotkey-voice"]').click();
-  await s.keyboard.press("Alt+J");
-  await notice.getByRole("button", { name: "Undo" }).hover();
-  const under = (): Promise<number> => main.evaluate((n) => {
-    const at = n.querySelector("[data-toast]")!.getBoundingClientRect();
-    return n.getBoundingClientRect().bottom > at.top ? n.querySelectorAll(".st-page button, .st-page input").length : 0;
+  await main.locator('[data-setting="theme"] label', { hasText: "Light" }).scrollIntoViewIfNeeded();
+  const places = (): Promise<unknown> => main.evaluate((n) => {
+    const boxes = [n, ...n.querySelectorAll('.st-page[data-tab="look"] [data-setting]')].map((x) => { const b = x.getBoundingClientRect(); return [b.x, b.y, b.width, b.height]; });
+    return { from: n.scrollTop, boxes };
   });
-  for (const share of [0, 0.5, 1]) {
-    await main.evaluate((n, x) => { n.scrollTop = (n.scrollHeight - n.clientHeight) * x; }, share);
-    expect({ share, under: await under() }).toEqual({ share, under: 0 });
-  }
-  const reset = await main.locator('[data-action="reset-start"]').boundingBox();
-  const at = (await notice.boundingBox())!;
-  expect([at.height > 0, reset!.y + reset!.height <= at.y]).toEqual([true, true]);
+  const before = await places();
+  await main.locator('[data-setting="theme"] label', { hasText: "Light" }).click();
+  await notice.getByRole("button", { name: "Undo" }).hover();
+  expect(await places()).toEqual(before);
   await s.locator("#settings-sidebar").getByText("Models", { exact: true }).click();
   await notice.waitFor({ state: "hidden" });
-  expect(await main.evaluate((n) => n.ownerDocument.defaultView!.getComputedStyle(n).marginBottom)).not.toMatch(/^[3-9]\d/);
 }, T);
 
-test("when the notice is over, a page scrolled to its end does not move under the pointer, and the next page has no gap", async () => {
+test.each([["of one line", 0], ["of several lines", 150]])("the end of a page can be read above a notice %s, and does not move under the pointer when the notice is over", async (_, height) => {
   const e = (engine = await startFull());
   const s = await open(e, "General", { width: 640, height: 480 });
+  await s.addStyleTag({ content: `[data-toast] { min-height: ${height}px; }` });
   const main = s.locator("#settings-main");
+  const space = (): Promise<number> => main.evaluate((n) => Number.parseFloat(n.ownerDocument.defaultView!.getComputedStyle(n).paddingBottom));
+  const usual = await space();
   await main.locator('[name="hotkey-voice"]').click();
   await s.keyboard.press("Alt+J");
   const notice = s.locator("[data-toast]");
   await notice.getByRole("button", { name: "Undo" }).waitFor();
   const reset = main.locator('[data-action="reset-start"]');
   await main.evaluate((n) => { n.scrollTop = n.scrollHeight; });
-  const before = await reset.boundingBox();
+  const before = (await reset.boundingBox())!;
+  expect(before.y + before.height).toBeLessThanOrEqual((await notice.boundingBox())!.y);
   await notice.waitFor({ state: "hidden", timeout: 20_000 });
   expect(await reset.boundingBox()).toEqual(before);
-  const gap = (): Promise<number> => main.evaluate((n) => Number.parseFloat(n.ownerDocument.defaultView!.getComputedStyle(n).marginBottom));
-  expect(await gap()).toBeGreaterThan(30);
   await main.evaluate((n) => { n.scrollTop = 0; });
-  await waitFor("the room given back", async () => (await gap()) <= 8 || undefined);
+  await waitFor("the room given back", async () => (await space()) === usual || undefined);
+}, T);
+
+test("a field in use from the keyboard is not left under the notice", async () => {
+  const e = (engine = await startFull());
+  const s = await open(e, "Look", { width: 640, height: 480 });
+  const main = s.locator("#settings-main");
+  const toggle = main.getByRole("switch", { name: "Same colour everywhere" });
+  await toggle.focus();
+  await toggle.evaluate((n) => { const pane = n.closest("main")!; pane.scrollTop += n.getBoundingClientRect().bottom - pane.getBoundingClientRect().bottom + 20; });
+  await s.keyboard.press("Space");
+  const notice = s.locator("[data-toast]");
+  await notice.getByRole("button", { name: "Undo" }).waitFor();
+  const at = (await toggle.boundingBox())!;
+  expect(at.y + at.height).toBeLessThanOrEqual((await notice.boundingBox())!.y);
 }, T);
 
 test("a button of the model catalogue that grows under the pointer makes no sideways scroll", async () => {

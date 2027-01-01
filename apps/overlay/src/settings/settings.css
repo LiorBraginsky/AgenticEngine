@@ -18,7 +18,8 @@ body { overflow: hidden; background: var(--ds-win); color: var(--ds-text); font:
 main {
   flex: 1;
   min-width: 0;
-  padding: var(--ds-space-7) 32px 72px;
+  --st-end: 72px;
+  padding: var(--ds-space-7) 32px var(--st-end);
   display: flex;
   flex-direction: column;
   gap: var(--ds-space-7);
@@ -83,7 +84,7 @@ main[data-tab="get-voice"] [data-tab]:not([data-tab="get-voice"]) { display: non
   z-index: 5;
 }
 .st-toast[hidden] { display: none; }
-.st-shell #settings-main[data-notice-room] { margin-bottom: calc(var(--st-notice, 0px) + 2 * var(--ds-space-4)); }
+.st-shell #settings-main[data-notice-room] { --st-end: max(72px, calc(var(--st-notice, 0px) + 2 * var(--ds-space-4))); }
 .st-toast[data-more] { justify-content: flex-end; }
 .st-toast[data-more] > :is(.st-toast-text, .hint) { flex: 1 0 100%; }
 .st-toast[data-kind="error"] { color: var(--ds-bad); }

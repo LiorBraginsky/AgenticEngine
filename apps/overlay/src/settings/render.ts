@@ -47,10 +47,11 @@ function toast(ui: UiState, cb: Callbacks): HTMLElement {
 }
 
 const ROOM = "data-notice-room";
+const endOf = (pane: HTMLElement): number => Number.parseFloat(window.getComputedStyle(pane).paddingBottom) || 0;
 
 function giveBack(pane: HTMLElement, isNewPage: boolean): void {
   if (!pane.hasAttribute(ROOM) || pane.querySelector("[data-toast]:not([hidden])") !== null) return;
-  const room = Number.parseFloat(window.getComputedStyle(pane).marginBottom) || 0;
+  const room = Math.max(0, endOf(pane) - Number.parseFloat(pane.dataset["end"] ?? "0"));
   const isStill = pane.scrollTop <= Math.max(0, pane.scrollHeight - pane.clientHeight - room);
   if (isNewPage || isStill) {
     pane.removeAttribute(ROOM);
@@ -64,10 +65,14 @@ function keepInSight(root: HTMLElement, notice: HTMLElement, isNewPage: boolean)
   if (notice.hidden) return giveBack(pane, isNewPage);
   const held = pane.hasAttribute(ROOM) ? Number.parseFloat(pane.style.getPropertyValue("--st-notice")) : -1;
   if (notice.offsetHeight <= held) return;
+  if (held < 0) pane.dataset["end"] = `${endOf(pane)}`;
   pane.setAttribute(ROOM, "");
   pane.style.setProperty("--st-notice", `${notice.offsetHeight}px`);
   const active = document.activeElement;
-  if (active !== pane && pane.contains(active) && !notice.contains(active)) active?.scrollIntoView({ block: "nearest" });
+  if (active === null || active === pane || !pane.contains(active) || notice.contains(active) || !active.matches(":focus-visible")) return;
+  const at = active.getBoundingClientRect();
+  const over = notice.getBoundingClientRect();
+  if (at.right > over.left && at.bottom > over.top) pane.scrollTop += at.bottom - over.top + 12;
 }
 
 export function updateToast(root: HTMLElement, ui: UiState, cb: Callbacks, isNewPage = false): void {

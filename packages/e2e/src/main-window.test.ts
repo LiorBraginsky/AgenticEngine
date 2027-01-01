@@ -565,6 +565,11 @@ describe("with two monitors, what is called comes to the pointer, and what is op
       await main.locator(".pl-item", { has: main.locator(".pl-item-title", { hasText: /^Memory$/ }) }).click();
       await main.locator(".pl-mem-window").click();
     }, (e) => e.calls.findIndex((c) => c.cmd === "open_window" && c.args.label === "memory")],
+    ["Settings by ⌘, in Memory's Right now", async (main) => {
+      await main.locator(".pl-item", { has: main.locator(".pl-item-title", { hasText: /^Memory$/ }) }).click();
+      await main.locator(".mem-section[data-section='now']").click();
+      await main.keyboard.press("Meta+,");
+    }, settingsAt],
     ["the small Tasks window", async (main) => {
       await main.locator(".pl-item-title", { hasText: "Tasks" }).click();
       await main.locator(".pl-actions-btn").click();
@@ -876,7 +881,7 @@ describe("onboarding's picks are saved by the main window (main.ts)", () => {
       asked.push({ model: (route.request().postDataJSON() as { model: string }).model, saved: saved() });
       await route.fulfill({ status: 503, headers: CORS, json: { error: "no downloads in tests" } });
     });
-    await deliver(main, "usage-chosen", { voice: { add: ["uk"], remove: [] } });
+    await deliver(main, "usage-chosen", { voiceOn: true, voice: { add: ["uk"], remove: [] } });
     await waitFor("every model asked for", () => asked.length >= 5 || undefined);
     expect(asked.every((a) => a.saved)).toBe(true);
     expect(asked.map((a) => a.model).sort()).toEqual(["kokoro-en", "pokka", "silero-vad", "smart-turn-v3", "whisper-large-v3-turbo"]);

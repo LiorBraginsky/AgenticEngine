@@ -92,7 +92,7 @@ const palette = createPalette(getElement<HTMLElement>("palette-host"), {
   memoryActions: { undo: async (factId) => ["ok", "stale"].includes((await forgetFact(memoryApi, factId)).kind), openLink: (url) => background(openLink(memoryApi, url), "main") },
   markers: joinMarkers(ritualMarkers(() => ritualsApi.view()), tasksSide.markers),
   memory: (exit) => createPaletteMemory({ api: memoryApi, exit, hostKey: (e) => hostKey(e), markers: ritualMarkers(() => ritualsApi.view()),
-    openWindow: () => openOutside("memory") }),
+    openWindow: () => openOutside("memory"), openSettings: () => openOutside("settings") }),
   onAsk: (text) => background(submitText(text), "main"),
   onCommand: (id) => {
     switch (id) {

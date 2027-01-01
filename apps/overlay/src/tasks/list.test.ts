@@ -52,3 +52,9 @@ test("a row says which AI does the task, and a task from before that has only it
   expect(old!.querySelector(".ds-press-sub")?.textContent).toBe("Working · about $0.14 so far");
   expect(old!.querySelector(".tk-mark")?.textContent).toBe("◌");
 });
+
+test("a task that the person did not allow to finish has no mark of a ready one", () => {
+  const { el } = render([task(1, { status: "done", notAllowed: true, endedAt: NOW })]);
+  const row = el.querySelector<HTMLElement>(".tk-row")!;
+  expect([row.dataset["status"], row.querySelector(".tk-mark")?.textContent]).toEqual(["denied", "–"]);
+});

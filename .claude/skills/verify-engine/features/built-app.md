@@ -15,13 +15,13 @@ touching the owner's own Engine.
 
 ## How to get to it (user POV)
 
-- `bun run build:app` (the owner runs it: it reads signing identities from the login Keychain). Then open `apps/overlay/src-tauri/target/release/bundle/macos/overlay.app` from Finder.
+- `bun run build:app` (the owner runs it: it reads signing identities from the login Keychain). Then open `apps/overlay/src-tauri/target/release/bundle/macos/Engine.app` from Finder.
 
 ## Driving it with verify.ts
 
 Preconditions:
 
-- A built app exists at `apps/overlay/src-tauri/target/release/bundle/macos/overlay.app`. Otherwise the flow is `BLOCKED` and prints how to build it.
+- A built app exists at `apps/overlay/src-tauri/target/release/bundle/macos/Engine.app`. Otherwise the flow is `BLOCKED` and prints how to build it.
 - `drive F12` is opt-in. `drive all` never runs it.
 - Without `--build`, the bundled daemon must be at least as new as the HEAD commit. If its mtime is older, the flow ends `BLOCKED` with `stale build: <binary mtime> < HEAD <commit time>; run drive F12 --build`, and drives nothing: an older binary would prove an older Engine. Uncommitted changes are not compared.
 

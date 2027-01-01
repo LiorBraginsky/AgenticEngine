@@ -6,7 +6,7 @@ export type TaskStatus = (typeof TASK_STATUSES)[number];
 export const TASK_FAILURES = ["key", "credit", "model", "context", "crashing", "connection"] as const;
 export type TaskFailure = (typeof TASK_FAILURES)[number];
 
-export const TASK_PAUSES = ["offline", "busy", "away", "limit"] as const;
+export const TASK_PAUSES = ["offline", "busy", "away", "limit", "files"] as const;
 export type TaskPause = (typeof TASK_PAUSES)[number];
 
 export const TASK_MODES = ["manual", "auto", "bypass"] as const;
@@ -61,6 +61,7 @@ export const TaskRow = z.object({
   id: z.uuid(),
   title: z.string(),
   status: z.enum(TASK_STATUSES),
+  notAllowed: z.literal(true).optional(),
   model: TaskModel.optional(),
   reason: z.enum(TASK_FAILURES).nullable(),
   retryAt: z.number().nullable(),

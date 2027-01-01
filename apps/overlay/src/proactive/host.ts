@@ -2,7 +2,7 @@ import { emitTo, listen } from "@tauri-apps/api/event";
 import type { WidgetWindow } from "../widgets/window.js";
 import { WIDGET_LABEL } from "../widgets/events.js";
 import { CardAction, type OutboxItem, type ProactiveApiDeps } from "./api.js";
-import { EV_PROACTIVE_ACTION, EV_PROACTIVE_ACTION_DONE, EV_PROACTIVE_CLOSED, EV_PROACTIVE_DROP, EV_PROACTIVE_REFUSED, EV_PROACTIVE_SHOWN, EV_SHOW_PROACTIVE } from "./events.js";
+import { EV_PROACTIVE_ACTION, EV_PROACTIVE_ACTION_DONE, EV_PROACTIVE_CLOSED, EV_PROACTIVE_DROP, EV_PROACTIVE_REFUSED, EV_PROACTIVE_SHOWN, EV_PROACTIVE_WAITING, EV_SHOW_PROACTIVE } from "./events.js";
 import { canShowCard, ProactivePoller } from "./poller.js";
 import { background } from "../lifecycle/background.js";
 
@@ -31,10 +31,18 @@ const tokenOf = (payload: unknown): unknown => (payload as { token?: unknown } |
 export function createProactiveHost({ api, widget, turnRunning, paletteOpen, contentShown, forgetContent, arrived, seen, run }: ProactiveHostDeps): ProactiveHost {
   let shown: { item: OutboxItem; token: number; ackTimer: ReturnType<typeof setTimeout> | undefined } | undefined;
   let lastToken = 0;
+  let waiting = 0;
+
+  const tellWaiting = (token: number): void => void emitTo(WIDGET_LABEL, EV_PROACTIVE_WAITING, { token, count: waiting }).catch(() => {});
 
   const poller = new ProactivePoller({
     api,
     canShow: () => canShowCard({ turnRunning: turnRunning(), paletteOpen: paletteOpen(), cardShown: shown !== undefined, widgetHasContent: contentShown(), widgetVisible: widget.visible }),
+    waiting: (count) => {
+      if (count === waiting) return;
+      waiting = count;
+      if (shown !== undefined) tellWaiting(shown.token);
+    },
     arrived,
     seen,
     show: (item) => {
@@ -82,6 +90,7 @@ export function createProactiveHost({ api, widget, turnRunning, paletteOpen, con
       if (shown === undefined || shown.token !== tokenOf(event.payload)) return;
       clearTimeout(shown.ackTimer);
       shown.ackTimer = undefined;
+      tellWaiting(shown.token);
     }), "proactive/host");
     background(listen<unknown>(EV_PROACTIVE_REFUSED, (event) => {
       if (shown === undefined || shown.token !== tokenOf(event.payload)) return;

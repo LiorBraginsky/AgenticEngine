@@ -81,6 +81,7 @@ const WORKING_MAX = 100;
 const inOneSentence = (title: string): string => visibleText(title).replace(/[.!?…]+(?=\s)/gu, "");
 
 const NEWS: Partial<Record<Task["status"], string>> = { waiting: "needs your answer", done: "is ready", failed: "did not finish" };
+const NOT_ALLOWED = "was not allowed to finish";
 
 function openStore(db: Database): TaskStore | undefined {
   try {
@@ -102,7 +103,7 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
 
   const gate = new Gate({ store, mode, around: () => ({ home, dataDir }), allowTool: (key, tool) => deps.connectors.allow(key, tool) });
   const slot = new LocalSlot();
-  const tools = [...fileTools({ store, home }), pageTool(deps.net)];
+  const tools = [...fileTools({ store, home, mode }), pageTool(deps.net)];
   const work = new TaskWork(dataDir.path, () => gitIdentity(home));
   let opening: Promise<SandboxOpened> | undefined;
   const sandbox = (): Promise<SandboxOpened> => (opening ??= work.clean().then(deps.openSandbox));
@@ -112,7 +113,7 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
   const commands = { store, home, work, servers, mode, bypass, toolFolders };
   const offer = (task: Task, text: string): void =>
     background(deps.proactivity().offer({ trigger: { kind: "task", id: task.id, label: "Background tasks", muteKey: "all" }, text, action: { kind: "open_task", taskId: task.id, ...(task.status === "waiting" ? { asks: true as const } : {}) } }), "tasks");
-  const stateLine = (task: Task, titleChars: number): string => `“${cut(inOneSentence(task.title), titleChars)}” ${NEWS[task.status]}`;
+  const stateLine = (task: Task, titleChars: number): string => `“${cut(inOneSentence(task.title), titleChars)}” ${store.endedNotAllowed(task) ? NOT_ALLOWED : NEWS[task.status]}`;
   const tell = (task: Task): void => (task.status === "waiting" ? offer(task, stateLine(task, Infinity)) : teller.poke());
   const model = (task: Task): ModelClient | undefined => deps.model(task.modelRef, task.id);
   const wasLocal = (modelRef: string): boolean => {

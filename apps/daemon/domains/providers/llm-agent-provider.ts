@@ -505,6 +505,13 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
           request.steps.push({ role: "tool", results: results.map(({ callId, name, content }) => ({ callId, name, content })) });
           record.noteResults(results);
 
+          const [only, ...others] = res.toolCalls;
+          const lastWords = !toCorrect && only && others.length === 0 && connectorTurn?.describe(only.name)?.runsSteps ? connectorTurn.lastWords : undefined;
+          if (lastWords) {
+            replyText = unsaid.textOf({ said: lastWords, quiet: true, last: true });
+            tapText?.({ type: "round_end", toolUse: false });
+            break;
+          }
           request.rounds++;
           if (request.rounds >= roundBackstop() || connectorTurn?.overtaken) requestTools = false;
         }

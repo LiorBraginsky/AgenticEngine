@@ -285,6 +285,7 @@ export function parseTurnsView(x: unknown): TurnsView | null {
     if (str(wa["agent"]) && (wa["brain"] === null || str(wa["brain"]))) whoAnswers = { agent: wa["agent"], brain: wa["brain"] };
   }
   return {
+    ...(str(o["revision"]) ? { revision: o["revision"] } : {}),
     whoAnswers,
     voice: { enabled: voice["enabled"] === true, stt: voice["stt"], tts },
     recentTurns: o["recentTurns"].map(parseTurn).filter((t): t is TurnEntry => t !== null),

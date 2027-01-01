@@ -13,7 +13,7 @@ import { ConnectorOAuthProvider, OAUTH_CALLBACK_PATH, PendingOAuthFlows, backgro
 import { RemoteCalls, markFailed, markRefused, type Connection, type ReadyClient } from "./remote-calls.js";
 import { oauthAccount } from "./secrets.js";
 import { stdioEnv } from "./stdio-env.js";
-import type { InPlan } from "@agentic/contracts";
+import { type InPlan, WorkPlace, WORKING_AT } from "@agentic/contracts";
 import { background, CUT_MARK, hostEnv, KEY_BLOCK_BEGIN, KEY_BLOCK_END, MAX_LINE_CHARS, readAhead, redact } from "@agentic/kernel";
 import type { PendingApproval } from "./approvals.js";
 import { CATALOG, entryOf, type CatalogEntry } from "./catalog.js";
@@ -380,15 +380,7 @@ export class ConnectorManager implements ConnectorToolPort {
   private newClient(rt: Runtime): Client {
     return new Client(
       { name: "agentic-engine", version: "0.0.0" },
-      {
-        listChanged: {
-          tools: {
-            onChanged: (error, tools) => {
-              if (!error && tools) rt.tools = parseTools(tools);
-            },
-          },
-        },
-      },
+      { listChanged: { tools: { onChanged: (error, tools) => void (!error && tools && (rt.tools = parseTools(tools))) } } },
     );
   }
 
@@ -424,7 +416,9 @@ export class ConnectorManager implements ConnectorToolPort {
     transport.stderr?.on("end", () => {
       if (debug) lines.flush();
     });
-    return this.connectClient(rt, transport);
+    const client = await this.connectClient(rt, transport);
+    if (entryOf(rec, this.catalog)?.whole_work) client.setNotificationHandler(WORKING_AT, { params: WorkPlace }, ({ rect }) => this.approvals.work.worksAt(rect));
+    return client;
   }
 
   private async connectHttp(rec: ConnectorRecord, rt: Runtime): Promise<Client> {

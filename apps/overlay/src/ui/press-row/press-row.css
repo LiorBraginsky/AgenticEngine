@@ -44,7 +44,7 @@
   flex: none; box-sizing: border-box; width: var(--ds-press-mark); height: var(--ds-press-mark);
   border: var(--ds-press-ring) solid var(--ds-text-3); border-radius: 50%;
 }
-.ds-press[aria-checked="true"] > .ds-press-mark { border: var(--ds-press-dot) solid var(--ds-accent); }
+.ds-press:is([aria-checked="true"], [aria-pressed="true"]) > .ds-press-mark { border: var(--ds-press-dot) solid var(--ds-accent); }
 .ds-press[role="checkbox"] > .ds-press-mark { border-radius: var(--ds-radius-mark); }
 .ds-press[role="checkbox"][aria-checked="true"] > .ds-press-mark {
   border: 0; background: var(--ds-accent); color: var(--ds-accent-fg);

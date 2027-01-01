@@ -29,7 +29,7 @@ function viewWith({ hasModel = true, hasKey = false }: { hasModel?: boolean; has
 let m: ModelsHarness;
 afterEach(() => m.close());
 
-async function openService(id: string, view: SettingsView, { managesMac = false }: { managesMac?: boolean | (() => boolean) } = {}) {
+async function openService(id: string, view: SettingsView) {
   const engine = revisioned(view);
   const sent: { path: string; body: string }[] = [];
   const answers: { list: unknown; late?: ((list: unknown) => void)[]; key?: () => Promise<Response>; put?: () => Promise<Response> } = { list: { reachable: true, models: [{ id: "one", name: "Acme One", free: false }, { id: "two", name: "Acme Two", free: false }] } };
@@ -53,7 +53,7 @@ async function openService(id: string, view: SettingsView, { managesMac = false 
       return engine.fetchFn(url, init);
     },
   };
-  m = await openModels(api, { managesMac, voice: voiceLive(api) });
+  m = await openModels(api, { voice: voiceLive(api) });
   m.open(id);
   await tick();
   return { engine, sent, answers };
@@ -263,23 +263,9 @@ test("your own server and this Mac say what the switch changes before the press"
   expect([text('[data-note="changes"]'), find('[data-action="use-local"]') === null]).toEqual([says, false]);
 });
 
-test.each([
-  ["nothing is here", false, false, [false, true]],
-  ["a model is here, and Engine uses none of them", true, false, [true, true]],
-  ["Engine uses one", true, true, [true, false]],
-])("this Mac when %s: what is here is listed, and one can be picked until one is in use", async (_name, managesMac, isUsed, parts) => {
+test.each([["none of them", false], ["one of them", true]])("this Mac, when Engine uses %s: what is downloaded is always listed, and one can be picked until one is in use", async (_name, isUsed) => {
   const view = viewWith();
   if (isUsed) view.settings.myModels = [{ ref: "openai-compat:qwen3:8b@ollama", name: "Local" }];
-  await openService("local", view, { managesMac });
-  expect([m.macModels.isConnected, find('[data-action="use-local"]') !== null]).toEqual([...parts]);
-});
-
-test("this Mac opened before its models are read lists them once they are", async () => {
-  let isRead = false;
-  await openService("local", viewWith(), { managesMac: () => isRead });
-  expect(m.macModels.isConnected).toBe(false);
-  isRead = true;
-  m.page.macRead();
-  await tick();
-  expect([m.macModels.isConnected, find('[data-action="use-local"]') !== null]).toEqual([true, true]);
+  await openService("local", view);
+  expect([m.macModels.isConnected, find('[data-action="use-local"]') !== null]).toEqual([true, !isUsed]);
 });

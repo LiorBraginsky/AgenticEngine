@@ -83,8 +83,8 @@ export function createProjectWorkers(o: ProjectWorkersOptions): ProjectWorkers {
       return installed();
     },
     current: () => sessions.current(),
-    find: (ref) => {
-      registry.refresh();
+    find: async (ref) => {
+      await registry.refresh();
       return registry.find(ref);
     },
     acquire: (ref, fresh) => {

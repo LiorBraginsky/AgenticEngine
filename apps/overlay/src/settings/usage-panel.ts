@@ -1,5 +1,5 @@
 import type { UsageDaysReply, UsageRow } from "@agentic/contracts";
-import { barChart, el, segments, seriesKey, type Segments } from "../ui/index.js";
+import { barChart, el, segments, seriesKey, tooltip, type Segments } from "../ui/index.js";
 import { loadSettings, loadUsageDays, type SettingsApiDeps, type UsageDaysResult } from "./api.js";
 import { block, setting } from "./dom.js";
 import { nameOf } from "./index-of-settings.js";
@@ -95,10 +95,15 @@ function legend({ paid, unpriced, all }: Spending, detailed: boolean): HTMLEleme
   ]);
 }
 
+const AMOUNTS = [
+  { title: "Amounts are estimates", text: "They come from public prices, so your bill may differ." },
+  { title: "Cloud voice", text: "It has no known price and is not in the sum." },
+];
+
 export function footText({ all, unknownIn }: Spending, since: number): string {
   const n = all.unknownCost;
   return [
-    "Amounts are estimates from public prices, so your bill may differ. Cloud voice has no known price and is not in the sum.",
+    "Amounts are estimates, without cloud voice.",
     n === 0 ? null : `${calls(n)} in this time ${n === 1 ? "has" : "have"} no known price and ${n === 1 ? "is" : "are"} not in the sum: ${unknownIn.join(", ")}.`,
     `Counted on this Mac since ${inUs(new Date(since), { day: "numeric", month: "long", year: "numeric" })}.`,
   ].filter((t) => t !== null).join(" ");
@@ -123,12 +128,13 @@ export function mountUsagePanel(host: HTMLElement, { api, onRead, now = () => ne
   }
   const body = el("div", "us-body");
   const foot = el("p", "us-foot");
+  const about = el("div", "us-about", [tooltip(foot, { about: "these amounts", points: AMOUNTS })]);
   const tools = el("div", "us-tools", [
     setting("usage-models", choice("by", nameOf("usage-models"), BY).el),
     setting("usage-period", choice("span", nameOf("usage-period"), SPANS).el),
   ]);
   const looks = choice("look", "Chart or list", LOOKS).el;
-  const where = setting("usage-activity", block(nameOf("usage-activity"), [tools, body, foot], looks));
+  const where = setting("usage-activity", block(nameOf("usage-activity"), [tools, body, about], looks));
   where.hidden = true;
   host.replaceChildren(where);
   const note = (text: string): HTMLElement => el("p", "us-note", [text]);
@@ -137,7 +143,7 @@ export function mountUsagePanel(host: HTMLElement, { api, onRead, now = () => ne
     if (read === undefined) return;
     const { usage, names, at } = read;
     const empty = usage.since === null;
-    for (const part of [tools, looks, foot]) part.hidden = empty;
+    for (const part of [tools, looks, about]) part.hidden = empty;
     if (usage.since === null) return body.replaceChildren(note("Nothing yet. Every call to an AI will be counted here."));
     const spending = spendingOf(usage.rows, { by: pick.by, span: pick.span, now: at, names });
     const { all } = spending;

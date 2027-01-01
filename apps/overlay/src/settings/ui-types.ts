@@ -1,5 +1,6 @@
 import type { ProactiveStatus } from "../proactive/api.js";
 import type { PageId } from "./page-list.js";
+import type { ServiceState } from "./remote-models.js";
 import type { PageItem } from "./tabs.js";
 import type { EngineSettings, HotkeyId, SettingsView } from "./types.js";
 
@@ -15,12 +16,14 @@ export interface UiState {
 }
 
 export interface VoicePages {
-  show(part: "main" | "library", view: SettingsView, draft: EngineSettings, cb: Callbacks): HTMLElement;
-  browse(kind: "stt" | "tts"): void;
+  show(part: "main" | "listens" | "speaks" | "library", view: SettingsView, draft: EngineSettings, cb: Callbacks): HTMLElement;
+  browse(kind: "stt" | "tts", from?: string): void;
+  redraw?(): void;
 }
 
 export interface ModelsPages {
-  show(part: "models" | "connect" | "service" | "service-key", view: SettingsView, cb: Callbacks): HTMLElement[];
+  show(part: "models" | "thinks" | "get-models" | "connect" | "service" | "service-key" | "service-data", view: SettingsView, cb: Callbacks): HTMLElement[];
+  stateOf?(provider: string): ServiceState;
 }
 
 export interface Callbacks {

@@ -112,6 +112,10 @@ export function stepText(step: TaskStepLine): string {
   return step.status === "unknown" ? `Stopped partway: ${toolText(call, "now")}` : toolText(call, "now");
 }
 
+const NOT_ALLOWED = "Not allowed";
+export const lookOf = (task: TaskRow): TaskRow["status"] | "denied" => (task.notAllowed === true ? "denied" : task.status);
+export const endedText = (task: TaskRow, done: string): string => (task.notAllowed === true ? NOT_ALLOWED : done);
+
 const whom = (task: TaskRow): string => task.awayFrom ?? "this task’s AI";
 
 export function lineOf(task: TaskRow): string {
@@ -119,13 +123,14 @@ export function lineOf(task: TaskRow): string {
   switch (task.status) {
     case "waiting": return withCost(task.card === null ? "Waiting for you" : wants(task.card.ask), false);
     case "failed": return `Didn't finish: ${failedWords(task)}`;
-    case "done": return withCost("Ready", true);
+    case "done": return withCost(endedText(task, "Ready"), true);
     case "stopped": return withCost("Stopped", true);
     case "working":
       if (task.pausedBy === "offline") return withCost("Paused: no internet", false);
       if (task.pausedBy === "away") return withCost(`Paused: can’t reach ${whom(task)}`, false);
       if (task.pausedBy === "limit") return withCost("Paused: this month’s limit is reached", false);
       if (task.pausedBy === "busy") return withCost("Paused: the AI is busy", false);
+      if (task.pausedBy === "files") return withCost(`Paused: waiting for macOS to open ${task.awayFrom ?? "a folder"}`, false);
       return withCost(task.retryAt === null ? (task.doing === null ? "Working" : toolText(task.doing, "now")) : "Paused: trying again soon", false);
   }
 }
@@ -280,12 +285,13 @@ export function helpText(task: TaskRow): string | undefined {
   if (task.pausedBy === "away") return `Can’t reach ${whom(task)}. Engine tries again by itself.`;
   if (task.pausedBy === "limit") return "This month’s limit is reached. Raise it or let it go on in Settings, Spending.";
   if (task.pausedBy === "busy") return "The AI is busy. The task goes on by itself.";
+  if (task.pausedBy === "files") return `macOS has not opened ${task.awayFrom ?? "a folder"} for Engine yet. If a macOS window asks about it, answer there, and the task goes on by itself.`;
   return task.retryAt === null ? undefined : "The AI did not answer. Engine tries again by itself.";
 }
 
 export function stateText(task: TaskRow, now: number): string {
   const paused = task.retryAt !== null || (task.pausedBy ?? null) !== null;
-  const words = { waiting: "Needs you", failed: "Didn’t finish", working: paused ? "Paused" : "Working", done: "Done", stopped: "Stopped" }[task.status];
+  const words = { waiting: "Needs you", failed: "Didn’t finish", working: paused ? "Paused" : "Working", done: endedText(task, "Done"), stopped: "Stopped" }[task.status];
   const ended = task.status !== "working" && task.status !== "waiting";
   return [words, task.status === "done" ? undefined : agoText(task.endedAt ?? task.updatedAt, now), costText(task.cost, ended)].filter((s) => s !== undefined).join(" · ");
 }

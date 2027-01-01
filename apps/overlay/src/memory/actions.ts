@@ -14,6 +14,7 @@ const NOT_SAVED = "Engine did not save this. Change the text and try again.";
 export function disarmForget(btn: HTMLButtonElement): void {
   if (btn.disabled) return;
   delete btn.dataset.armed;
+  delete btn.dataset.question;
   btn.classList.remove("armed");
   btn.textContent = btn.dataset.ask ?? FORGET_LABEL;
 }
@@ -41,6 +42,7 @@ export function buildForgetControl(onConfirm: () => void, labels: ConfirmLabels 
   btn.addEventListener("click", () => {
     if (btn.dataset.armed !== "1") {
       btn.dataset.armed = "1";
+      btn.dataset.question = "";
       btn.classList.add("armed");
       btn.textContent = labels.confirm;
       return;

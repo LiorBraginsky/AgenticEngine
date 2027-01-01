@@ -3,6 +3,10 @@ import { z } from "zod";
 export const ScreenRect = z.object({ x: z.number(), y: z.number(), w: z.number(), h: z.number() });
 export type ScreenRect = z.infer<typeof ScreenRect>;
 
+export const WORKING_AT = "notifications/engine/working_at";
+export const WorkPlace = z.object({ rect: ScreenRect.nullable() });
+export type WorkPlace = z.infer<typeof WorkPlace>["rect"];
+
 export const ScreenNode = z.object({
   n: z.number().int().nonnegative(),
   parent: z.number().int().nonnegative().nullable(),
@@ -49,6 +53,7 @@ export const ScreenAsk = z.discriminatedUnion("do", [
   z.object({ do: z.literal("glow"), id: z.number().int(), glow: z.enum(SCREEN_GLOWS) }),
   z.object({ do: z.literal("paint"), id: z.number().int(), ...ScreenPaint.shape }),
   z.object({ do: z.literal("frame"), id: z.number().int(), look: z.number().int(), blocks: z.array(z.array(z.number().int())) }),
+  z.object({ do: z.literal("work_frame"), id: z.number().int(), rect: ScreenRect.nullable() }),
   z.object({ do: z.literal("clear"), id: z.number().int() }),
 ]);
 export type ScreenAsk = z.infer<typeof ScreenAsk>;

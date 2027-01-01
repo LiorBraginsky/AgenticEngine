@@ -118,7 +118,7 @@ export class ProjectSessions {
   stop(): void {
     this.stopped = true;
     clearInterval(this.timer);
-    this.opts.registry.flush();
+    this.opts.registry.stop();
     for (const id of [...this.entries.keys()]) this.close(id);
   }
 

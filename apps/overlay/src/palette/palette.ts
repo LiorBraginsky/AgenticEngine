@@ -22,6 +22,7 @@ export interface PaletteDeps {
   onCopy(text: string): void;
   talkingToClaudeCode?(): boolean;
   busy(): boolean;
+  stop?(): void;
   rituals?: { readonly element: HTMLElement; refresh(): Promise<void> | void };
   feed?: ConversationFeed;
   markers?: FeedMarkers;
@@ -85,6 +86,7 @@ export interface Palette {
   handleKey(e: KeyLike): boolean;
   focus(): void;
   setStatus(label: string): void;
+  mayStop(on: boolean): void;
   requestStarted(prompt: string | undefined, keepDraft?: boolean): void;
   turnStartedElsewhere(): void;
   answer(text: string): void;
@@ -109,6 +111,7 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
   let view: PaletteView = "root";
   let selected = 0;
   let thinking = false;
+  let stop: "no" | "may" | "asked" = "no";
   let error: HTMLElement | undefined;
   let noteText: string | undefined;
 
@@ -370,8 +373,15 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
     return out;
   }
 
+  const showsStop = (): boolean => view === "chat" && thinking && stop !== "no";
+
   function renderFooter(): void {
     primary.replaceChildren();
+    if (showsStop()) {
+      if (stop === "asked") primary.append("Stopping…");
+      else primary.append("Stop", shortcutEl("esc", "pl-foot-keys"));
+      return;
+    }
     let label: string;
     if (view === "chat") label = thinking ? "Working…" : "Send";
     else if (view === "memory") { primary.append(document.createTextNode("Back"), shortcutEl("esc", "pl-foot-keys")); return; }
@@ -438,6 +448,11 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
   backChip.addEventListener("click", () => { if (view === "tasks") backInTasks(); else setView("root"); input.focus(); });
   primary.addEventListener("click", () => {
     if (view === "memory") { memory?.back(); return; }
+    if (showsStop()) {
+      if (stop === "may") { stop = "asked"; deps.stop?.(); renderFooter(); }
+      input.focus();
+      return;
+    }
     handleKey({ key: "Enter" });
     input.focus();
   });
@@ -516,7 +531,13 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
       const t = chat.querySelector(".pl-thinking-label");
       if (t !== null) t.textContent = statusLabel.textContent;
     },
+    mayStop(on: boolean): void {
+      if (!thinking || stop === "asked" || (stop === "may") === on) return;
+      stop = on ? "may" : "no";
+      renderFooter();
+    },
     requestStarted(prompt: string | undefined, keepDraft = false): void {
+      stop = "no";
       noteRead();
       noteStored();
       if (prompt !== undefined) feed.appendLive("user", prompt);

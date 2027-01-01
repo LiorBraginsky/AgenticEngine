@@ -171,6 +171,30 @@ test("no ask while busy; a failure keeps the prompt and shows the error", () => 
   expect([...p.root.querySelectorAll(".pl-chat .turn")].map((t) => t.textContent)).toEqual(["hello"]);
 });
 
+test("while Engine may control the Mac the footer offers Stop, once for each request", () => {
+  let stops = 0;
+  const { p, asked } = setup({ stop: () => { stops += 1; } });
+  const primary = p.root.querySelector<HTMLButtonElement>(".pl-primary")!;
+  p.mayStop(true);
+  p.requestStarted("write to Ann");
+  expect(primary.textContent).toContain("Working…");
+  p.mayStop(true);
+  expect(primary.textContent).toContain("Stop");
+  p.mayStop(false);
+  expect(primary.textContent).toContain("Working…");
+  p.mayStop(true);
+  primary.click();
+  primary.click();
+  p.mayStop(false);
+  expect(primary.textContent).toBe("Stopping…");
+  expect(stops).toBe(1);
+  p.answer("Stopped.");
+  expect(primary.textContent).toContain("Send");
+  p.requestStarted("go on");
+  expect(primary.textContent).toContain("Working…");
+  expect(asked).toEqual([]);
+});
+
 test("a failure Settings can help with has a button that opens them; the next failure without one has none", () => {
   const { p } = setup();
   let opened = 0;

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { execFileSync, execSync, spawnSync as childSpawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir, userInfo } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import {
   allowTestKeychainService,
   childEnvFor,
@@ -205,7 +205,8 @@ describe("HOME and AGENTIC_DATA_DIR point at a temporary folder", () => {
     const line = (out + err).split("\n").find((l) => l.startsWith("TEMP_HOME_PROBE "));
     expect(line).toBeDefined();
     const seen = JSON.parse(line!.slice("TEMP_HOME_PROBE ".length)) as { home: string; dataDir: string; homedir: string };
-    expect(seen.home.startsWith(join(tmpdir(), "agentic-test-home-"))).toBe(true);
+    expect(dirname(dirname(seen.home))).toBe(tmpdir());
+    expect(basename(seen.home)).toStartWith("agentic-test-home-");
     expect(seen.home).not.toBe(process.env.HOME);
     expect(seen.dataDir).toBe(join(seen.home, ".agentic-engine"));
     expect(seen.homedir).toBe(seen.home);

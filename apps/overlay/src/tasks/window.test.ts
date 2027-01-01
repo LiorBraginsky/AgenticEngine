@@ -378,3 +378,19 @@ test("the window says there are no tasks only after Engine has answered so", asy
   expect(lost.text()).toContain("No tasks yet");
   expect(lost.text()).not.toContain("Engine isn’t answering");
 });
+
+test("presses meant for the card before never answer the next one, until they pause for half a second", async () => {
+  const { t } = await opened([asking(1)]);
+  const folder = card({ kind: "folder", path: "/Users/dana/Desktop", cloud: false }, ["deny", "always", "task"], { n: 5, hash: "hash-b" });
+  const next = task(1, { status: "waiting", card: folder });
+  t.set([next]);
+  t.result = { kind: "ok", task: next };
+  await t.answer("deny");
+  for (const wait of [200, 400, 400, SETTLE_MS - 1]) {
+    t.at += wait;
+    t.press('[data-answer="always"]');
+  }
+  expect(t.answers.map(([, a]) => a.answer)).toEqual(["deny"]);
+  await t.answer("task");
+  expect(t.answers.map(([, a]) => a.answer)).toEqual(["deny", "task"]);
+});

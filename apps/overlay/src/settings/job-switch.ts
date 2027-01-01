@@ -7,7 +7,7 @@ import { nameIn, offerOf, whyMute } from "./service-offer.js";
 import { addServer, SERVER_TAKEN, serverOf } from "./setup-servers.js";
 import type { EngineSettings, SettingsView } from "./types.js";
 import { isSpokenByService, listed, modelHere, neededModels, pickListening, resumedBy, speaksWith, tableLanguages, type VoiceSettings } from "./voice/choices.js";
-import { cloudOf, connect, hearWith, isConnected, speakWith } from "./voice/cloud-choice.js";
+import { cloudOf, hearWith, isConnected, speakWith, voiceToStart } from "./voice/cloud-choice.js";
 import { cutShortIn, loadOf } from "./voice/load.js";
 import { SETUPS } from "./voice/setup.js";
 
@@ -65,9 +65,9 @@ function voiceOn(voice: VoiceSettings, { service }: Offer, part: VoicePart): voi
   } else {
     if (was === "easy") hearHere(voice, DEFAULT_STT);
     if (was !== "cloud") hearWith(voice, null);
-    speakWith(voice, service.starter === undefined ? null : { service: service.id, voice: service.starter.id, name: service.starter.name });
+    const start = voiceToStart(voice, service);
+    speakWith(voice, start === undefined ? null : { service: service.id, voice: start.id, name: start.name });
   }
-  connect(voice, service.id);
   voice.mode = "cloud";
 }
 
@@ -144,6 +144,7 @@ function leaveCloud(voice: VoiceSettings, before: VoiceMode | undefined): void {
 
 function switchOn(next: EngineSettings, { view }: Known, offer: Offer, part: Part): string | undefined {
   if (part === "listens" || part === "speaks") voiceOn(next.voice, offer, part);
+  else if (offer.model === undefined) return NOT_READ;
   else if (part === "remembers") next.models.memory = offer.model.ref;
   else return thinkWith(next, view, offer.model);
   return undefined;

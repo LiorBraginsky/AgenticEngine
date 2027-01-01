@@ -6,6 +6,8 @@ import { knownBadge } from "../data-line.js";
 import { dataConditionOf } from "../data-notice.js";
 import { h } from "../dom.js";
 import { formatSize } from "../../onboarding/language.js";
+import { serviceAt, type Service } from "../model-service.js";
+import { hasChat, pageIdOf } from "../service-offer.js";
 import { NOTHING_KNOWN, type ServiceState } from "../remote-models.js";
 import type { EngineSettings, SettingsView } from "../types.js";
 import type { Callbacks, Told } from "../ui-types.js";
@@ -19,23 +21,13 @@ import { createServices, type ServicesStore } from "./services-store.js";
 import type { StageOrb } from "./stage-orb.js";
 import { isInUse, whatStops } from "./what-stops.js";
 
-export interface ConnectForm {
-  service: string;
-  key: string;
-  baseUrl: string;
-  hearModel: string;
-  speakModel: string;
-  voice: string;
-  note: string;
-  saving: boolean;
-}
-
 export interface VoiceUi {
-  connecting: ConnectForm | null;
   library: "stt" | "tts";
   find: string;
   mine: boolean;
 }
+
+export type ServiceName = Pick<VoiceServiceView, "id" | "label">;
 
 export interface Screen {
   readonly view: SettingsView;
@@ -53,9 +45,9 @@ export interface Screen {
   island(key: () => string, draw: () => HTMLElement): HTMLElement;
   list(options: PickListOptions): HTMLElement;
   fetch(ids: readonly string[]): void;
-  flush(): Promise<boolean>;
   openLibrary(kind?: VoiceUi["library"]): void;
-  openService(service: VoiceServiceView): void;
+  openService(service: ServiceName): void;
+  openConnect(): void;
   openVoice(): void;
   openSent(provider: string): void;
   stateOf(provider: string): ServiceState;
@@ -73,10 +65,10 @@ export interface VoiceLiveDeps {
   fallbacks: { slot(lang: string): HTMLElement; update(view: NonNullable<ReturnType<VoiceModelsStore["view"]>>): void };
   orb: StageOrb;
   openLibrary(from: string): void;
+  openConnect?(): void;
   openVoice?(): void;
-  openService?(view: SettingsView, service: VoiceServiceView): void;
+  openService?(page: string, service: Service): void;
   openSent?(view: SettingsView, provider: string): void;
-  flush(): Promise<boolean>;
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (id: unknown) => void;
 }
@@ -132,7 +124,7 @@ export function createVoiceLive(deps: VoiceLiveDeps): VoiceLive {
   const islands: Record<VoicePart, Island[]> = each(() => []);
   const lists: Record<VoicePart, Map<string, PickList>> = each(() => new Map());
   let last: { view: SettingsView; draft: EngineSettings; cb: Callbacks } | null = null;
-  let ui: VoiceUi = { connecting: null, library: "stt", ...NO_FILTER };
+  let ui: VoiceUi = { library: "stt", ...NO_FILTER };
   let shown: VoicePart | undefined;
 
   const timers = { ...(deps.setTimer ? { setTimer: deps.setTimer } : {}), ...(deps.clearTimer ? { clearTimer: deps.clearTimer } : {}) };
@@ -226,13 +218,17 @@ export function createVoiceLive(deps: VoiceLiveDeps): VoiceLive {
       list: (options) => list(part, before, options),
       fallbacks: (lang) => deps.fallbacks.slot(lang),
       openLibrary: (kind = ui.library) => browse(kind),
+      openConnect: () => deps.openConnect?.(),
       openVoice: () => deps.openVoice?.(),
-      openService: (service) => deps.openService?.(now.view, service),
+      openService: ({ id, label }) => {
+        const service = services.list().find((x) => x.id === id);
+        const page = pageIdOf(now.view, service ?? { id });
+        deps.openService?.(page, service !== undefined && hasChat(now.view, service) ? serviceAt(now.view, page) : { name: label, mark: service?.custom === true ? "plug" : "wave" });
+      },
       openSent: (provider) => deps.openSent?.(now.view, provider),
       stateOf: (provider) => now.cb.models?.stateOf?.(provider) ?? NOTHING_KNOWN,
       stops: (ids) => whatStops(now.draft.voice, ids),
       isInUse: (id) => isInUse(now.draft.voice, models.view(), id),
-      flush: deps.flush,
       fetch,
       edit(change, focus) {
         now.cb.edit((d) => change(d.voice));

@@ -2,121 +2,133 @@ import type { CustomVoiceService, VoiceServiceView } from "@agentic/contracts";
 import { isHttpUrl, openLink } from "../../connectors/connectors-api.js";
 import { background } from "../../lifecycle/background.js";
 import { button, textField } from "../../ui/index.js";
-import { storeKey } from "../api.js";
+import { storeKey, type SettingsApiDeps } from "../api.js";
 import { isLoopbackUrl } from "../custom-server.js";
-import { h } from "../dom.js";
-import { cloudOf, connect, isConnected } from "./cloud-choice.js";
-import type { ConnectForm, Screen } from "./live.js";
+import { field, h } from "../dom.js";
+import type { VoiceSettings } from "./choices.js";
+import { cloudOf, connect, voicePageId } from "./cloud-choice.js";
+import { takesNoKey } from "./service-trouble.js";
 
-export const KEY_NOTE = "Engine keeps the key in the macOS Keychain.";
+const KEY_NOTE = "Engine keeps the key in the macOS Keychain.";
+type FieldId = "baseUrl" | "hearModel" | "speakModel" | "voice" | "key";
+type Typed = Readonly<Record<FieldId, string>>;
 
-type TextField = "key" | "baseUrl" | "hearModel" | "speakModel" | "voice";
+const CUSTOM_FIELDS: readonly { id: Exclude<FieldId, "key">; label: string; name: string; placeholder: string }[] = [
+  { id: "baseUrl", label: "Address", name: "service-address", placeholder: "https:// address" },
+  { id: "hearModel", label: "Model that hears you", name: "service-hear-model", placeholder: "Model name, or empty" },
+  { id: "speakModel", label: "Model that speaks", name: "service-speak-model", placeholder: "Model name, or empty" },
+  { id: "voice", label: "Its voice", name: "service-voice", placeholder: "Voice name" },
+];
 
-export function takesNoKey(address: string): boolean {
-  return isLoopbackUrl(address) && new URL(address).hostname !== "localhost";
+export interface ConnectFormDeps {
+  api: SettingsApiDeps;
+  service: VoiceServiceView;
+  isChange: boolean;
+  custom: CustomVoiceService | undefined;
+  edit(change: (voice: VoiceSettings) => void): void;
+  flush(): Promise<boolean>;
+  reload(): Promise<void>;
+  onDone(): void;
 }
 
-function savedFields(s: Screen, service: VoiceServiceView): Record<TextField, string> {
-  const custom = service.custom === true ? cloudOf(s.voice).custom : undefined;
-  return { key: "", baseUrl: custom?.baseUrl ?? "", hearModel: custom?.hearModel ?? "", speakModel: custom?.speakModel ?? "", voice: custom?.voice ?? "" };
-}
-
-export function startForm(s: Screen, service: VoiceServiceView): ConnectForm {
-  return { service: service.id, note: "", saving: false, ...savedFields(s, service) };
-}
-
-export function privacyWords({ label, hears, speaks }: VoiceServiceView): string {
+function privacyWords({ label, hears, speaks }: VoiceServiceView): string {
   const what = hears && speaks ? "your voice or the text of answers" : hears ? "your voice" : "the text of answers";
-  return `Nothing leaves this Mac yet. When you pick ${label} above, ${what} goes to ${label}.`;
+  return `Nothing leaves this Mac yet. When you switch on a job of ${label}, ${what} goes to ${label}.`;
 }
 
-export function formProblem(form: ConnectForm, service: VoiceServiceView): string | null {
-  const key = form.key.trim();
-  if (service.custom !== true) return key === "" ? "Paste the key first." : null;
-  const local = takesNoKey(form.baseUrl);
-  if (isLoopbackUrl(form.baseUrl) && !local) return "For a server on this Mac write 127.0.0.1 instead of localhost.";
-  if (!isHttpUrl(form.baseUrl, { httpsOnly: !local })) return "The address must start with https://.";
-  const hears = form.hearModel.trim() !== "";
-  const speaks = form.speakModel.trim() !== "";
-  if (!hears && !speaks) return "Write a model that hears you or a model that speaks.";
-  if (speaks && form.voice.trim() === "") return "Write which voice the speaking model uses.";
-  return local && key !== "" ? "A server on this Mac gets no key. Leave the key empty." : null;
+export const beforeConnect = (service: VoiceServiceView): HTMLElement => h("p", { className: "hint", attrs: { "data-note": "leaves-mac" }, text: privacyWords(service) });
+
+function formProblem(typed: Typed, service: VoiceServiceView): string | null {
+  if (service.custom !== true) return typed.key === "" ? "Paste the key first." : null;
+  const local = takesNoKey(typed.baseUrl);
+  if (isLoopbackUrl(typed.baseUrl) && !local) return "For a server on this Mac write 127.0.0.1 instead of localhost.";
+  if (!isHttpUrl(typed.baseUrl, { httpsOnly: !local })) return "The address must start with https://.";
+  if (typed.hearModel === "" && typed.speakModel === "") return "Write a model that hears you or a model that speaks.";
+  if (typed.speakModel !== "" && typed.voice === "") return "Write which voice the speaking model uses.";
+  return local && typed.key !== "" ? "A server on this Mac gets no key. Leave the key empty." : null;
 }
 
-function customOf(form: ConnectForm): CustomVoiceService {
-  const filled = (name: "hearModel" | "speakModel" | "voice"): Partial<CustomVoiceService> => (form[name].trim() === "" ? {} : { [name]: form[name].trim() });
-  return { baseUrl: form.baseUrl.trim(), ...filled("hearModel"), ...filled("speakModel"), ...filled("voice") };
+function customOf({ baseUrl, hearModel, speakModel, voice }: Typed): CustomVoiceService {
+  return { baseUrl, ...(hearModel === "" ? {} : { hearModel }), ...(speakModel === "" ? {} : { speakModel }), ...(voice === "" ? {} : { voice }) };
 }
 
-async function save(s: Screen, service: VoiceServiceView, form: ConnectForm): Promise<void> {
-  const say = (note: string, saving = false): void => s.set({ connecting: { ...form, note, saving } }, saving ? undefined : "service-save");
-  const problem = formProblem(form, service);
-  if (problem !== null) return say(problem);
-  say("Saving…", true);
+async function save({ api, service, edit, flush, reload }: ConnectFormDeps, typed: Typed): Promise<string | undefined> {
   if (service.custom === true) {
-    const before = s.voice.cloud;
-    s.edit((voice) => { voice.cloud = { ...cloudOf(voice), custom: customOf(form) }; });
-    if (!(await s.flush())) {
-      s.edit((voice) => {
-        if (before === undefined) delete voice.cloud;
-        else voice.cloud = before;
+    let before: VoiceSettings["cloud"];
+    edit((next) => {
+      before = next.cloud;
+      next.cloud = { ...cloudOf(next), custom: customOf(typed) };
+    });
+    if (!(await flush())) {
+      edit((next) => {
+        if (before === undefined) delete next.cloud;
+        else next.cloud = before;
       });
-      return say("Not saved: Engine did not take this address.");
+      return "Not saved: Engine did not take this address.";
     }
   }
-  if (form.key.trim() !== "") {
-    const r = await storeKey(s.api, `speech:${service.id}`, form.key.trim());
-    if (r.kind === "not-stored") return say(`Not saved: ${r.detail}`);
-    if (r.kind !== "ok") return say("Not saved: the engine is not reachable.");
+  if (typed.key !== "") {
+    const r = await storeKey(api, voicePageId(service.id), typed.key);
+    const unsaved = service.custom === true ? "The address is saved, but the key is not" : "Not saved";
+    if (r.kind === "not-stored") return `${unsaved}: ${r.detail}`;
+    if (r.kind !== "ok") return `${unsaved}: the engine is not reachable.`;
   }
-  await s.services.refresh();
-  s.set({ connecting: null });
-  s.edit((voice) => connect(voice, service.id), `service ${service.id}`);
+  await reload();
+  edit((next) => connect(next, service.id));
+  await flush();
+  return undefined;
 }
 
-export function connectForm(s: Screen, service: VoiceServiceView, form: ConnectForm): HTMLElement {
-  const saved = savedFields(s, service);
-  const input = (label: string, field: TextField, name: string, placeholder: string): HTMLElement => {
-    const i = textField({
-      name, placeholder,
-      type: field === "key" ? "password" : "text",
-      value: form[field],
-      saved: saved[field],
-      disabled: form.saving,
-      onInput: (v) => { form[field] = v; },
-      attrs: { autocomplete: "off", spellcheck: "false" },
-    });
-    return h("label", { className: "v-form-field" }, [h("span", { className: "hint", text: label }), i]);
+export function connectForm(deps: ConnectFormDeps): HTMLElement {
+  const { api, service, isChange } = deps;
+  const isCustom = service.custom === true;
+  const input = (type: "text" | "password", name: string, value: string, placeholder: string): HTMLInputElement =>
+    textField({ type, name, value, placeholder, attrs: { autocomplete: "off", spellcheck: "false" } });
+  const key = input("password", "service-key", "", isCustom ? "Only if the server asks for one" : "Paste your API key");
+  const inputs = isCustom ? CUSTOM_FIELDS.map((f) => ({ ...f, input: input("text", f.name, deps.custom?.[f.id] ?? "", f.placeholder) })) : [];
+  const typed = (): Typed => {
+    const of = (id: FieldId): string => (id === "key" ? key : inputs.find((f) => f.id === id)?.input)?.value.trim() ?? "";
+    return { baseUrl: of("baseUrl"), hearModel: of("hearModel"), speakModel: of("speakModel"), voice: of("voice"), key: of("key") };
   };
-  const custom = service.custom === true ? [
-    input("Address", "baseUrl", "service-address", "https:// address"),
-    input("Model that hears you", "hearModel", "service-hear-model", "Model name, or empty"),
-    input("Model that speaks", "speakModel", "service-speak-model", "Model name, or empty"),
-    input("Its voice", "voice", "service-voice", "Voice name"),
-  ] : [];
-  const page = service.keyPage;
-  const link = page === undefined || !isHttpUrl(page, { httpsOnly: true }) ? null : button("Get a key", { kind: "plain", onClick: () => background(openLink(s.api, page), "settings/voice/connect-form") });
-  const submit = button("Save key", { kind: "primary" });
+  const submit = button(isCustom ? "Save" : isChange ? "Save key" : "Connect", { kind: "primary", attrs: { name: "service-save" } });
   submit.type = "submit";
-  submit.name = "service-save";
-  submit.disabled = form.saving;
-  const cancel = button("Cancel", { onClick: () => s.set({ connecting: null }, `service ${service.id}`) });
-  const box = h("form", { className: "v-connect", attrs: { "aria-label": `Connect ${service.label}` } }, [
-    ...custom,
-    input("Key", "key", "service-key", service.custom === true ? "Only if the server asks for one" : "Paste your API key"),
-    isConnected(s.voice, service) ? null : h("p", { className: "hint", attrs: { "data-note": "leaves-mac" }, text: privacyWords(service) }),
+  const page = service.keyPage;
+  const link = page === undefined || !isHttpUrl(page, { httpsOnly: true }) ? null : button("Get a key", { kind: "link", onClick: () => background(openLink(api, page), "settings/voice/connect-form") });
+  const note = h("p", { attrs: { role: "status", "data-note": "connect" } });
+  const say = (text: string, isProblem = true): void => {
+    note.className = isProblem ? "error" : "hint";
+    note.textContent = text;
+    note.hidden = text === "";
+  };
+  say("");
+  const lock = (on: boolean): void => { for (const el of [key, submit, ...inputs.map((f) => f.input)]) el.disabled = on; };
+  const box = h("form", { className: "card sp-form", attrs: { "aria-label": `Connect ${service.label}` } }, [
     h("p", { className: "hint", text: KEY_NOTE }),
-    h("p", { className: "v-form-note", attrs: { role: "status", "data-note": "connect" }, text: form.note }),
-    h("div", { className: "v-form-actions" }, [submit, cancel, link]),
+    ...inputs.map((f) => field(f.label, f.input, undefined, true)),
+    field("API key", h("div", { className: "key-entry" }, [key, submit]), undefined, true),
+    note,
+    isChange ? null : beforeConnect(service),
+    link === null ? null : h("div", { className: "row" }, [link]),
   ]);
+  const run = async (): Promise<void> => {
+    const now = typed();
+    const problem = formProblem(now, service);
+    if (problem !== null) return say(problem);
+    say("Saving…", false);
+    lock(true);
+    const failed = await save(deps, now).finally(() => lock(false));
+    if (failed !== undefined) {
+      say(failed);
+      return submit.focus();
+    }
+    say("");
+    key.value = "";
+    for (const f of inputs) f.input.defaultValue = f.input.value;
+    deps.onDone();
+  };
   box.addEventListener("submit", (e) => {
     e.preventDefault();
-    background(save(s, service, form), "settings/voice/connect-form");
-  });
-  box.addEventListener("keydown", (e) => {
-    if (e.key !== "Escape") return;
-    e.preventDefault();
-    s.set({ connecting: null }, `service ${service.id}`);
+    background(run(), "settings/voice/connect-form");
   });
   return box;
 }

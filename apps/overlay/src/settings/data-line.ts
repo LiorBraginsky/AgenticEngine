@@ -1,10 +1,11 @@
 import type { DataBrief, DataCondition, ServiceTerms } from "@agentic/contracts";
 import { badge, button, tooltip, type TooltipPoint } from "../ui/index.js";
 import type { SettingsApiDeps } from "./api.js";
-import { badgeOf, dataSentence, termsNote } from "./data-notice.js";
+import { badgeOf, dataConditionOf, dataSentence, termsNote } from "./data-notice.js";
 import { h } from "./dom.js";
+import type { Known } from "./one-key.js";
 import type { ServiceState } from "./remote-models.js";
-import { planTerms, type PlanUse } from "./service-offer.js";
+import { isVoicePage, planTerms, planUse, serviceIn, termsOf, voiceServiceAt, type PlanUse } from "./service-offer.js";
 
 export interface DataLineOf {
   id: string;
@@ -20,6 +21,7 @@ export interface DataLineOf {
 }
 
 type KeyTermsOf = Pick<DataLineOf, "label" | "terms" | "condition" | "state">;
+type ShownOf = KeyTermsOf & Pick<DataLineOf, "plan" | "isRead">;
 
 function keyShown({ label, terms, condition, state }: KeyTermsOf): DataBrief {
   const kept = badgeOf({ condition, account: undefined }, state);
@@ -32,7 +34,7 @@ function keyShown({ label, terms, condition, state }: KeyTermsOf): DataBrief {
   return { badge: "Terms not checked", line: "Engine hasn't read its data terms", points: [{ title: "Terms not checked", text: `Engine can't say what ${label} keeps or who reads it. Look in its own terms before you send anything personal.` }] };
 }
 
-function shownOf(of: DataLineOf): DataBrief | undefined {
+function shownOf(of: ShownOf): DataBrief | undefined {
   const { label, terms, condition, plan = "none", isRead = true } = of;
   const byKey = !isRead && terms === undefined && condition === undefined ? undefined : keyShown(of);
   const ofPlan = { title: "Your plan", text: planTerms(label) };
@@ -40,6 +42,19 @@ function shownOf(of: DataLineOf): DataBrief | undefined {
   if (plan === "alone") return { badge: "Terms not checked", line: "Engine hasn't read your plan's terms", points: [ofPlan] };
   return { badge: "Plan terms not checked", line: byKey === undefined ? "" : "Your key has its own terms", points: [ofPlan, ...(byKey?.points ?? []).map((p) => ({ title: `With your key: ${p.title}`, text: p.text }))] };
 }
+
+export function dataOf(k: Known, id: string, state: ServiceState, isRead: boolean): ShownOf | undefined {
+  const { view } = k;
+  const { name: label } = serviceIn(k, id);
+  if (isVoicePage(k, id)) {
+    const service = voiceServiceAt(k, id);
+    return service === undefined ? undefined : { label, terms: service.custom === true ? undefined : service.terms, condition: undefined, state, isRead: service.custom !== true };
+  }
+  if (!view.catalog.providers.some((p) => p.keyProvider === id)) return undefined;
+  return { label, terms: termsOf(k, id), condition: dataConditionOf(view, id), state, plan: planUse(view, id), isRead };
+}
+
+export const dataBadge = (of: ShownOf | undefined): string => (of === undefined ? "" : shownOf(of)?.badge ?? "");
 
 export const knownBadge = (of: KeyTermsOf): string => (of.terms?.brief === undefined && badgeOf({ condition: of.condition, account: undefined }, of.state) === "" ? "" : keyShown(of).badge);
 

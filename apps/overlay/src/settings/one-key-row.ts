@@ -29,6 +29,7 @@ export interface OneKeyDeps {
   onSaved(): Promise<void>;
   onModels(view: VoiceModelsView): void;
   openThinks(): void;
+  openSpeaks(): void;
   troubleOf: TroubleOf;
   onChange?(): void;
 }
@@ -38,6 +39,7 @@ export interface OneKey {
   known(view: SettingsView): Known;
   readonly loads: LoadScreen;
   hasServices(): boolean;
+  reload(): Promise<void>;
   refresh(): void;
   recheck(): void;
   destroy(): void;
@@ -63,7 +65,7 @@ interface Edit {
   done(saved: SettingsView, before: EngineSettings, lostReply: Touched[] | undefined): void;
 }
 
-export function createOneKey({ api, onSaved, onModels, openThinks, troubleOf, onChange }: OneKeyDeps): OneKey {
+export function createOneKey({ api, onSaved, onModels, openThinks, openSpeaks, troubleOf, onChange }: OneKeyDeps): OneKey {
   const box = setting("services", h("section", { className: "card" }));
   const said = h("p", { className: "hint", attrs: { "data-note": "said", role: "status" } });
   const list = h("div", { attrs: { role: "group" } });
@@ -261,6 +263,7 @@ export function createOneKey({ api, onSaved, onModels, openThinks, troubleOf, on
       if (wanted !== undefined) control.setAttribute("aria-busy", "true");
       return control;
     }
+    if (row.isToChoose === true) return button("Choose a voice", { onClick: openSpeaks, attrs: { name: `one-key ${id}` } });
     return h("span", { className: "sp-used", attrs: row.isUsed ? {} : { hidden: "" } }, [row.isUsed ? icon("check", USED_ICON) : null]);
   }
 
@@ -354,6 +357,7 @@ export function createOneKey({ api, onSaved, onModels, openThinks, troubleOf, on
     known,
     loads,
     hasServices: () => services.loaded(),
+    reload: () => services.refresh(),
     refresh() {
       undone = "";
       background(services.refresh().finally(() => {

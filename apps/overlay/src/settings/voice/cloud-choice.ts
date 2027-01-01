@@ -8,8 +8,16 @@ export const textGoesTo = (service: string): string => `The text of answers goes
 
 export const cloudOf = (voice: VoiceSettings): CloudVoice => voice.cloud ?? { services: [] };
 
-export const isConnected = (voice: VoiceSettings, service: VoiceServiceView): boolean =>
-  cloudOf(voice).services.includes(service.id) && (service.key === "present" || service.custom === true);
+export const voicePageId = (id: string): string => `speech:${id}`;
+export const serviceIdOf = (pageId: string): string => pageId.replace(/^speech:/, "");
+export const abilitiesOf = ({ hears, speaks }: VoiceServiceView): string => (hears && speaks ? "Listens and speaks" : hears ? "Listens" : "Speaks");
+export const isListed = (voice: VoiceSettings, id: string): boolean => cloudOf(voice).services.includes(id);
+const hasOwnKey = ({ id, keyProvider }: VoiceServiceView): boolean => keyProvider === undefined || keyProvider === voicePageId(id);
+
+export function isConnected(voice: VoiceSettings, service: VoiceServiceView): boolean {
+  if (service.custom === true) return isListed(voice, service.id);
+  return service.key === "present" && (!hasOwnKey(service) || isListed(voice, service.id));
+}
 
 export const canHear = (voice: VoiceSettings, service: VoiceServiceView): boolean =>
   service.hears && (service.custom !== true || cloudOf(voice).custom?.hearModel !== undefined);
@@ -18,6 +26,11 @@ export function canSpeak(voice: VoiceSettings, service: VoiceServiceView): boole
   if (service.custom !== true) return service.speaks;
   const custom = cloudOf(voice).custom;
   return service.speaks && custom?.speakModel !== undefined && custom.voice !== undefined;
+}
+
+export function voiceToStart(voice: VoiceSettings, { custom, starter }: VoiceServiceView): { id: string; name: string } | undefined {
+  const own = custom === true ? cloudOf(voice).custom?.voice : undefined;
+  return own === undefined ? starter : { id: own, name: own };
 }
 
 export const isUnlisted = (service: VoiceServiceView, lang: VoiceLanguage): boolean => service.starter?.languages.includes(lang) === false;
@@ -45,6 +58,7 @@ export function disconnect(voice: VoiceSettings, id: string): void {
 }
 
 export function hearWith(voice: VoiceSettings, service: string | null): void {
+  if (service !== null) connect(voice, service);
   const cloud = { ...cloudOf(voice) };
   if (service === null) delete cloud.hear;
   else cloud.hear = { service };
@@ -52,6 +66,7 @@ export function hearWith(voice: VoiceSettings, service: string | null): void {
 }
 
 export function speakWith(voice: VoiceSettings, pick: NonNullable<CloudVoice["speak"]> | null): void {
+  if (pick !== null) connect(voice, pick.service);
   const cloud = { ...cloudOf(voice) };
   if (pick === null) delete cloud.speak;
   else cloud.speak = pick;

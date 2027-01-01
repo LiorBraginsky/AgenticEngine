@@ -15,6 +15,7 @@ export const SETTINGS = [
   { id: "open-engine", name: "Open the palette", page: "general", words: "type to engine open keyboard shortcut hotkey keys palette command window" },
   { id: "talk-to-engine", name: "Call the orb", page: "general", words: "talk to engine me speak keyboard shortcut hotkey keys voice microphone" },
   { id: "version", name: "Version", page: "general", words: "about update number" },
+  { id: "logs", name: "Show logs", page: "general", words: "log files folder finder errors problem report bug debug" },
   { id: "advanced", name: "Advanced", page: "general", words: "developer expert more" },
   { id: "reset", name: "Reset Engine", page: "general", words: "delete erase clear remove start over data" },
 

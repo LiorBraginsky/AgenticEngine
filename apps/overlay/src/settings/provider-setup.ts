@@ -14,7 +14,7 @@ import type { EngineSettings, LocalServerEntry, ProviderEntry, SettingsView } fr
 import { background } from "../lifecycle/background.js";
 
 export type SetupChoice = string;
-export { CUSTOM_ENDPOINT, TOOLS_WARNING } from "./custom-server.js";
+export { CUSTOM_ENDPOINT } from "./custom-server.js";
 
 export interface SetupResult {
   choice: SetupChoice;
@@ -434,7 +434,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
       r.reason === "unreachable"
         ? "Ollama is not running. Install it from ollama.com, open it, then check again."
         : r.reason === "not_loopback" || r.reason === "unknown_endpoint"
-          ? `The "${LOCAL_ENDPOINT}" server in General → Advanced → Custom model servers is missing or not on this Mac.`
+          ? `The "${LOCAL_ENDPOINT}" server is missing or not on this Mac. Fix its address in Models → Services, or add it in Models → Connect a service.`
           : r.reason === "bad_reply"
             ? "Something answered on Ollama's port, but not like Ollama."
             : "Engine unreachable — is it running?",

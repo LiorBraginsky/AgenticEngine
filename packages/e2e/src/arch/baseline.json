@@ -344,7 +344,6 @@
     "apps/overlay/src/settings/model-list.css control": 1,
     "apps/overlay/src/settings/model-list.ts element": 2,
     "apps/overlay/src/settings/my-models-panel.ts element": 1,
-    "apps/overlay/src/settings/pages/advanced.css control": 1,
     "apps/overlay/src/settings/pages/connectors.css colour": 2,
     "apps/overlay/src/settings/pages/connectors.css control": 1,
     "apps/overlay/src/settings/pages/connectors.css text size": 2,

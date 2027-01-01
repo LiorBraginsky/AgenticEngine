@@ -26,9 +26,10 @@ test("an older shell without the command shows unknown, not an error", async () 
   expect(host!.querySelector("[data-version]")?.textContent).toBe("unknown");
 });
 
-test("the Advanced row opens the Advanced page", async () => {
+test("the Advanced row opens the Advanced page and does not promise servers, which live in Models", async () => {
   let opened = 0;
   await mount(() => Promise.resolve("0.1.0"), () => { opened += 1; });
+  expect(host!.querySelector('[data-setting="advanced"]')?.textContent).not.toContain("servers");
   host!.querySelector<HTMLButtonElement>('[data-setting="advanced"] button')!.click();
   expect(opened).toBe(1);
 });

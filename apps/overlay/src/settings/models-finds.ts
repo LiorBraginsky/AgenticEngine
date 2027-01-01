@@ -1,4 +1,4 @@
-import { brandOf, connectRows, LOCAL, modelRows, serviceItem, serviceRows } from "./model-service.js";
+import { brandOf, connectRows, LOCAL, macServers, modelRows, serviceItem, serviceRows } from "./model-service.js";
 import type { BrowseModels } from "./one-key-row.js";
 import type { Known } from "./one-key.js";
 import { whereIs, type PageId } from "./page-list.js";
@@ -28,10 +28,11 @@ export function findsOf({ known, thinking, go, browse }: FindsDeps): Found[] {
   const isHere = (state: { state: string } | undefined): boolean => state !== undefined && !["missing", "builtin"].includes(state.state);
 
   const services = [
-    ...serviceRows(view).map(({ id, name, at }) => ({ id, name, where: "Models, Services", isServer: at === "servers" })),
-    ...connectRows(view).map(({ id, name }) => ({ id, name, where: whereIs("connect"), isServer: false })),
-  ].map(({ id, name, where, isServer }): Found => ({
-    id: `service ${id || name}`, name, where, words: SERVICE, open: () => (isServer ? go("advanced", undefined, "servers") : go("service", serviceItem(view, id))),
+    ...serviceRows(view).map(({ id, name }) => ({ id, name, where: "Models, Services" })),
+    ...connectRows(view).map(({ id, name }) => ({ id, name, where: whereIs("connect") })),
+    ...macServers(view).map(({ id, name }) => ({ id, name, where: onMac })),
+  ].map(({ id, name, where }): Found => ({
+    id: `service ${id}`, name, where, words: SERVICE, open: () => go("service", serviceItem(view, id)),
   }));
   const forVoice = voiceServices(known).map((s): Found => {
     const id = voicePageId(s.id);

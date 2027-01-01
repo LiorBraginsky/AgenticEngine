@@ -19,7 +19,7 @@ A model key typed into Settings is stored in the Keychain and never written to d
 ## How to get to it (user POV)
 
 - Start Engine with an empty data dir. The onboarding card opens in the widget window.
-- Use Settings → General → Advanced → Custom model servers to add a server and paste its key.
+- Use Settings → Models → Connect a service → Your own server to add a server; its page takes its key.
 
 ## Driving it with verify.ts
 

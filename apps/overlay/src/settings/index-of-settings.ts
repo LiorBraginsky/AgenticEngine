@@ -95,7 +95,7 @@ export const SETTINGS = [
   { id: "limit-reached", name: "When a limit is reached", page: "limits", words: "stop pause ask tell money budget over" },
 
   { id: "role-models", name: "A model for each job", page: "advanced", words: "model per role brain memory fast provider endpoint" },
-  { id: "servers", name: "Custom model servers", page: "advanced", words: "add your own endpoint name base url address type tools local" },
+  { id: "servers", name: "Your own model servers", page: "connect", words: "custom add your own endpoint name base url address type tools local" },
   { id: "test-agent", name: "Test agent", page: "advanced", words: "developer who answers mock offline real model default" },
   { id: "activity-log", name: "Activity log", page: "advanced", words: "who answers you history turns which model time" },
 ] as const satisfies readonly Setting[];

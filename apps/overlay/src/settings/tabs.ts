@@ -19,6 +19,7 @@ export interface Tabs {
   current(): PageId;
   item(id: PageId): PageItem | undefined;
   select(id: PageId, item?: PageItem): void;
+  rename(id: PageId, item: PageItem): void;
   footer: HTMLElement;
 }
 
@@ -27,6 +28,7 @@ export interface TabsDeps {
   keyTarget?: Pick<Window, "addEventListener">;
   header?: HTMLElement;
   onChange?: (id: PageId, from: PageId, item?: PageItem) => void;
+  onRename?: (id: PageId, item: PageItem) => void;
   onPress?: () => void;
 }
 
@@ -75,6 +77,11 @@ export function mountTabs(host: HTMLElement, main: HTMLElement, deps: TabsDeps =
     if (page !== id || isOther || bar.selected() === before) apply(id, from);
   }
 
+  function rename(id: PageId, item: PageItem): void {
+    items.set(id, item);
+    if (page === id) deps.onRename?.(id, item);
+  }
+
   (deps.keyTarget ?? window).addEventListener("keydown", (ev: Event) => {
     const e = ev as KeyboardEvent;
     if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return;
@@ -85,10 +92,10 @@ export function mountTabs(host: HTMLElement, main: HTMLElement, deps: TabsDeps =
   });
 
   apply(first);
-  return { current: () => page, item: (id) => items.get(id), select, footer };
+  return { current: () => page, item: (id) => items.get(id), select, rename, footer };
 }
 
-export function mountTitle(title: HTMLElement, back: HTMLButtonElement, open: (id: PageId, from: InnerId) => void): (id: PageId, from: PageId, item?: PageItem) => void {
+export function mountTitle(title: HTMLElement, back: HTMLButtonElement, open: (id: PageId, from: InnerId) => void): (id: PageId, from: PageId, item?: PageItem, isRename?: boolean) => void {
   const shown = new Map<PageId, string>();
   const ups = new Map<PageId, PageId | undefined>();
   let up: PageId | undefined;
@@ -98,7 +105,7 @@ export function mountTitle(title: HTMLElement, back: HTMLButtonElement, open: (i
   back.addEventListener("click", () => {
     if (up !== undefined && at !== undefined) open(up, at);
   });
-  return (id, from, item) => {
+  return (id, from, item, isRename = false) => {
     const { label, inside, alsoFrom = [] } = pageInfo(id);
     shown.set(id, item?.label ?? label);
     showPageTitle(title, item?.label ?? label, item?.mark?.());
@@ -107,6 +114,6 @@ export function mountTitle(title: HTMLElement, back: HTMLButtonElement, open: (i
     at = isInner(id) ? id : undefined;
     back.hidden = inside === undefined;
     upLabel.textContent = up === undefined ? "" : (shown.get(up) ?? pageInfo(up).label);
-    if (inside !== undefined) back.focus();
+    if (inside !== undefined && !isRename) back.focus();
   };
 }

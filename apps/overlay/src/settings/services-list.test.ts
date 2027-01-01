@@ -18,7 +18,6 @@ const deps = {
   hasServices: () => true,
   stateOf: () => NOTHING_KNOWN,
   open: (page: string, item?: { id: string; label: string }): void => { went.push([page, item?.id, item?.label].filter((t) => t !== undefined).join(" ")); },
-  reveal: (id: string): void => { went.push(`setting ${id}`); },
 };
 
 const withChatKey = (view: SettingsView): SettingsView => {
@@ -104,16 +103,38 @@ test("the services to connect are drawn again only when they changed", () => {
   expect(draw(signIn)[0]?.textContent).toContain("Subscription or API key");
 });
 
-test("a server added by hand that a model uses is listed, and leads to the servers in Advanced", () => {
-  const view = routerView({ endpoints: { mine: { baseUrl: "http://127.0.0.1:9000/v1", profile: "generic" } } });
+test("every server added by hand is listed and opens its page, also one on this Mac that nothing uses; a server of a service or of this Mac is not", () => {
+  const view = routerView();
+  view.settings.endpoints = { ...view.settings.endpoints, mine: { baseUrl: "http://127.0.0.1:9000/v1", profile: "generic" }, idle: { baseUrl: "http://127.0.0.1:9001/v1", profile: "generic" } };
   const own = A.replace("@router", "@mine");
   view.settings.models = { brain: own, fast: null, memory: null };
   view.settings.myModels = [{ ref: own, name: "Own" }];
   show(view);
-  const row = doors().find((d) => d.dataset["service"] === "mine")!;
-  expect(row.querySelector(".ds-press-sub")?.textContent).toBe("In Advanced");
-  row.click();
-  expect(went).toEqual(["setting servers"]);
+  expect(said().slice(0, -1)).toEqual([["Claude", "Connected, not used now"], ["Router", "Connected, not used now"], ["mine", "Thinks"], ["idle", "Not used now"]]);
+  for (const door of doors().slice(2, 4)) door.click();
+  expect(went).toEqual(["service compat:mine mine", "service compat:idle idle"]);
+});
+
+test("a server by hand with the name of a service but another address has its own page, so it can be renamed", () => {
+  const view = routerView();
+  view.settings.endpoints = { router: { baseUrl: "http://127.0.0.1:9000/v1", profile: "generic" } };
+  show(view);
+  doors().find((d) => d.dataset["item"] === "server router")!.click();
+  expect(went).toEqual(["service server router router"]);
+});
+
+test("Your own server is always the last row of Connect a service: the first one has its form, then another can be added", () => {
+  const last = (view: SettingsView): (string | null | undefined)[] => {
+    show();
+    host.replaceChildren(...createConnectList(deps)(view));
+    const row = host.querySelector<HTMLButtonElement>('[data-setting="servers"]')!;
+    row.click();
+    return [row.querySelector(".ds-press-sub")?.textContent, went[0]];
+  };
+  expect(last(chosen())).toEqual(["Any OpenAI-compatible server", "service custom Your own server"]);
+  const view = chosen();
+  view.settings.endpoints = { ...view.settings.endpoints, custom: { baseUrl: "http://127.0.0.1:9000/v1", profile: "generic" } };
+  expect(last(view)).toEqual(["Add another one", "service new-server Add your own server"]);
 });
 
 test("Connect a service is a page: it lists only what is not connected, whatever it does, and says ChatGPT takes an API key while signing in does not work", () => {

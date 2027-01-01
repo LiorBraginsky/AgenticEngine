@@ -76,8 +76,8 @@ export interface Touched {
   got: unknown;
 }
 
-const isVoice = (field: Touched["field"]): field is (typeof VOICE)[number] => VOICE.some((v) => v === field);
-const read = (s: EngineSettings, field: Touched["field"]): unknown => (isVoice(field) ? s.voice[field] : s[field]);
+export const isVoiceField = (field: Touched["field"]): field is (typeof VOICE)[number] => VOICE.some((v) => v === field);
+const read = (s: EngineSettings, field: Touched["field"]): unknown => (isVoiceField(field) ? s.voice[field] : s[field]);
 const inOrder = (_key: string, value: unknown): unknown =>
   typeof value === "object" && value !== null && !Array.isArray(value) ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1))) : value;
 export const same = (a: unknown, b: unknown): boolean => JSON.stringify(a, inOrder) === JSON.stringify(b, inOrder);
@@ -88,7 +88,7 @@ export const touchedBy = (before: EngineSettings, after: EngineSettings): Touche
 export const isAsApplied = (s: EngineSettings, touched: readonly Touched[]): boolean => touched.length > 0 && touched.every(({ field, got }) => same(read(s, field), got));
 
 export function putBack(next: EngineSettings, touched: readonly Touched[]): void {
-  for (const { field, had } of touched) Object.assign(isVoice(field) ? next.voice : next, { [field]: structuredClone(had) });
+  for (const { field, had } of touched) Object.assign(isVoiceField(field) ? next.voice : next, { [field]: structuredClone(had) });
 }
 
 export const labelOf = (view: SettingsView, id: string): string => (view.catalog.voiceModels.find((m) => m.id === id)?.label ?? id).replace(/ \([^)]*\)$/, "");

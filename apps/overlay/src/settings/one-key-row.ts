@@ -7,6 +7,7 @@ import { BY_SERVICE, easyNote, HERE, isVoicePart, jobRows, saidAfter, saidAfterS
 import { downloadsFor, giveJobs, pressJob, sawOff, seeView, takenBack, thinksInstead, type Context, type Earlier } from "./job-switch.js";
 import { change, type ListChange } from "./my-models.js";
 import { isAsApplied, labelOf, missingNow, PARTS, putBack, touchedBy, type Known, type Offer, type Part, type Touched } from "./one-key.js";
+import { aboutBack, saidBack, wayBack, withStep, type Step, type WayBack } from "./put-back.js";
 import { notesBefore, readySets, type ReadySet } from "./ready-sets.js";
 import { ignoreSecondPress } from "./second-press.js";
 import { named, offerOf, partsOf, payerLine } from "./service-offer.js";
@@ -23,6 +24,8 @@ const JOB_ICONS: Readonly<Record<string, IconName>> = { thinks: "brain", listens
 const USED_ICON = 16;
 const UNDO = "one-key-back";
 const SETS = ["set voice", "set all", "set think"] as const;
+const PUT_BACK = "one-key-put-back";
+const BACK = "back";
 
 export type BrowseModels = (kind: "stt" | "tts", from?: string) => void;
 
@@ -67,7 +70,7 @@ interface Waiting {
 
 interface Edit {
   at: string;
-  row: Part | SetRow;
+  row: Part | SetRow | typeof BACK;
   focus: readonly string[];
   change(next: EngineSettings, latest: SettingsView): string | undefined;
   done(saved: SettingsView, before: EngineSettings, lostReply: Touched[] | undefined): void;
@@ -87,6 +90,7 @@ export function createOneKey({ api, onSaved, onModels, openThinks, openSpeaks, t
   const list = h("div", { attrs: { role: "group", tabindex: "-1" } });
   const once = keeper();
   const applied = new Map<string, Applied>();
+  const steps = new Map<string, Step[]>();
   const earlier: Earlier = {};
   const waiting: Waiting[] = [];
   const failed = new Map<string, string>();
@@ -168,6 +172,7 @@ export function createOneKey({ api, onSaved, onModels, openThinks, openSpeaks, t
       const saved = r.kind === "ok" ? r.view : await savedAnyway();
       if (saved !== undefined) {
         see(saved);
+        steps.set(at, withStep(steps.get(at) ?? [], before, r.kind === "ok" ? touchedBy(before, saved.settings) : wanted));
         done(saved, before, r.kind === "ok" ? undefined : wanted);
       } else if (r.kind === "failed") failed.set(`${at} ${row}`, `Not saved. ${r.text}`);
       running = undefined;
@@ -281,9 +286,9 @@ export function createOneKey({ api, onSaved, onModels, openThinks, openSpeaks, t
 
   function undo(at: string, { touched, parts, on }: Applied): void {
     const [first] = parts;
-    if (busy || first === undefined) return;
+    if (busy) return;
     background(saveEdit({
-      at, row: first, focus: [`one-key ${first}`, ...PARTS.map((p) => `one-key ${p}`)],
+      at, row: first ?? BACK, focus: [`one-key ${first ?? ""}`, PUT_BACK, ...PARTS.map((p) => `one-key ${p}`)],
       change: (settings, latest) => (takenBack(latest.settings, { parts, touched }) !== undefined ? void putBack(settings, touched) : CHANGED_ELSEWHERE),
       done: (saved, before) => {
         if (on === true) for (const part of parts) sawOff(earlier, saved, part, before);
@@ -291,6 +296,36 @@ export function createOneKey({ api, onSaved, onModels, openThinks, openSpeaks, t
         if (at === provider) undone = "Undone.";
       },
     }), "settings/one-key");
+  }
+
+  const wayBackNow = (k: Known, at: string): WayBack | undefined => wayBack(k, at, steps.get(at) ?? [], contextOf(at));
+
+  function goBack(at: string): void {
+    if (busy) return;
+    undone = "";
+    failed.clear();
+    let way: WayBack | undefined;
+    background(saveEdit({
+      at, row: BACK, focus: [UNDO],
+      change: (settings, latest) => {
+        way = wayBackNow(known(latest), at);
+        return way === undefined ? CHANGED_ELSEWHERE : void Object.assign(settings, way.next);
+      },
+      done: (saved, before, lostReply) => {
+        if (way === undefined) return;
+        const used = offerOf(known({ ...saved, settings: before }), at)?.uses;
+        for (const part of way.parts) if (used?.has(part)) sawOff(earlier, saved, part, before);
+        remember(at, { parts: way.parts, on: false, said: saidBack(way) }, saved, before, lostReply);
+      },
+    }), "settings/one-key");
+  }
+
+  function backRow(k: Known, last: Applied | undefined): HTMLElement[] {
+    const way = wayBackNow(k, provider);
+    const undoes = last === undefined ? undefined : takenBack(k.view.settings, last);
+    if (way === undefined || (undoes !== undefined && touchedBy(undoes, way.next).length === 0)) return [];
+    const { short, facts, notes } = aboutBack(k, way);
+    return [once("back", [provider, short, facts, busy], () => field("What you had before", button("Put back what I had", { disabled: busy, onClick: () => goBack(provider), attrs: { name: PUT_BACK } }), short, false, facts)), ...notes.map(noteLine)];
   }
 
   const known = (v: SettingsView): Known => ({ view: v, services: named(v, services.list()), models: models.view() });
@@ -397,7 +432,7 @@ export function createOneKey({ api, onSaved, onModels, openThinks, openSpeaks, t
     const back = last === undefined || isPressed ? null : button("Undo", { kind: "plain", tight: true, onClick: () => undo(provider, last), attrs: { name: UNDO } });
     const text = isPressed ? "" : last?.said ?? undone;
     const rows = offer === undefined || isAsking ? [] : rowsOf(k, offer);
-    const problems = [...SETS, ...PARTS].flatMap((p) => { const why = failed.get(`${provider} ${p}`); return why !== undefined ? [once(`problem ${p}`, [provider, why], () => h("p", { className: "error", attrs: { role: "alert", "data-note": "one-key-failed" }, text: why }))] : []; });
+    const problems = [...SETS, BACK, ...PARTS].flatMap((p) => { const why = failed.get(`${provider} ${p}`); return why !== undefined ? [once(`problem ${p}`, [provider, why], () => h("p", { className: "error", attrs: { role: "alert", "data-note": "one-key-failed" }, text: why }))] : []; });
     const name = offer?.service.label ?? "";
     const title = isAsking ? `What should ${name} do?` : `What ${name} does for you`;
     list.setAttribute("aria-label", title);
@@ -406,7 +441,9 @@ export function createOneKey({ api, onSaved, onModels, openThinks, openSpeaks, t
     const payer = offer === undefined ? null : h("p", { className: "hint sp-before", text: payerLine(k.view, provider, offer.service.label) });
     if (isAsking) payer?.classList.add("sp-payer");
     const above = offer === undefined ? [] : [once("title", title, () => heading(title)), isAsking ? payer : null, list];
-    const below = offer === undefined ? [] : [
+    const wayRow = isAsking || !isSettled ? [] : backRow(k, last);
+    const below = offer === undefined ? wayRow : [
+      ...wayRow,
       ...missingFor(k, offer, last),
       ...(isAsking ? notesBefore(k, sets).map(noteLine) : beforePress(k, rows)),
       isAsking ? null : payer,
@@ -415,7 +452,7 @@ export function createOneKey({ api, onSaved, onModels, openThinks, openSpeaks, t
     for (const n of [...row.childNodes]) if (n !== said) n.remove();
     if (back !== null) said.after(back);
     if (said.textContent !== text) said.textContent = text;
-    box.hidden = offer === undefined && back === null && problems.length === 0;
+    box.hidden = offer === undefined && back === null && wayRow.length === 0 && problems.length === 0;
   }
 
   return {

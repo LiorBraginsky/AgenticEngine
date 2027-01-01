@@ -34,7 +34,7 @@ export interface Context {
   troubleOf: TroubleOf;
 }
 
-function voiceWork(voice: VoiceSettings, part: VoicePart): unknown {
+export function voiceWork(voice: VoiceSettings, part: VoicePart): unknown {
   const languages = tableLanguages(voice);
   if (part === "speaks") return languages.map((l) => (isSpokenByService(voice, l) ? voice.cloud?.speak : modelHere(voice, "tts", l)));
   const service = voiceMode(voice) === "cloud" ? cloudOf(voice).hear : undefined;
@@ -80,7 +80,7 @@ function thinkWith(next: EngineSettings, view: SettingsView, model: MyModel): st
 
 const ownerOf = (view: SettingsView, ref: string): string => keyOf(view, ref)?.provider ?? ref;
 
-function doerId(view: SettingsView, part: Part, settings = view.settings): string {
+export function doerId(view: SettingsView, part: Part, settings = view.settings): string {
   if (part === "listens" || part === "speaks") return (voiceMode(settings.voice) === "cloud" ? cloudOf(settings.voice)[part === "listens" ? "hear" : "speak"]?.service : undefined) ?? "";
   const now = { ...view, settings };
   const ref = part === "thinks" ? thinkingNow(now) : rememberingNow(now);

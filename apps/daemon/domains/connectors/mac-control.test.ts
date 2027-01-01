@@ -333,9 +333,10 @@ test("when the app was moved, control starts from its new place; another program
   expect(commandNow()).toBe("/Applications/Engine.app/mac-control");
 });
 
-test("control that was added before its program was renamed starts from the new name, and stays on", async () => {
-  const id = only().id;
-  const command = "/Applications/Engine.app/Contents/Resources/mac-helpers/Engine Control";
+test.each([["mac-control", "Engine Control"], ["agentic-daemon", "Engine Core"]])("a connector added when its program was called %s starts from %s, and stays on", async (before, after) => {
+  const { id } = only();
+  store.moveProgram(id, `/Applications/Engine.app/${before}`);
+  const command = `/Applications/Engine.app/${after}`;
   await startAnew(command).closeAll();
   expect(store.list()).toMatchObject([{ id, enabled: true, transport: { command } }]);
 });

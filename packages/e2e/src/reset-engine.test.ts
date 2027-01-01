@@ -117,3 +117,13 @@ test("before it asks, the reset lists each thing that will go; any other answer 
   const yes = await reset([], {}, "reset\n");
   expect([yes.code, readdirSync(own)]).toEqual([0, ["models"]]);
 });
+
+test("the daemon is stopped by its name of today and by the one it had before", async () => {
+  folder(join(home, ".agentic-engine"));
+  const run = await reset(["--yes"]);
+  expect(run.code).toBe(0);
+  const pattern = run.calls.find((c) => c.startsWith("pkill -f "))?.slice("pkill -f ".length);
+  for (const running of ["/Applications/Engine.app/Contents/MacOS/Engine Core", "/old/overlay.app/Contents/MacOS/agentic-daemon"]) {
+    expect(running).toMatch(new RegExp(pattern ?? "^$"));
+  }
+});

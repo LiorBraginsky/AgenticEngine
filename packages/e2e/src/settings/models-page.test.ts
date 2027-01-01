@@ -91,32 +91,13 @@ test("Delete of a download asks in a window over the page: Escape keeps the mode
   expect(removed).toEqual([{ model: id }]);
 }, T);
 
-test("search finds services and models by name, and each leads to its own page", async () => {
-  const e = (engine = await startFull());
-  const s = await modelsPage(e);
-  const { catalog } = (await engineApi<SettingsView>(e, "GET", "/settings")).body;
-  const own = (await engineApi<EngineModelsView>(e, "GET", "/settings/engine-models")).body.models;
-  const here = own.find((m) => m.recommended) ?? own[0]!;
-  const elsewhere = own.find((m) => m.id !== here.id)!;
-  const paid = catalog.providers.find((p) => p.connection === "api-key" && p.keyProvider !== undefined && p.name !== undefined && p.endpoint === undefined)!;
-  const ears = catalog.voiceModels.find((m) => m.stage === "stt" && m.sizeMb > 0 && m.isDefault)!;
-  const lead = { [paid.name!]: paid.name!, "House model": "Thinks", [here.name]: "On this Mac", [elsewhere.name]: "Get more models", [ears.label]: "All voice models" };
-  for (const [typed, title] of Object.entries(lead)) {
-    await s.locator('#settings-sidebar .ds-side-item[data-id="look"]').click();
-    await s.getByPlaceholder("Find a setting").fill(typed.toUpperCase());
-    const found = s.getByRole("option").filter({ hasText: typed }).first();
-    await found.click();
-    expect({ typed, title: await s.getByRole("heading", { level: 1 }).innerText() }).toEqual({ typed, title });
-  }
-}, T);
-
 const isFocused = (at: Locator) => async (): Promise<true | undefined> => (await at.evaluate((n) => n === n.ownerDocument.activeElement)) || undefined;
 
 test("Back from every Get more page of this Mac returns to the button that was pressed, also after a look at the other kind", async () => {
   const e = (engine = await startFull());
   const s = await modelsPage(e);
   await s.locator('[data-service="On this Mac"]').click();
-  for (const [kind, title] of [["think", "Get more models"], ["stt", "All voice models"], ["tts", "All voice models"]] as const) {
+  for (const [kind, title] of [["think", "Get more models"], ["stt", "Get more voice models"], ["tts", "Get more voice models"]] as const) {
     const more = s.locator(`[data-action="more-${kind}"]`);
     await more.click();
     await s.getByRole("heading", { name: title, level: 1 }).waitFor();
@@ -141,6 +122,65 @@ test("a voice delete that Engine refuses keeps the model, and its row says why, 
   await s.waitForResponse((r) => r.url().endsWith("/settings/voice-models") && r.request().method() === "GET");
   await s.waitForResponse((r) => r.url().endsWith("/settings/voice-models") && r.request().method() === "GET");
   expect(await row.getByRole("alert").innerText()).toBe("this model is downloading");
+}, T);
+
+test("a chosen voice service that lost its key stays on Listens, and leads to its own page and back", async () => {
+  const e = (engine = await startFull());
+  const { settings, catalog } = (await engineApi<SettingsView>(e, "GET", "/settings")).body;
+  const paid = catalog.providers.find((p) => p.connection === "api-key" && p.keyProvider !== undefined)!;
+  await fakeVoice(e, { services: [{ id: "northwind", label: "Northwind", hears: true, speaks: true, listsVoices: true, key: "missing", connected: true, keyProvider: paid.keyProvider! }] });
+  await engineApi(e, "PUT", "/settings", { ...settings, voice: { ...settings.voice, mode: "cloud", cloud: { services: ["northwind"], hear: { service: "northwind" } } } });
+  const s = await modelsPage(e);
+  await openInner(s, "listens");
+  const chosen = s.locator('[data-item="service northwind"]:visible');
+  await chosen.getByText("Chosen. Its key is missing.").waitFor();
+  expect(await chosen.getAttribute("aria-pressed")).toBe("true");
+  const fix = s.locator('[name="fix northwind"]:visible');
+  await fix.click();
+  await waitFor("the way back to Listens", async () => (await s.locator("#settings-back").innerText()) === "Listens" || undefined);
+  expect(await s.locator('.st-page[data-tab="service"]').isVisible()).toBe(true);
+  await s.locator("#settings-back").click();
+  await waitFor("the button it came from focused", isFocused(fix));
+}, T);
+
+test("search finds services and models by name, and each leads to its own page", async () => {
+  const e = (engine = await startFull());
+  const s = await modelsPage(e);
+  const { catalog } = (await engineApi<SettingsView>(e, "GET", "/settings")).body;
+  const own = (await engineApi<EngineModelsView>(e, "GET", "/settings/engine-models")).body.models;
+  const here = own.find((m) => m.recommended) ?? own[0]!;
+  const elsewhere = own.find((m) => m.id !== here.id)!;
+  const paid = catalog.providers.find((p) => p.connection === "api-key" && p.keyProvider !== undefined && p.name !== undefined && p.endpoint === undefined)!;
+  const ears = catalog.voiceModels.find((m) => m.stage === "stt" && m.sizeMb > 0 && m.isDefault)!;
+  const system = catalog.voiceModels.find((m) => m.stage === "tts" && m.sizeMb === 0)!;
+  const lead = { [paid.name!]: paid.name!, "House model": "Thinks", [here.name]: "On this Mac", [elsewhere.name]: "Get more models", [ears.label]: "Get more voice models", [system.label]: "Speaks" };
+  for (const [typed, title] of Object.entries(lead)) {
+    await s.locator('#settings-sidebar .ds-side-item[data-id="look"]').click();
+    await s.getByPlaceholder("Find a setting").fill(typed.toUpperCase());
+    const found = s.getByRole("option").filter({ hasText: typed }).first();
+    await found.click();
+    expect({ typed, title: await s.getByRole("heading", { level: 1 }).innerText() }).toEqual({ typed, title });
+  }
+  await waitFor("the voice of macOS focused", async () => (await s.locator(`[data-item="voice ${system.id}"]:visible`).evaluate((n) => n === n.ownerDocument.activeElement)) || undefined);
+}, T);
+
+test("Listens and Speaks open from the band: a choice says beforehand that Voice leaves Easy, is saved, and shows in the Voice tab; the old link to the voice models lands on the new page", async () => {
+  const e = (engine = await startFull({ voice: { enabled: true, mode: "easy", tts: { default: "macos-say", languages: {} } } }));
+  const s = await modelsPage(e);
+  await s.setViewportSize({ width: 640, height: 480 });
+  await openInner(s, "speaks");
+  await s.getByText("Choose another one here and Voice moves to Manual.").and(s.locator(":visible")).waitFor();
+  await s.locator('[data-item="voice macos-say"]:visible').click();
+  const voice = async () => (await engineApi<SettingsView>(e, "GET", "/settings")).body.settings.voice;
+  await waitFor("Manual saved", async () => (await voice()).mode === "manual" || undefined);
+  expect((await voice()).tts.languages.en).toBe("macos-say");
+  expect(await s.locator("#settings-main").evaluate((n) => n.scrollWidth <= n.clientWidth)).toBe(true);
+  await s.locator("#settings-back").click();
+  await waitFor("the row it came from focused", async () => (await s.locator('[data-job="speaks"]').evaluate((n) => n.contains(n.ownerDocument.activeElement))) || undefined);
+  await s.locator('#settings-sidebar .ds-side-item[data-id="voice"]').click();
+  expect(await s.locator('[name="menu speak en"]').innerText()).toContain("macOS system voice");
+  await s.evaluate(`window.__TAURI_INTERNALS__.invoke("plugin:event|emit_to", { target: { kind: "AnyLabel", label: "settings" }, event: "settings://focus", payload: { section: "voice-models" } })`);
+  await s.getByRole("heading", { name: "Get more voice models", level: 1 }).waitFor();
 }, T);
 
 test("the page of this Mac, opened before Engine has read what is here, lists the models once it has", async () => {

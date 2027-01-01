@@ -70,7 +70,7 @@ export interface EngineSettings {
 export type ModelState =
   | { state: "builtin" }
   | { state: "installed"; bytes: number }
-  | { state: "missing"; bytes: number }
+  | { state: "missing"; bytes: number; isCutShort?: true }
   | { state: "queued"; bytes: number }
   | { state: "downloading"; bytes: number }
   | { state: "failed"; bytes: number; detail: string };

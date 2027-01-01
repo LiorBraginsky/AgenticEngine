@@ -60,7 +60,7 @@ function modelTile(s: Screen, side: Side, row: VoiceLanguage): HTMLElement {
         ...(i === 0 && m.id !== current ? { aside: "Recommended" } : {}),
         pick: () => choose(m.id),
       })) }],
-      pinned: [{ id: "all-models", label: "All voice models…", pick: () => s.openLibrary() }],
+      pinned: [{ id: "all-models", label: `${nameOf("voice-models")}…`, pick: () => s.openLibrary(side === "listen" ? "stt" : "tts") }],
     }),
   });
 }

@@ -154,6 +154,7 @@ export function mountEngineModelsPanel(deps: EngineModelsPanelDeps): EngineModel
     el,
     refresh: () => background(load(), "settings/engine-models-panel"),
     search(text): void {
+      if (text === wanted) return;
       wanted = text;
       draw();
     },

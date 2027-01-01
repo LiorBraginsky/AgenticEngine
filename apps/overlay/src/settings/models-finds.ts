@@ -40,7 +40,11 @@ export function findsOf({ known, thinking, go, browse }: FindsDeps): Found[] {
   });
   const voices = view.catalog.voiceModels.map((m): Found => {
     const here = isHere(models?.states[m.id]);
-    return { id: `voice ${m.id}`, name: m.label, where: here ? onMac : whereIs("voice-models"), words: VOICE[m.stage], open: here ? openMac(m.id) : (): void => browse?.(m.stage) };
+    if (m.sizeMb === 0) {
+      const page = m.stage === "stt" ? "listens" : "speaks";
+      return { id: `voice ${m.id}`, name: m.label, where: whereIs(page), words: VOICE[m.stage], open: () => go(page, undefined, { item: `voice ${m.id}` }) };
+    }
+    return { id: `voice ${m.id}`, name: m.label, where: here ? onMac : whereIs("get-voice"), words: VOICE[m.stage], open: here ? openMac(m.id) : (): void => { browse?.(m.stage); go("get-voice", undefined, { item: `voice ${m.id}` }); } };
   });
   return [...services, ...forVoice, ...mine, ...downloads, ...voices];
 }

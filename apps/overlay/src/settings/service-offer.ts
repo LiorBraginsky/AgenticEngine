@@ -16,7 +16,7 @@ const NOT_READ = "Engine can't read this key now.";
 
 const isVoice = (part: Part): boolean => part === "listens" || part === "speaks";
 
-const hasChat = (view: SettingsView, s: VoiceServiceView): boolean => view.catalog.providers.some((p) => p.keyProvider !== undefined && p.keyProvider === s.keyProvider);
+export const hasChat = (view: SettingsView, s: VoiceServiceView): boolean => view.catalog.providers.some((p) => p.keyProvider !== undefined && p.keyProvider === s.keyProvider);
 
 export const voiceServices = ({ view, services }: Known): VoiceServiceView[] => services.filter((s) => s.custom !== true && !hasChat(view, s));
 

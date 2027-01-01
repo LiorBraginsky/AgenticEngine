@@ -1,6 +1,7 @@
 import type { VoiceServiceView } from "@agentic/contracts";
 import { button, icon } from "../../ui/ds.js";
 import { block, h, setting } from "../dom.js";
+import type { VoiceSettings } from "./choices.js";
 import { cloudOf, connect, disconnect, isConnected } from "./cloud-choice.js";
 import { connectForm, startForm, takesNoKey } from "./connect-form.js";
 import type { Screen } from "./live.js";
@@ -11,6 +12,14 @@ const KEY_WORDS: Readonly<Record<VoiceServiceView["key"], string>> = {
   denied: "macOS did not let Engine read its key.",
   unavailable: "Engine can't read the Keychain now.",
 };
+
+export const NOT_IN_ENGINE = "Not available in this version of Engine.";
+
+export function keyProblem(voice: VoiceSettings, service: VoiceServiceView): string {
+  if (service.custom !== true) return KEY_WORDS[service.key];
+  if (!isConnected(voice, service)) return "It is not connected.";
+  return service.key === "missing" || takesNoKey(cloudOf(voice).custom?.baseUrl ?? "") ? "" : KEY_WORDS[service.key];
+}
 
 function abilities(service: VoiceServiceView): string {
   const can = service.hears && service.speaks ? "Hears and speaks" : service.hears ? "Hears only" : "Speaks only";
@@ -57,7 +66,7 @@ function serviceRow(s: Screen, service: VoiceServiceView): HTMLElement {
 function unknownRow(s: Screen, id: string): HTMLElement {
   return h("li", { className: "v-service", attrs: { "data-service": id } }, [h("div", { className: "v-service-head" }, [
     h("span", { className: "v-lead" }, [icon("wave", 18)]),
-    h("div", { className: "v-row-text" }, [h("span", { className: "field-label", text: id }), h("span", { className: "hint", text: "Not available in this version of Engine." })]),
+    h("div", { className: "v-row-text" }, [h("span", { className: "field-label", text: id }), h("span", { className: "hint", text: NOT_IN_ENGINE })]),
     button("Disconnect", { onClick: () => s.edit((voice) => disconnect(voice, id)) }),
   ])]);
 }

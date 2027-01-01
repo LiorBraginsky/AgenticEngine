@@ -186,7 +186,7 @@ test("Listen asks for the sample; an answer without one disables the button with
 test("the way to the voice models closes the page in every mode, and tells no size of its own: On this Mac has the one total", async () => {
   for (const mode of ["easy", "manual", "cloud"] as const) {
     const p = await openVoice({ voice: { mode }, view: { usedBytes: 2_500_000_000 } });
-    expect(p.main().querySelector('[data-setting="voice-models"]')?.textContent).toBe("All voice models");
+    expect(p.main().querySelector('[data-setting="voice-models"]')?.textContent).toBe("Get more voice models");
     expect(p.main().textContent).not.toContain("models take");
     await p.click("all-voice-models");
     expect(p.opened()).toBe(1);
@@ -261,18 +261,18 @@ test("a voice that failed for many languages is named once, under an added one",
   expect(said.map((n) => n.dataset["fallback"])).toEqual(["en"]);
 });
 
-test("All voice models credits the voices that ask for it", async () => {
+test("Get more voice models credits the voices that ask for it", async () => {
   const p = await openVoice({ models: twoVoices });
-  expect(p.library().textContent).not.toContain("Voice credits");
+  expect(p.library().querySelector(".v-credits")?.textContent).not.toContain("Read by a volunteer");
   await p.pick("voice-library", "tts");
-  expect(p.library().querySelector(".v-credits")?.textContent).toBe("Voice one: Read by a volunteer (CC0)");
+  expect([...p.library().querySelectorAll(".v-credits li")].map((n) => n.textContent)).toContain("Voice one: Read by a volunteer (CC0)");
 });
 
-test("All voice models credits the authors of a listening model that asks for it", async () => {
+test("Get more voice models credits the authors of a listening model that asks for it", async () => {
   const p = await openVoice();
   await p.pick("voice-library", "stt");
   const credits = p.library().querySelector(".v-credits")?.textContent;
-  expect(p.library().textContent).toContain("Model credits");
+  expect(p.library().textContent).toContain("Licences and credits");
   for (const author of ["NVIDIA", "Moondream", "Yuri Ihnatov", "CC-BY-4.0"]) expect(credits).toContain(author);
 });
 

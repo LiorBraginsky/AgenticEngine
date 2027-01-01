@@ -1,4 +1,4 @@
-import { addedLanguages, DEFAULT_STT, hearsAtLast, hearsFirst, isKeptLocal, listensWith, recommendedVoice, setListening, speakerIn, voiceMode, type VoiceChoices, type VoiceMode } from "@agentic/contracts";
+import { addedLanguages, DEFAULT_STT, hearsAtLast, hearsFirst, isKeptLocal, listensWith, recommendedVoice, setListening, speakerIn, VOICE_MODELS, voiceMode, type VoiceChoices, type VoiceMode, type VoiceServiceView } from "@agentic/contracts";
 import { byEnglishName, DEFAULT_LANGUAGE } from "../../onboarding/language.js";
 import type { EngineSettings, VoiceLanguage, VoiceModel } from "../types.js";
 
@@ -43,6 +43,29 @@ export function neededModels(voice: VoiceChoices, mode: VoiceMode): Needed {
   const hear = unique([hearsFirst(voice), ...languages.map((l) => hearsAtLast(voice, l))]);
   if (mode === "cloud") return { hear: voice.cloud?.hear === undefined ? hear : [], speak: voice.cloud?.speak === undefined ? speak : unique(languages.filter((l) => isKeptLocal(voice, l)).map((l) => speaksWith(voice, l))) };
   return { hear, speak };
+}
+
+export const BUILT_IN_VOICES: readonly string[] = VOICE_MODELS.filter((m) => m.stage === "tts" && m.sizeMb === 0).map((m) => m.id);
+
+export function newlyNeeded(before: VoiceSettings, after: VoiceSettings): string[] {
+  const needed = (voice: VoiceSettings, mode = voiceMode(voice)): string[] => {
+    const { hear, speak } = neededModels(voice, mode);
+    return [...hear, ...speak, ...(mode === "cloud" && voice.cloud?.speak !== undefined ? [] : BUILT_IN_VOICES)];
+  };
+  const had = [...needed(before), ...needed(before, voiceMode(after))];
+  return unique(needed(after)).filter((id) => !had.includes(id));
+}
+
+export function resumedBy(after: VoiceSettings, cutShort: readonly string[]): string[] {
+  const { hear, speak } = neededModels(after, voiceMode(after));
+  return unique([...hear, ...speak]).filter((id) => cutShort.includes(id));
+}
+
+export function withKnownServices(voice: VoiceSettings, known: readonly Pick<VoiceServiceView, "id" | "hears" | "speaks">[]): VoiceSettings {
+  if (voice.cloud === undefined) return voice;
+  const { hear, speak, ...rest } = voice.cloud;
+  const does = (id: string, job: "hears" | "speaks"): boolean => rest.services.includes(id) && known.some((x) => x.id === id && x[job]);
+  return { ...voice, cloud: { ...rest, ...(hear !== undefined && does(hear.service, "hears") ? { hear } : {}), ...(speak !== undefined && does(speak.service, "speaks") ? { speak } : {}) } };
 }
 
 export const isSpokenByService = (voice: VoiceChoices, lang: VoiceLanguage): boolean =>

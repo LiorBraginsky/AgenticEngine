@@ -2,9 +2,9 @@ import { afterEach, expect, test } from "bun:test";
 import type { VoiceServiceView } from "@agentic/contracts";
 import { pointsIn } from "../ui/tooltip/tooltip.test-util.js";
 import { revisioned } from "./fixtures.test-util.js";
-import { consentFor, FIRST_CHOICE, offerFor, PARTS, type Choice } from "./one-key.js";
+import { movesOf, pressJob } from "./job-switch.js";
+import { consentFor, offerFor, PARTS } from "./one-key.js";
 import { EARS_ONLY, LARK, modelsView, NORTH, service, viewWith } from "./one-key.test-util.js";
-import { movesOf } from "./service-offer.js";
 import { openModels, tick, type ModelsHarness } from "./service-page.test-util.js";
 import type { SettingsView } from "./types.js";
 
@@ -56,22 +56,20 @@ test.each([["Voice on", true], ["Voice off", false]])("no fact of the consent is
     for (let bits = 0; bits < 2 ** PARTS.length; bits++) {
       const view = viewWith({ enabled, ...connected });
       await openNorth(view, services);
-      const on: Choice["on"] = {};
-      for (const [i, part] of PARTS.entries()) {
-        const flip = named(`one-key ${part}`) as HTMLInputElement | null;
-        if (flip?.getAttribute("role") !== "switch") continue;
-        const wanted = (bits & (1 << i)) !== 0;
-        on[part] = wanted;
-        if (flip.checked !== wanted) press(`one-key ${part}`);
-      }
       const k = m.oneKey.known(view);
       const offer = offerFor(k, NORTH)!;
-      const choice = { ...FIRST_CHOICE, on };
-      const { sent, facts, terms } = consentFor(k, offer, choice);
+      const chosen = PARTS.filter((part, i) => offer.can.has(part) && (bits & (1 << i)) !== 0);
+      const { facts, terms } = consentFor(k, offer, chosen);
+      const moves = chosen.flatMap((part) => {
+        const next = structuredClone(view.settings);
+        pressJob(next, k, NORTH, { part, on: true }, { earlier: {}, last: undefined, troubleOf: () => undefined });
+        return movesOf(k, next).facts;
+      });
       const said = everythingSaid();
-      for (const text of [sent, ...facts.map((f) => f.text), ...terms.map((t) => `${t.text} ${t.label} data terms`), ...movesOf(k, NORTH, choice).map((f) => f.text)]) {
+      for (const fact of ["is paid with your key", ...(enabled ? [] : ["Voice is off now. Listening and speaking start when Voice is on."])]) expect(said).toContain(fact);
+      for (const text of [...facts.filter((f) => f.title !== "Before you press").map((f) => f.text), ...terms.map((t) => `${t.text} ${t.label} data terms`), ...moves.map((f) => f.text)]) {
         seen.add(text);
-        expect(said).toContain(text);
+        expect(said).toContain(text.replace(/\.$/, ""));
       }
       closeAll();
     }
@@ -79,28 +77,37 @@ test.each([["Voice on", true], ["Voice off", false]])("no fact of the consent is
   const all = [...seen].join(" ");
   for (const fact of [
     "With your messages go your rules, what Engine remembers about you and your past days, and what it reads to answer, even with Remembers off.",
-    "Tasks and rituals use the model that thinks, so what they read goes there too.", "Nothing changes until you press the button.", "paid with your key", "People may read them.",
-    enabled ? "While Engine listens, words it hears from other people or a TV can go there as text too." : "Voice is off now. Listening and speaking start when Voice is on.",
+    "Tasks and rituals use the model that thinks, so what they read goes there too.", "People may read them.",
+    ...(enabled ? ["While Engine listens, words it hears from other people or a TV can go there as text too."] : []),
   ]) expect(all).toContain(fact);
 });
 
-test("a service that takes over a part this one can't do is named with its data terms before the press", async () => {
-  await openNorth(viewWith({ enabled: true, ...connected }), [DEAF, OTHER]);
+test("a part another service does is named with that service before the press, and the way back names it too", async () => {
+  const lark = { mode: "cloud" as const, cloud: { services: ["lark"], speak: { service: "lark", voice: "l1", name: "Lina" } } };
+  await openNorth(viewWith(lark), [DEAF, OTHER]);
+  const speaks = (): string => page().querySelector('[data-part="speaks"]')!.textContent;
+  expect(speaks()).toContain("Northwind can't speak. Larkspur keeps doing this.");
+  expect(named("one-key speaks")).toBeNull();
+  closeAll();
+  await openNorth(viewWith(lark), [WHOLE, OTHER]);
+  expect(speaks()).toContain("Northwind instead of Larkspur.");
   press("one-key speaks");
-  [...document.querySelectorAll<HTMLElement>('.dd-panel[data-open] [role="option"]')].find((n) => n.textContent.includes("Larkspur"))!.click();
   await tick();
-  expect(page().querySelector('[data-part="speaks"] .field-text > .hint')?.textContent).toBe("Can't speak. Larkspur gets Engine's answers");
-  expect(page().querySelector('[data-note="sent"]')?.textContent).toEndWith("What Engine says aloud goes to Larkspur.");
-  const said = everythingSaid();
-  for (const label of ["Northwind", "Larkspur"]) expect(said).toContain(`${label} data terms`);
+  expect(page().querySelector('[data-part="speaks"] .sp-now')?.textContent).toBe("Off: Larkspur");
 });
 
 test("under a name on the page of a service stand at most six words, and the whole sentence is in its tooltip", async () => {
-  await openNorth(viewWith({ enabled: true }), [DEAF, OTHER]);
-  const lines = [...page().querySelectorAll(".field-text > .hint")].map((n) => n.textContent);
-  expect(lines).toContain("Can't speak. 497 MB to download");
-  expect(lines.filter((l) => l.split(" ").length > 6)).toEqual([]);
-  expect(pointsIn(page().querySelector('[data-part="speaks"]'))[0]?.text).toBe("Northwind can't speak, so this does. 497 MB to download.");
+  const on = { mode: "cloud" as const, cloud: { services: ["north"], hear: { service: "north" }, speak: { service: "north", voice: "v1", name: "Ada" } } };
+  const seen: string[] = [];
+  for (const [voice, services] of [[{}, [DEAF, OTHER]], [{}, [WHOLE]], [on, [WHOLE]]] as const) {
+    await openNorth(viewWith(voice), [...services]);
+    seen.push(...[...page().querySelectorAll(".field-text > .hint")].map((n) => n.textContent));
+    expect(pointsIn(page().querySelector('[data-part="speaks"]'))[0]?.text).not.toBe("");
+    closeAll();
+  }
+  expect(seen).toContain("Can't speak");
+  expect(seen).toContain("Sends answers. Off: 497 MB download");
+  expect(seen.filter((l) => l.split(" ").length > 6)).toEqual([]);
 });
 
 test("the badge of a service: its short note, its terms, or not checked when Engine has neither", async () => {

@@ -162,6 +162,34 @@ test("a service chosen on Listens offers its voice in the same notice, and one U
   expect(await voice()).toEqual(before);
 }, T);
 
+test("a switch on the page of a service saves at once, keeps the focus, is still on after Back, and Undo restores what was there", async () => {
+  const e = (engine = await startFull({ voice: { enabled: true, mode: "easy", tts: { default: "macos-say", languages: {} } } }));
+  const { catalog } = (await engineApi<SettingsView>(e, "GET", "/settings")).body;
+  const paid = catalog.providers.find((p) => p.connection === "api-key" && p.suggestedModels.length > 1)!.keyProvider!;
+  await fakeVoice(e, { services: [{ id: "northwind", label: "Northwind", keyProvider: paid, hears: true, speaks: false, listsVoices: false, key: "present", connected: false }] });
+  const s = await modelsPage(e);
+  await s.setViewportSize({ width: 640, height: 480 });
+  const saved = async () => (await engineApi<SettingsView>(e, "GET", "/settings")).body.settings;
+  const before = await saved();
+  const service = s.locator(`[name="open ${paid}"]`);
+  await service.click();
+  const listens = s.locator('[name="one-key listens"]');
+  await listens.focus();
+  await s.keyboard.press("Space");
+  await s.getByText(/listens now\.$/).waitFor();
+  expect((await saved()).voice).toMatchObject({ mode: "cloud", cloud: { hear: { service: "northwind" } } });
+  expect([await listens.isChecked(), await isFocused(listens)()]).toEqual([true, true]);
+  expect(await s.locator("#settings-main").evaluate((n) => n.scrollWidth <= n.clientWidth)).toBe(true);
+  await s.locator("#settings-back").click();
+  await service.click();
+  await listens.waitFor();
+  expect(await listens.isChecked()).toBe(true);
+  await s.locator('[name="one-key-back"]').press("Enter");
+  await s.getByText("Undone.").waitFor();
+  expect([await saved(), await listens.isChecked()]).toEqual([before, false]);
+  await waitFor("the switch focused", isFocused(listens));
+}, T);
+
 test("search finds services and models by name, and each leads to its own page", async () => {
   const e = (engine = await startFull());
   const s = await modelsPage(e);

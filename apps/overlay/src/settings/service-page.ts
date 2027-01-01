@@ -22,7 +22,7 @@ const SWITCHES: readonly string[] = ["local", "custom", "sign-in", "remote"];
 
 export interface ServicePageDeps {
   api: SettingsApiDeps;
-  oneKey: Pick<OneKey, "draw" | "known" | "hasServices" | "choiceFor">;
+  oneKey: Pick<OneKey, "draw" | "known" | "hasServices">;
   retention: RetentionWatch;
   macModels: HTMLElement;
   open(page: PageId, item?: PageItem): void;
@@ -143,7 +143,7 @@ export function createServicePage({ api, oneKey, retention, macModels, open: ope
     h("div", { className: "field" }, [h("div", { className: "field-text" }, [h("span", { className: "field-label", text: title }), text])]);
 
   function sentParts(v: SettingsView, id: string): HTMLElement[] {
-    const { facts, terms } = whatItGets(oneKey.known(v), id, { choice: oneKey.choiceFor(id), troubleOf });
+    const { facts, terms } = whatItGets(oneKey.known(v), id, troubleOf);
     const plan = planUse(v, id);
     const [condition, state] = [plan === "alone" ? undefined : dataConditionOf(v, id), retention.stateOf(id)];
     const ofKey = (label: string): string => (plan === "with key" && label === serviceAt(v, id).name ? " with your key" : "");

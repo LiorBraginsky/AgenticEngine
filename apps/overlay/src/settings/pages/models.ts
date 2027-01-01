@@ -60,6 +60,8 @@ export const models: SettingsPage = {
       api,
       onModels: (heard) => { speech = heard.speech; band.hear(speech); },
       onChange: () => tell(),
+      openThinks: () => open("thinks"),
+      troubleOf,
       onSaved: () => { refreshMine(); return ctx.controller().load(); },
     });
     let offersFrom: OfferPlace | undefined;

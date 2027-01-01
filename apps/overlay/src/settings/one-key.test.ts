@@ -1,8 +1,11 @@
 import { expect, test } from "bun:test";
 import type { VoiceServiceView } from "@agentic/contracts";
-import { applyOffer, consentFor, doesNow, FIRST_CHOICE, isAsApplied, missingNow, offerFor, partRows, putBack, touchedBy, type Choice, type Known, type Offer } from "./one-key.js";
+import { easyNote, jobRows, saidAfter, type JobRow } from "./job-rows.js";
+import { movesOf, pressJob, seeView, thinksInstead, type Context, type JobPress } from "./job-switch.js";
+import { consentFor, isAsApplied, missingNow, offerFor, PARTS, putBack, touchedBy, type Known, type Offer, type Part } from "./one-key.js";
 import { BIG, EARS_ONLY, LARK, modelsView, NORTH, service, TALKING, uses, viewWith } from "./one-key.test-util.js";
 import type { EngineSettings, SettingsView } from "./types.js";
+import { speakHere } from "./voice/choices.js";
 
 const [OTHER = ""] = TALKING.split(":");
 const known = (view: SettingsView, services: VoiceServiceView[] = [service()], states = {}): Known => ({ view, services, models: modelsView(states) });
@@ -11,14 +14,40 @@ const offerOf = (k: Known): Offer => {
   if (offer === undefined) throw new Error("no offer");
   return offer;
 };
-const choose = (more: Partial<Choice>): Choice => ({ ...FIRST_CHOICE, ...more });
-function applied(k: Known, choice: Choice = FIRST_CHOICE): EngineSettings {
+const NEW: Context = { earlier: {}, last: undefined, troubleOf: () => undefined };
+function pressed(k: Known, press: JobPress, context: Context = NEW): EngineSettings {
   const next = structuredClone(k.view.settings);
-  expect(applyOffer(next, k, offerOf(k), choice)).toBeUndefined();
+  expect(pressJob(next, k, NORTH, press, context)).toBeUndefined();
   return next;
 }
-const lines = (k: Known, choice: Choice = FIRST_CHOICE): Record<string, string> => Object.fromEntries(partRows(k, offerOf(k), choice).map((r) => [r.id, r.line]));
-const options = (k: Known, id: string, choice: Choice = FIRST_CHOICE): string[] | undefined => partRows(k, offerOf(k), choice).find((r) => r.id === id)?.pick?.options.map((o) => o.value);
+const turnOn = (k: Known, ...parts: Part[]): Known => parts.reduce((at, part) => ({ ...at, view: { ...at.view, settings: pressed(at, { part, on: true }) } }), k);
+const rows = (k: Known, context: Context = NEW): JobRow[] => jobRows(k, offerOf(k), PARTS, (press) => {
+  const next = structuredClone(k.view.settings);
+  return pressJob(next, k, NORTH, press, context) === undefined ? next : undefined;
+});
+const row = (k: Known, id: string, context?: Context): JobRow | undefined => rows(k, context).find((r) => r.id === id);
+const told = (k: Known, id: string, context?: Context): string => (row(k, id, context)?.facts ?? []).map((f) => f.text).join(" ");
+
+function windowOf(start: Known) {
+  let k = start;
+  const context: Context = { earlier: {}, last: undefined, troubleOf: () => undefined };
+  const see = (settings: EngineSettings): void => {
+    const view = { ...k.view, settings };
+    seeView(context.earlier, k.view, view);
+    k = { ...k, view };
+  };
+  return {
+    context, see,
+    k: () => k,
+    press(part: Part, on: boolean): EngineSettings {
+      const before = k.view.settings;
+      const next = pressed(k, { part, on }, context);
+      see(next);
+      context.last = { press: { part, on }, touched: touchedBy(before, next) };
+      return next;
+    },
+  };
+}
 
 test("an offer needs a present key that both a talking model and a voice service use", () => {
   const view = viewWith();
@@ -40,17 +69,17 @@ test("a model of the service that is already in My models is offered before the 
 
 test("an offer names the further parts the key can do, and none of them once it does them", () => {
   const k = known(viewWith());
-  const further = (known: Known): string[] => [...offerOf(known).can].filter((p) => p !== "remembers");
+  const further = (at: Known): string[] => [...offerOf(at).can].filter((p) => p !== "remembers");
   expect(further(k)).toStrictEqual(["thinks", "listens", "speaks"]);
   expect(further(known(viewWith(), [EARS_ONLY]))).toStrictEqual(["thinks", "listens"]);
-  const after = known({ ...k.view, settings: applied(k) });
+  const after = turnOn(k, "thinks", "listens", "speaks");
   expect(further(after)).toStrictEqual([]);
-  expect(doesNow(after.view, offerOf(after))).toBe("Thinks, listens and speaks for you.");
+  expect(uses(offerOf(after))).toEqual(["thinks", "listens", "speaks"]);
 });
 
-test("one edit switches thinking, hearing and speaking, and leaves the voice switch, tasks and the rest alone", () => {
+test("switching on thinking, hearing and speaking leaves the voice switch, tasks and the rest alone", () => {
   const k = known(viewWith({ enabled: false, speed: "fast", speakers: { pokka: "uk" } }, { limits: undefined }));
-  const next = applied(k);
+  const next = turnOn(k, "thinks", "listens", "speaks").view.settings;
   const { models, voice, myModels } = next;
   expect(models).toEqual({ brain: BIG, fast: BIG, memory: TALKING });
   expect(myModels?.map((m) => m.ref)).toEqual([TALKING, BIG]);
@@ -59,155 +88,226 @@ test("one edit switches thinking, hearing and speaking, and leaves the voice swi
   for (const key of ["memory", "proactivity", "presence", "hotkeys", "endpoints"] as const) expect(next[key]).toEqual(settings[key]);
 });
 
-test("memory stays with the model that talked before, unless Remembers is on or it had a model of its own", () => {
+test("memory never moves with Thinks, on or off; only its own switch moves it", () => {
   const k = known(viewWith());
-  expect(applied(k).models.memory).toBe(TALKING);
-  expect(applied(k, choose({ on: { remembers: true } })).models.memory).toBe(BIG);
-  expect(applied(k, choose({ on: { thinks: false } })).models).toEqual({ brain: null, fast: null, memory: null });
+  expect(pressed(k, { part: "thinks", on: true }).models.memory).toBe(TALKING);
+  expect(pressed(k, { part: "remembers", on: true }).models).toMatchObject({ brain: null, memory: BIG });
+  expect(pressed(k, { part: "listens", on: true }).models).toEqual({ brain: null, fast: null, memory: null });
   const own = viewWith({}, { models: { brain: null, fast: null, memory: `${OTHER}:small` } });
-  expect(applied(known(own)).models.memory).toBe(`${OTHER}:small`);
+  expect(pressed(known(own), { part: "thinks", on: true }).models.memory).toBe(`${OTHER}:small`);
+  const ours = known(viewWith({}, { models: { brain: BIG, fast: BIG, memory: null }, myModels: [{ ref: TALKING, name: "Sonnet" }, { ref: BIG, name: "North Big" }] }));
+  const off = pressed(ours, { part: "thinks", on: false });
+  expect(off.models).toEqual({ brain: null, fast: null, memory: BIG });
+  const after = { ...ours, view: { ...ours.view, settings: off } };
+  expect(saidAfter(after, offerOf(after), "thinks", false)).toBe("Sonnet thinks now. Northwind still remembers.");
 });
 
-test("with no model that talked before, the list says that memory follows, and names it before the yes", () => {
-  const view = viewWith({}, { agent: "mock" });
-  const k = known(view);
-  expect(lines(k)["remembers"]).toBe("North Big. It follows the model that thinks");
-  expect(consentFor(k, offerOf(k), FIRST_CHOICE).sent).toContain("the talks and facts Engine remembers");
-  expect(applied(k).models.memory).toBe(BIG);
+test("with no model that talked before, memory follows the first one, and the row has no switch then", () => {
+  const after = turnOn(known(viewWith({}, { agent: "mock" })), "thinks");
+  expect(after.view.settings.models).toEqual({ brain: BIG, fast: BIG, memory: null });
+  expect(row(after, "remembers")).toMatchObject({ isUsed: true, short: "Follows the model that thinks" });
+  expect(row(after, "remembers")).not.toHaveProperty("isOn");
+  expect(saidAfter(after, offerOf(after), "thinks", true)).toBe("Northwind thinks and remembers now.");
 });
 
-test("a cloud voice saved long ago does not wake up when only hearing is switched on", () => {
+test("a cloud voice saved long ago does not wake up, and the page says beforehand that it is dropped", () => {
   const cloud = { services: ["north", "lark"], hear: { service: "lark" }, speak: { service: "lark", voice: "l1", name: "Lina" } };
   const k = known(viewWith({ cloud }), [service(), LARK]);
-  expect(applied(k, choose({ on: { speaks: false } })).voice.cloud).toEqual({ services: ["north", "lark"], hear: { service: "north" } });
-  expect(applied(k, choose({ on: { listens: false } })).voice.cloud).toEqual({ services: ["north", "lark"], speak: { service: "north", voice: "v1", name: "Ada" } });
-  expect(applied(known(k.view, [EARS_ONLY, LARK])).voice.cloud).toEqual({ services: ["north", "lark"], hear: { service: "north" } });
+  expect(pressed(k, { part: "listens", on: true }).voice.cloud).toEqual({ services: ["north", "lark"], hear: { service: "north" } });
+  expect(pressed(k, { part: "speaks", on: true }).voice.cloud).toEqual({ services: ["north", "lark"], speak: { service: "north", voice: "v1", name: "Ada" } });
+  expect([row(k, "listens")?.note, row(k, "speaks")?.note]).toEqual(["Listens drops your older choice for Speaks, Lina from Larkspur.", "Speaks drops your older choice for Listens, Larkspur."]);
+  expect(row(turnOn(k, "listens"), "speaks")?.note).toBeUndefined();
 });
 
-test("another cloud service that speaks now keeps speaking when the new one can't or is switched off", () => {
+test("another cloud service keeps the job whose switch nobody pressed", () => {
   const speak = { service: "lark", voice: "l7", name: "Lena" };
   const view = viewWith({ mode: "cloud", cloud: { services: ["lark"], speak } });
-  const deaf = known(view, [EARS_ONLY, LARK]);
-  expect(applied(deaf).voice.cloud).toEqual({ services: ["lark", "north"], hear: { service: "north" }, speak });
-  expect(partRows(deaf, offerOf(deaf), FIRST_CHOICE).find((r) => r.id === "speaks")?.pick?.value).toBe("now");
-  expect(applied(known(view, [service(), LARK]), choose({ on: { speaks: false } })).voice.cloud?.speak).toEqual(speak);
+  for (const services of [[EARS_ONLY, LARK], [service(), LARK]]) {
+    expect(pressed(known(view, services), { part: "listens", on: true }).voice.cloud).toEqual({ services: ["lark", "north"], hear: { service: "north" }, speak });
+  }
 });
 
 test("switching on only the model that thinks changes nothing about the voice", () => {
   const k = known(viewWith({ stt: "parakeet-tdt-0.6b-v3" }));
-  expect(applied(k, choose({ on: { listens: false, speaks: false } })).voice).toEqual(k.view.settings.voice);
+  expect(pressed(k, { part: "thinks", on: true }).voice).toEqual(k.view.settings.voice);
 });
 
-test("a part the service lacks is in the list with the model of Easy, and can be changed there", () => {
-  const k = known(viewWith({ tts: { default: "macos-say", languages: { uk: "macos-say" } } }), [EARS_ONLY, { ...LARK, connected: true }]);
-  k.view.settings.voice.cloud = { services: ["lark"] };
-  const row = partRows(k, offerOf(k), FIRST_CHOICE).find((r) => r.id === "speaks");
-  expect(row).not.toHaveProperty("isOn");
-  expect(row?.pick?.value).toBe("easy");
-  expect(row?.pick?.options.map((o) => o.label)).toEqual(["Pokka", "macOS system voice", "ZONOS3-Mini", "Larkspur"]);
-  expect(applied(k).voice).toMatchObject({ mode: "cloud", tts: { languages: { en: "pokka", uk: "pokka" } } });
-  expect(applied(k, choose({ standIn: { speaks: "model zonos3-mini" } })).voice.tts.languages).toEqual({ en: "zonos3-mini", uk: "zonos3-mini" });
-  const other = choose({ standIn: { speaks: "service lark" } });
-  expect(applied(k, other).voice).toMatchObject({ cloud: { speak: { service: "lark", voice: "l1", name: "Lina" } }, tts: { languages: { uk: "macos-say" } } });
-  const { sent: said, terms } = consentFor(k, offerOf(k), other);
-  expect(said).toContain("What Engine says aloud goes to Larkspur.");
-  expect(terms.map((t) => t.label)).toEqual(["Northwind", "Larkspur"]);
+test("a part the service lacks has no switch, says who does it, and stays with it", () => {
+  const k = known(viewWith({ mode: "manual", tts: { default: "macos-say", languages: { en: "kokoro-en", uk: "holos-uk" } } }), [EARS_ONLY]);
+  expect(row(k, "speaks")).toMatchObject({ short: "Can't speak", isUsed: false, aside: "Kokoro and HolosTTS" });
+  expect(row(k, "speaks")).not.toHaveProperty("isOn");
+  expect(pressed(k, { part: "listens", on: true }).voice.tts).toEqual(k.view.settings.voice.tts);
 });
 
-test("an added language the service does not list has its own line: the service's voice speaks it, and a local one can be picked", () => {
-  const k = known(viewWith({ tts: { default: "macos-say", languages: { en: "pokka", uk: "macos-say", pl: "macos-say" } } }));
-  const rows = partRows(k, offerOf(k), FIRST_CHOICE);
-  expect(rows.map((r) => r.id)).toEqual(["thinks", "listens", "speaks", "uk", "remembers"]);
-  expect(rows[3]).toMatchObject({ title: "Ukrainian", isUnder: true, line: "Northwind doesn't list this language. Its voice speaks it anyway.", pick: { value: "service north" } });
-  expect(options(k, "uk")?.slice(0, 3)).toEqual(["service north", "model pokka", "model holos-uk"]);
-  expect(applied(k).voice.tts).toEqual(k.view.settings.voice.tts);
-  expect(applied(k).voice.cloud).not.toHaveProperty("localLanguages");
-  const kept = applied(k, choose({ languages: { uk: "model holos-uk" } })).voice;
-  expect([kept.tts.languages, kept.cloud?.localLanguages]).toEqual([{ en: "pokka", uk: "holos-uk", pl: "macos-say" }, ["uk"]]);
-  expect(options(k, "uk", choose({ on: { speaks: false } }))).toBeUndefined();
+test("leaving Easy keeps the other job with the model Easy used, and says that Manual gets it too", () => {
+  const k = known(viewWith({ stt: "parakeet-tdt-0.6b-v3", tts: { default: "macos-say", languages: { en: "kokoro-en", uk: "holos-uk" } } }));
+  expect(pressed(k, { part: "speaks", on: true }).voice.stt).toBe("whisper-large-v3-turbo");
+  expect(pressed(k, { part: "listens", on: true }).voice.tts.languages).toEqual({ en: "pokka", uk: "pokka" });
+  expect(told(k, "listens")).toBe("Northwind instead of Whisper large-v3-turbo on this Mac. Voice setup moves from Easy to Cloud. In Voice, Manual will use Pokka too.");
+  expect(easyNote(k, rows(k))).toBe("Listens and Speaks turn Easy off");
+  expect(easyNote(known(viewWith({ mode: "manual" })), rows(k))).toBe("");
 });
 
-test("a language already kept on this Mac stays there and has its line, also when the service lists it, until its voice is picked", () => {
-  const cloud = { services: [], localLanguages: ["uk", "pl"] as ("uk" | "pl")[] };
-  const k = known(viewWith({ tts: { default: "macos-say", languages: { en: "pokka", uk: "holos-uk", pl: "pokka" } }, cloud }));
-  expect([lines(k)["uk"], lines(k)["pl"]]).toEqual(["Northwind doesn't list this language. This speaks it.", "This speaks it"]);
-  expect(applied(k).voice).toMatchObject({ tts: { languages: { uk: "holos-uk", pl: "pokka" } }, cloud: { localLanguages: ["uk", "pl"] } });
-  const back = choose({ languages: { uk: "service north", pl: "service north" } });
-  expect(lines(k, back)["pl"]).toBe("Its voice speaks it");
-  expect(applied(k, back).voice.cloud).not.toHaveProperty("localLanguages");
-});
-
-test("Manual's table is written only where it differs, and the row says so", () => {
-  const same = known(viewWith());
-  expect(applied(same).voice.tts).toEqual(same.view.settings.voice.tts);
-  expect(lines(same)["uk"]).not.toContain("Manual");
-  const other = known(viewWith({ stt: "parakeet-tdt-0.6b-v3", tts: { default: "macos-say", languages: { en: "kokoro-en", uk: "holos-uk" } } }));
-  const local = choose({ languages: { uk: "model pokka" } });
-  expect(lines(other, local)["uk"]).toContain("In Voice, Manual will use it too");
-  expect(applied(other, local).voice.tts.languages).toEqual({ en: "kokoro-en", uk: "pokka" });
-  const onlySpeaks = choose({ on: { listens: false } });
-  expect(lines(other, onlySpeaks)["listens"]).toBe("Northwind instead of Whisper large-v3-turbo on this Mac. Whisper large-v3-turbo on this Mac keeps doing this. In Voice, Manual will use it too.");
-  expect(applied(other, onlySpeaks).voice).toMatchObject({ stt: "whisper-large-v3-turbo" });
-});
-
-test("a part switched off keeps the models a person picked in Manual", () => {
+test("a part switched on keeps the models a person picked in Manual for the other one", () => {
   const k = known(viewWith({ mode: "manual", stt: "parakeet-tdt-0.6b-v3", tts: { default: "macos-say", languages: { en: "kokoro-en", uk: "holos-uk" } } }));
-  expect(applied(k, choose({ on: { listens: false } })).voice.stt).toBe("parakeet-tdt-0.6b-v3");
-  expect(applied(k, choose({ on: { speaks: false } })).voice.tts).toEqual(k.view.settings.voice.tts);
+  expect(pressed(k, { part: "speaks", on: true }).voice.stt).toBe("parakeet-tdt-0.6b-v3");
+  expect(pressed(k, { part: "listens", on: true }).voice.tts).toEqual(k.view.settings.voice.tts);
 });
 
-test("before the yes the list names what goes out, for the parts that are on only", () => {
-  const k = known(viewWith({ enabled: false }));
-  const said = (on: Choice["on"]): string => {
-    const { sent, facts } = consentFor(k, offerOf(k), choose({ on }));
-    return [sent, ...facts.map((f) => f.text)].join(" ");
-  };
-  expect(said({})).toBe("Your messages, your voice and what Engine says aloud will go to Northwind and are paid with your key. With your messages go your rules, what Engine remembers about you and your past days, and what it reads to answer, even with Remembers off. Tasks and rituals use the model that thinks, so what they read goes there too. Voice is off now. Listening and speaking start when Voice is on. Nothing changes until you press the button.");
-  expect(said({ thinks: false, speaks: false })).toStartWith("Your voice will go to Northwind and is paid with your key. Voice is off now.");
-  expect(said({ thinks: false, speaks: false })).not.toContain("remembers about you");
-  expect(said({ remembers: true })).toContain("and what it reads to answer. Tasks and rituals");
-  const talking = known(viewWith({ enabled: true }));
-  expect(consentFor(talking, offerOf(talking), choose({ on: { listens: false } })).facts.map((f) => f.text)).toContain("While Engine listens, words it hears from other people or a TV can go there as text too.");
-  expect(consentFor(talking, offerOf(talking), choose({ on: { thinks: false } })).facts.map((f) => f.text).join(" ")).not.toContain("a TV");
-  const none = consentFor(k, offerOf(k), choose({ on: { thinks: false, listens: false, speaks: false } }));
-  expect([none.sent, none.facts, none.terms]).toEqual(["Nothing is switched on, so nothing goes anywhere.", [], []]);
-  expect(consentFor(k, offerOf(k), FIRST_CHOICE).sent).toBe("Your messages, your voice and what Engine says aloud will go to Northwind and are paid with your key.");
-  expect(consentFor(k, offerOf(k), FIRST_CHOICE).terms).toEqual([{ label: "Northwind", text: "Northwind keeps recordings for 9 days.", at: "https://north.invalid/data" }]);
+test("a language the service does not list is named before the press, and then has its own row with a list", () => {
+  const k = known(viewWith({ tts: { default: "macos-say", languages: { en: "pokka", uk: "macos-say", pl: "macos-say" } } }));
+  expect(row(k, "speaks")?.short).toBe("Sends Engine's answers. Ukrainian not listed");
+  const on = turnOn(k, "speaks");
+  expect(rows(on).map((r) => r.id)).toEqual(["thinks", "listens", "speaks", "uk", "remembers"]);
+  expect(row(on, "uk")).toMatchObject({ title: "Ukrainian", short: "Not listed. Its voice speaks it", pick: { value: "service" } });
+  expect(row(on, "uk")?.pick?.options.slice(0, 3).map((o) => o.value)).toEqual(["service", "here pokka", "here holos-uk"]);
+  speakHere(on.view.settings.voice, "uk", "holos-uk");
+  expect(row(on, "uk")).toMatchObject({ short: "Not listed. This speaks it", pick: { value: "here holos-uk" } });
 });
 
-test("what the key does now is read from the settings, and waits for Voice to be on", () => {
+test("a language already kept on this Mac stays there when Speaks goes on, also when the service lists it", () => {
+  const cloud = { services: [], localLanguages: ["uk", "pl"] as ("uk" | "pl")[] };
+  const k = known(viewWith({ mode: "manual", tts: { default: "macos-say", languages: { en: "pokka", uk: "holos-uk", pl: "pokka" } }, cloud }));
+  const on = turnOn(k, "speaks");
+  expect(on.view.settings.voice).toMatchObject({ tts: { languages: { uk: "holos-uk", pl: "pokka" } }, cloud: { localLanguages: ["uk", "pl"] } });
+  expect([row(on, "uk")?.short, row(on, "pl")?.short]).toEqual(["Not listed. This speaks it", "This speaks it"]);
+});
+
+test("switched off right after on, a job and all it moved are as before, Easy and older picks of Manual included", () => {
+  for (const part of PARTS) {
+    const start = viewWith({ stt: "parakeet-tdt-0.6b-v3", tts: { default: "macos-say", languages: { en: "kokoro-en", uk: "holos-uk" } } });
+    const w = windowOf(known(start));
+    w.press(part, true);
+    w.press(part, false);
+    expect(JSON.parse(JSON.stringify(w.k().view.settings))).toEqual(JSON.parse(JSON.stringify(start.settings)));
+  }
+});
+
+test("switched off later, each job goes back to what did it before, and with no service left the voice setup does too", () => {
+  const w = windowOf(known(viewWith()));
+  w.press("listens", true);
+  w.press("speaks", true);
+  expect(w.press("listens", false).voice).toMatchObject({ mode: "cloud", stt: "whisper-large-v3-turbo", cloud: { services: ["north"], speak: { service: "north" } } });
+  expect(w.press("speaks", false).voice).toMatchObject({ mode: "easy", cloud: { services: ["north"] } });
+  const speak = { service: "lark", voice: "l7", name: "Lena" };
+  const cloud = windowOf(known(viewWith({ mode: "cloud", cloud: { services: ["lark"], hear: { service: "lark" }, speak } }), [service(), { ...LARK, connected: true }]));
+  cloud.press("speaks", true);
+  cloud.press("listens", true);
+  expect(cloud.press("speaks", false).voice.cloud).toEqual({ services: ["lark", "north"], hear: { service: "north" }, speak });
+});
+
+test("a window that does not know what did the job before gives it to the models of Manual on this Mac", () => {
+  const cloud = { services: ["north"], hear: { service: "north" }, speak: { service: "north", voice: "v1", name: "Ada" } };
+  const k = known(viewWith({ mode: "cloud", stt: "parakeet-tdt-0.6b-v3", tts: { default: "macos-say", languages: { en: "kokoro-en", uk: "holos-uk" } }, cloud }));
+  expect(pressed(k, { part: "listens", on: false }).voice).toEqual({ ...k.view.settings.voice, cloud: { services: ["north"], speak: cloud.speak } });
+  expect(pressed(k, { part: "speaks", on: false }).voice).toEqual({ ...k.view.settings.voice, cloud: { services: ["north"], hear: cloud.hear } });
+});
+
+test("a service that lost its key meanwhile does not get its job back: this Mac does it", () => {
+  const lark = { ...LARK, connected: true };
+  const start = known(viewWith({ mode: "cloud", cloud: { services: ["lark"], hear: { service: "lark" } } }), [service(), lark]);
+  const w = windowOf(start);
+  w.press("listens", true);
+  const now = { ...w.k(), services: [service(), { ...lark, key: "missing" as const }] };
+  expect(row(now, "listens", w.context)?.aside).toBe("Off: Whisper large-v3-turbo");
+  expect(pressed(now, { part: "listens", on: false }, w.context).voice.cloud).toEqual({ services: ["lark", "north"] });
+});
+
+test("Thinks goes back to the model before, else to another of My models that can answer, else nowhere", () => {
+  const mine = [{ ref: TALKING, name: "Sonnet" }, { ref: `${OTHER}:small`, name: "Small" }, { ref: BIG, name: "North Big" }];
+  const w = windowOf(known(viewWith({}, { models: { brain: `${OTHER}:small`, fast: null, memory: null }, myModels: mine })));
+  w.press("thinks", true);
+  w.press("listens", true);
+  expect(row(w.k(), "thinks", w.context)?.aside).toBe("Off: Small");
+  expect(w.press("thinks", false).models).toMatchObject({ brain: `${OTHER}:small`, memory: `${OTHER}:small` });
+  const k = known(viewWith({}, { models: { brain: BIG, fast: BIG, memory: null }, myModels: mine }));
+  expect(thinksInstead(k.view, NORTH, NEW)?.ref).toBe(TALKING);
+  for (const spoil of [{ troubleOf: () => "key_refused" as const }, { troubleOf: () => "no_credit" as const }]) expect(thinksInstead(k.view, NORTH, { ...NEW, ...spoil })).toBeUndefined();
+  for (const state of ["missing", "denied", "unavailable"] as const) {
+    const view = { ...k.view, status: { ...k.view.status, keys: k.view.status.keys.map((key) => (key.provider === NORTH ? key : { ...key, state })) } };
+    const next = structuredClone(view.settings);
+    expect(pressJob(next, { ...k, view }, NORTH, { part: "thinks", on: false }, NEW)).toContain("No other model can answer you");
+    expect(next).toEqual(view.settings);
+    expect(row({ ...k, view }, "thinks")).toMatchObject({ isOn: true, aside: "Off: choose another model" });
+  }
+});
+
+test("put back by the switch never ends with a model that can't answer, even right after the press", () => {
+  const w = windowOf(known(viewWith({}, { myModels: [{ ref: TALKING, name: "Sonnet" }] })));
+  w.press("thinks", true);
+  const view = { ...w.k().view, status: { ...w.k().view.status, keys: w.k().view.status.keys.map((key) => (key.provider === NORTH ? key : { ...key, state: "missing" as const })) } };
+  expect(row({ ...w.k(), view }, "thinks", w.context)?.aside).toBe("Off: choose another model");
+});
+
+test("Remembers goes to Same as talking, or to what remembered before when the service thinks by now", () => {
+  const ours = known(viewWith({}, { models: { brain: null, fast: null, memory: BIG } }));
+  expect(pressed(ours, { part: "remembers", on: false }).models.memory).toBeNull();
+  const w = windowOf(known(viewWith()));
+  w.press("remembers", true);
+  w.press("thinks", true);
+  expect(w.press("remembers", false).models).toMatchObject({ brain: BIG, memory: TALKING });
+  const both = known(viewWith({}, { models: { brain: BIG, fast: BIG, memory: BIG } }));
+  expect([row(both, "remembers")?.aside, told(both, "remembers")]).toEqual(["Off: follows Thinks", "Memory follows the model that thinks, so Northwind still remembers."]);
+  const after = { ...both, view: { ...both.view, settings: pressed(both, { part: "remembers", on: false }) } };
+  expect(saidAfter(after, offerOf(after), "remembers", false)).toBe("Northwind still remembers. Memory follows the model that thinks.");
+});
+
+test("a download a press starts stands in the row before it, with its size, on and off", () => {
+  const gone = { state: "missing" as const, bytes: 0 };
+  const helper = known(viewWith({ mode: "manual" }), [service()], { "ear-helper": gone });
+  expect([row(helper, "listens")?.short, told(helper, "listens")]).toEqual(["Sends voice. 10 MB to download", "Northwind instead of Whisper large-v3-turbo on this Mac. Engine will download 10 MB, and Engine will not hear you until then. Voice setup moves from Manual to Cloud."]);
+  const states = { "whisper-large-v3-turbo": gone, pokka: gone };
+  const on = known(turnOn(known(viewWith()), "listens", "speaks").view, [service()], states);
+  expect([row(on, "listens")?.short, row(on, "speaks")?.short]).toEqual(["Sends voice. Off: 1.6 GB download", "Sends answers. Off: 497 MB download"]);
+  expect(told(on, "listens")).toContain("Engine will download 1.6 GB, and Engine will not hear you until then.");
+  const cannot = { ...on, models: { ...on.models!, canDownload: false } };
+  expect(told(cannot, "listens")).toContain("1.6 GB is not on this Mac. Until you download it, Engine will not hear you.");
+});
+
+test("before the first key the page names what goes out, and that nothing changes until the press", () => {
   const k = known(viewWith({ enabled: false }));
-  const after = known({ ...k.view, settings: applied(k) });
-  expect(doesNow(after.view, offerOf(after))).toBe("Thinks for you. Listens and speaks when Voice is on.");
+  const { sent, facts, terms } = consentFor(k, offerOf(k), ["thinks"]);
+  expect([sent, ...facts.map((f) => f.text)].join(" ")).toBe("Your messages will go to Northwind and are paid with your key. With your messages go your rules, what Engine remembers about you and your past days, and what it reads to answer, even with Remembers off. Tasks and rituals use the model that thinks, so what they read goes there too. Nothing changes until you press the button.");
+  expect(terms).toEqual([{ label: "Northwind", text: "Northwind keeps recordings for 9 days.", at: "https://north.invalid/data" }]);
+  const both = consentFor(known(viewWith()), offerOf(k), ["thinks", "remembers"]);
+  expect(both.sent).toBe("Your messages and the talks and facts Engine remembers will go to Northwind and are paid with your key.");
+  expect(both.facts.map((f) => f.text)).toContain("While Engine listens, words it hears from other people or a TV can go there as text too.");
+});
+
+test("the notice after a press says what does the job, and that it waits while Voice is off", () => {
+  const after = turnOn(known(viewWith({ enabled: false })), "thinks", "listens");
+  expect([saidAfter(after, offerOf(after), "thinks", true), saidAfter(after, offerOf(after), "listens", true)]).toEqual(["Northwind thinks now.", "Northwind listens when Voice is on."]);
   after.view.settings.voice.mode = "easy";
   expect(uses(offerOf(after))).toEqual(["thinks"]);
 });
 
-test("a model that is forced from outside is not offered, and the row says why", () => {
+test("a model that is forced from outside has no switch, and the row says why", () => {
   const view = viewWith();
   view.status.overriddenByEnv = ["AGENTIC_MODEL_BRAIN"];
   const k = known(view);
-  expect(partRows(k, offerOf(k), FIRST_CHOICE)[0]).toEqual({ id: "thinks", title: "Thinks", short: "An environment variable decides this", line: "AGENTIC_MODEL_BRAIN is set on this Mac, so it decides which model answers" });
-  expect(applied(k).models).toEqual(view.settings.models);
+  expect(row(k, "thinks")).toMatchObject({ short: "An environment variable decides this", facts: [{ title: "Why", text: "AGENTIC_MODEL_BRAIN is set on this Mac, so it decides which model answers." }] });
+  expect(row(k, "thinks")).not.toHaveProperty("isOn");
 });
 
-test("a stand-in that is not on this Mac shows its size before, and until it is there the macOS voice is named", () => {
+test("a voice that is not on this Mac is named with the macOS voice that speaks until then, in Easy too", () => {
   const states = { pokka: { state: "missing" as const, bytes: 0 } };
-  const k = known(viewWith(), [service()], states);
-  const local = choose({ languages: { uk: "model pokka" } });
-  expect(lines(k, local)["uk"]).toBe("Northwind doesn't list this language. This speaks it. 497 MB to download.");
-  const byService = known({ ...k.view, settings: applied(k) }, [service()], states);
-  expect(missingNow(byService, offerOf(byService))).toEqual([]);
-  const after = known({ ...k.view, settings: applied(k, local) }, [service()], states);
-  expect(missingNow(after, offerOf(after)).map((m) => [m.text, m.ids])).toEqual([["Pokka is not on this Mac yet, so the macOS voice speaks Ukrainian.", ["pokka"]]]);
-  expect(missingNow(known(after.view), offerOf(after))).toEqual([]);
+  const on = turnOn(known(viewWith(), [service()], states), "speaks");
+  expect(missingNow(on, offerOf(on))).toEqual([]);
+  speakHere(on.view.settings.voice, "uk", "pokka");
+  expect(missingNow(on, offerOf(on)).map((m) => [m.text, m.ids])).toEqual([["Pokka is not on this Mac yet, so the macOS voice speaks Ukrainian.", ["pokka"]]]);
+  expect(missingNow(known(viewWith({ tts: { default: "macos-say", languages: { en: "kokoro-en", uk: "holos-uk" } } }), [service()], states), { uses: new Set(["speaks"]) }).map((m) => m.ids)).toEqual([["pokka"]]);
+});
+
+test("a press names every other setting it changes", () => {
+  const k = known(viewWith());
+  expect(movesOf(k, pressed(k, { part: "thinks", on: true })).facts.map((f) => f.text)).toEqual(["Memory stays with claude-sonnet-4-6. Its setting changes from Same as talking to claude-sonnet-4-6.", "North Big joins My models."]);
 });
 
 test("put back restores exactly what was there, and is offered only while nothing it touched has changed", () => {
   const k = known(viewWith({ stt: "parakeet-tdt-0.6b-v3", tts: { default: "macos-say", languages: { uk: "holos-uk" } }, cloud: { services: ["lark"], speak: { service: "lark", voice: "l1", name: "Lina" } } }));
   delete k.view.settings.voice.mode;
   const before = structuredClone(k.view.settings);
-  const after = applied(k);
+  const after = turnOn(k, "thinks", "listens", "speaks").view.settings;
   const touched = touchedBy(before, after);
   expect(isAsApplied(after, touched)).toBe(true);
   expect(isAsApplied({ ...after, voice: { ...after.voice, speed: "slow" } }, touched)).toBe(true);

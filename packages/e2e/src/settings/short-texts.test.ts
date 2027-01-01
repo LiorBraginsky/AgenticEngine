@@ -1,7 +1,7 @@
 import { afterAll, afterEach, expect, test } from "bun:test";
 import type { EngineSettings } from "@agentic/contracts";
 import type { Page } from "playwright-core";
-import { CLEANUP_LIMIT_MS, closeBrowser, type Engine } from "../harness.js";
+import { CLEANUP_LIMIT_MS, closeBrowser, type Engine, settled } from "../harness.js";
 import { startFull } from "./full-settings.js";
 
 const T = 60_000;
@@ -100,5 +100,6 @@ test("the line under Summarise my days says who reads the days while it is off, 
   await row.getByRole("switch", { name: "Summarise my days", exact: true }).click();
   await row.getByText("Turning off erases the current page", { exact: true }).waitFor();
   await s.locator("[data-toast]").getByText("Saved", { exact: true }).waitFor();
+  await settled(s);
   expect(await explained(s, "Summarise my days")).toContain("Your AI gets your conversations");
 }, T);

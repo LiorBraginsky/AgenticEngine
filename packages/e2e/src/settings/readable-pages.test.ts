@@ -1,7 +1,7 @@
 import { afterAll, afterEach, expect, test } from "bun:test";
 import type { Page } from "playwright-core";
 import { PAGE_IDS, tabOf, type PageId } from "../../../../apps/overlay/src/settings/page-list.js";
-import { CLEANUP_LIMIT_MS, closeBrowser, settled, type Engine } from "../harness.js";
+import { CLEANUP_LIMIT_MS, closeBrowser, settled, waitFor, type Engine } from "../harness.js";
 import { openInner, startFull } from "./full-settings.js";
 
 const T = 90_000;
@@ -18,7 +18,9 @@ afterEach(async () => {
 }, CLEANUP_LIMIT_MS);
 afterAll(async () => { await closeBrowser(); });
 
-const UNDER_A_NAME = ".hint, .ds-press-sub, .ds-row-sub, .mem-section-sub";
+const UNDER_A_NAME = ".hint, .ds-press-sub, .ds-row-sub, .mem-section-sub, .lm-name small, .us-name small, .cx-about > .cx-note, .cx-about > .cx-hint, .cx-catalog-desc";
+
+const FILLED = ".ds-btn-primary, .cx-signin";
 
 const LOOK = `(() => {
   const main = document.getElementById("settings-main");
@@ -39,10 +41,12 @@ const LOOK = `(() => {
     return boxes.some((b) => b.top >= boxes[0].bottom - 2);
   };
   const under = [...main.querySelectorAll(${JSON.stringify(UNDER_A_NAME)})].filter((n) => seen(n) && words(n) !== "");
-  const filled = [...main.querySelectorAll(".ds-btn-primary")].filter(seen).map(words);
-  return { seen: under.length, wrapped: under.filter(wraps).map((n) => words(n).slice(0, 40).trim()), filled: filled.length > 1 ? filled : [] };
+  const filled = [...main.querySelectorAll(${JSON.stringify(FILLED)})].filter(seen).map(words);
+  return { seen: under.length, wrapped: under.filter(wraps).map((n) => words(n).slice(0, 40).trim()), filled: filled.length > 1 ? [...new Set(filled)] : [] };
 })()`;
 interface Found { seen: number; wrapped: string[]; filled: string[] }
+const LOADED: Partial<Record<PageId, number>> = { "get-models": 8, "add-for-tasks": 8 };
+
 async function openSettings(settings: Record<string, unknown> = {}): Promise<Page> {
   const e = (engine = await startFull(settings));
   const s = await e.open("settings", "settings.html");
@@ -55,7 +59,10 @@ async function look(s: Page, id: PageId): Promise<Found> {
   await s.locator(`#settings-sidebar .ds-side-item[data-id="${tabOf(id)}"]`).click();
   if (id !== tabOf(id)) await openInner(s, id);
   await settled(s);
-  return (await s.evaluate(LOOK)) as Found;
+  return waitFor(`the lines of the page ${id}`, async () => {
+    const found = (await s.evaluate(LOOK)) as Found;
+    return found.seen >= (LOADED[id] ?? 0) ? found : undefined;
+  });
 }
 
 type Places = Record<string, string[]>;
@@ -65,7 +72,7 @@ const OLD_LONG: Places = {
   permissions: ["Runs without protection and doesn’t ask,"],
 };
 const OLD_FILLED: Places = {
-  "get-voice": ["Download", "Download", "Download"],
+  "get-voice": ["Download"],
 };
 
 const placed = (all: Record<string, string[]>): Places => Object.fromEntries(Object.entries(all).filter(([, texts]) => texts.length > 0));
@@ -80,7 +87,7 @@ test("a line under a name stays one line at 960 px and a page has one filled but
     if (!EXPLAINS.includes(id)) wrapped[id] = found.wrapped;
     filled[id] = found.filled;
   }
-  expect(seen).toBeGreaterThan(60);
+  expect(seen).toBeGreaterThan(100);
   expect(placed(wrapped)).toEqual(OLD_LONG);
   expect(placed(filled)).toEqual(OLD_FILLED);
 }, T);

@@ -76,6 +76,7 @@ const ROWS = [
 
 test("the chart says each day to the pointer and to the keyboard, the list tells the same numbers, and it all fits a small window", async () => {
   const e = (engine = await Engine.start());
+  await e.context.clock.setFixedTime(NOW);
   const asked: (string | null)[] = [];
   await e.context.route((u) => u.pathname === "/settings/usage", (route) => {
     asked.push(new URL(route.request().url()).searchParams.get("by"));
@@ -118,6 +119,7 @@ test("the chart says each day to the pointer and to the keyboard, the list tells
 
 test("the list keeps the day and the sum in sight in a narrow window, and every day of the month is on the page", async () => {
   const e = (engine = await Engine.start());
+  await e.context.clock.setFixedTime(NOW);
   const days = new Date(NOW.getFullYear(), NOW.getMonth() + 1, 0).getDate();
   const names = ["claude-sonnet-5-5", "claude-opus-5-6", "claude-haiku-5-5", "a-model-with-a-long-name", "gpt-6-luna", "gemini-neon", "grok-5"];
   const rows = Array.from({ length: days }, (_, i) => names.map((model, n) => row(new Date(NOW.getFullYear(), NOW.getMonth(), i + 1), model, (["task", "conversation", "memory"] as const)[n % 3]!, 107.25 - n)))

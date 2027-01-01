@@ -1,7 +1,7 @@
 import { DEFAULT_STT, recommendedVoice, voiceMode, type MyModel, type VoiceMode, type VoiceServiceView } from "@agentic/contracts";
 import { formatSize } from "../onboarding/language.js";
 import type { TroubleOf } from "./answers-now.js";
-import { keyOf, myModels, talkingRef, talkWith } from "./my-models.js";
+import { keyOf, myModels, pausedText, talkingRef, talkWith } from "./my-models.js";
 import { DOES, helpersOf, isAsApplied, labelOf, PARTS, putBack, rememberingNow, same, serviceNow, thinkingNow, type Fact, type Known, type Offer, type Part, type Touched, type VoicePart } from "./one-key.js";
 import { nameIn, offerOf, whyMute } from "./service-offer.js";
 import { addServer, SERVER_TAKEN, serverOf } from "./setup-servers.js";
@@ -34,7 +34,7 @@ export interface Context {
   troubleOf: TroubleOf;
 }
 
-function voiceWork(voice: VoiceSettings, part: VoicePart): unknown {
+export function voiceWork(voice: VoiceSettings, part: VoicePart): unknown {
   const languages = tableLanguages(voice);
   if (part === "speaks") return languages.map((l) => (isSpokenByService(voice, l) ? voice.cloud?.speak : modelHere(voice, "tts", l)));
   const service = voiceMode(voice) === "cloud" ? cloudOf(voice).hear : undefined;
@@ -45,6 +45,7 @@ export function takenBack(now: EngineSettings, { parts, touched }: Change): Engi
   if (!isAsApplied(now, touched)) return undefined;
   const back = structuredClone(now);
   putBack(back, touched);
+  if (back.myModels?.some((m) => m.paused === true && [back.models.brain, back.models.memory].includes(m.ref)) === true) return undefined;
   return VOICE_PARTS.every((p) => parts.includes(p) || same(voiceWork(now.voice, p), voiceWork(back.voice, p))) ? back : undefined;
 }
 
@@ -80,7 +81,7 @@ function thinkWith(next: EngineSettings, view: SettingsView, model: MyModel): st
 
 const ownerOf = (view: SettingsView, ref: string): string => keyOf(view, ref)?.provider ?? ref;
 
-function doerId(view: SettingsView, part: Part, settings = view.settings): string {
+export function doerId(view: SettingsView, part: Part, settings = view.settings): string {
   if (part === "listens" || part === "speaks") return (voiceMode(settings.voice) === "cloud" ? cloudOf(settings.voice)[part === "listens" ? "hear" : "speak"]?.service : undefined) ?? "";
   const now = { ...view, settings };
   const ref = part === "thinks" ? thinkingNow(now) : rememberingNow(now);
@@ -145,6 +146,7 @@ function leaveCloud(voice: VoiceSettings, before: VoiceMode | undefined): void {
 function switchOn(next: EngineSettings, { view }: Known, offer: Offer, part: Part): string | undefined {
   if (part === "listens" || part === "speaks") voiceOn(next.voice, offer, part);
   else if (offer.model === undefined) return NOT_READ;
+  else if (offer.model.paused === true) return pausedText(offer.model.name);
   else if (part === "remembers") next.models.memory = offer.model.ref;
   else return thinkWith(next, view, offer.model);
   return undefined;

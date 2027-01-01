@@ -307,3 +307,10 @@ test("seeing the screen: absent until the person chooses, kept as saved, and a b
   expect("seeScreen" in defaultSettings()).toBe(false);
   expect([seen(true), seen(false), seen("on"), seen(null)]).toStrictEqual([["voice", true], ["voice", false], ["voice", false], ["voice", false]]);
 });
+
+test("my models: both marks are kept as saved, and a file without them stays without", () => {
+  const list = [{ ref: "anthropic:claude-haiku-5-5", name: "Haiku", tasks: false }, { ref: "anthropic:claude-opus-5-5", name: "Opus", paused: true }, { ref: "anthropic:claude-sonnet-5-5", name: "Sonnet" }];
+  const kept = parseSettings({ myModels: list });
+  expect(kept.ok && kept.value.myModels).toStrictEqual(list);
+  expect(parseSettings({ myModels: [{ ref: "anthropic:claude-haiku-5-5", name: "Haiku", paused: "yes" }] }).ok).toBe(false);
+});

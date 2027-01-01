@@ -3,7 +3,7 @@ import { LANGUAGE_PACKS } from "../onboarding/language.js";
 import { rankFor } from "../onboarding/model-rank.js";
 import type { DropdownOption } from "../ui/index.js";
 import { downloadsFor, movesOf, type JobPress } from "./job-switch.js";
-import { BRAIN_VAR } from "./my-models.js";
+import { BRAIN_VAR, pausedText } from "./my-models.js";
 import { DOES, doerOf, followsThinking, isForced, labelOf, MEMORY_VAR, PARTS, serviceNow, speechGoesTo, type Fact, type Known, type Offer, type Part, type VoicePart } from "./one-key.js";
 import { offerOf, partsOnPlan } from "./service-offer.js";
 import type { EngineSettings, VoiceLanguage } from "./types.js";
@@ -113,6 +113,7 @@ function rowFor(k: Known, offer: Offer, part: Part, simulate: Simulate): JobRow 
   if (isVoicePart(part) && !isUsed && !DOES[part](view.settings.voice, offer.service)) {
     return { ...plain, short: capital(LACKS[part]), facts: [{ title: "Why", text: `${offer.service.label} ${LACKS[part]}. ${now ?? ""} keeps doing this.` }] };
   }
+  if (!isUsed && !isVoicePart(part) && offer.model?.paused === true) return { ...plain, short: "Paused", facts: [{ title: "Why", text: pausedText(offer.model.name) }] };
   if (part === "remembers" && followsThinking(view, offer)) return { ...plain, short: "Follows the model that thinks", facts: [{ title: "Now", text: `${now ?? ""}. Choose another model in Memory.` }] };
   return switchRow(k, offer, part, simulate);
 }

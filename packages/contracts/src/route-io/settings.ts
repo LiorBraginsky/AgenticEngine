@@ -39,6 +39,15 @@ export interface MyModel {
   ref: string;
   name: string;
   tools?: boolean;
+  tasks?: boolean;
+  paused?: boolean;
+}
+
+export type NoTasks = "paused" | "off";
+
+export function whyNoTasks(model: Pick<MyModel, "tasks" | "paused"> | undefined): NoTasks | undefined {
+  if (model?.paused === true) return "paused";
+  return model?.tasks === false ? "off" : undefined;
 }
 
 export interface EngineSettings {

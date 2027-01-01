@@ -1,8 +1,10 @@
-import type { SettingsView, TaskModel, TaskRow } from "@agentic/contracts";
-import { modelRows, serviceMark, serviceOf } from "../settings/model-service.js";
+import { whyNoTasks, type NoTasks, type SettingsView, type TaskModel, type TaskRow } from "@agentic/contracts";
+import { modelRows, serviceMark, serviceOf, type ModelRow } from "../settings/model-service.js";
+import { workText } from "../settings/model-state.js";
 import type { DropdownOption } from "../ui/index.js";
 
 const MARK_SIZE = 18;
+const RESTS: Readonly<Record<NoTasks, string>> = { paused: "The model of this task is paused. Resume it in Settings, Models.", off: "The model of this task is off for tasks. Add it in Settings, Models, Tasks." };
 
 export type AiOption = DropdownOption & { lead: Element };
 
@@ -10,14 +12,22 @@ export interface TaskAis {
   refresh(): Promise<void>;
   learn(tasks: readonly TaskRow[]): Promise<boolean>;
   mark(model: TaskModel): Element;
+  whyNone(ref: string): NoTasks | undefined;
   options(current: TaskModel, tasks: readonly TaskRow[]): AiOption[];
 }
 
-function stateOf(ref: string, talks: boolean, problem: string | undefined, tasks: readonly TaskRow[]): string | undefined {
-  const working = tasks.filter((t) => t.status === "working" && t.model?.ref === ref).length;
+function stateOf({ ref, inUse, problem, ...marks }: ModelRow, tasks: readonly TaskRow[]): string | undefined {
   if (problem !== undefined) return problem;
-  if (talks) return "Answers you";
-  return working === 0 ? undefined : `${working} ${working === 1 ? "task" : "tasks"} now`;
+  const why = whyNoTasks(marks);
+  if (why !== undefined) return why === "paused" ? "Paused" : "Off for tasks";
+  return inUse ? "Answers you" : workText(tasks, ref);
+}
+
+export async function restsText(ais: Pick<TaskAis, "refresh" | "whyNone">, { model }: TaskRow, said: string): Promise<string | undefined> {
+  if (model === undefined) return undefined;
+  await ais.refresh();
+  const why = ais.whyNone(model.ref);
+  return why === undefined ? undefined : `${said} ${RESTS[why]}`;
 }
 
 export function taskAis(load: () => Promise<SettingsView | undefined>): TaskAis {
@@ -39,6 +49,7 @@ export function taskAis(load: () => Promise<SettingsView | undefined>): TaskAis 
   return {
     refresh,
     mark,
+    whyNone: (ref) => whyNoTasks(view?.settings.myModels?.find((m) => m.ref === ref)),
     async learn(tasks) {
       const fresh = tasks.flatMap(({ model }) => (model === undefined || known.has(model.ref) ? [] : [model.ref]));
       if (fresh.length === 0) return false;
@@ -51,10 +62,11 @@ export function taskAis(load: () => Promise<SettingsView | undefined>): TaskAis 
     options(current, tasks) {
       const mine = view === undefined ? [] : modelRows(view);
       const own = mine.some((m) => m.ref === current.ref) ? [] : [{ value: current.ref, label: current.name, lead: mark(current), ...(current.service === null ? {} : { note: current.service }) }];
-      return [...own, ...mine.map(({ ref, name, service, inUse, problem }) => {
-        const state = stateOf(ref, inUse, problem, tasks);
+      return [...own, ...mine.map((m) => {
+        const { ref, name, service, problem } = m;
+        const state = stateOf(m, tasks);
         return {
-          value: ref, label: name, note: service.name, lead: serviceMark(service, MARK_SIZE), disabled: problem !== undefined && ref !== current.ref,
+          value: ref, label: name, note: service.name, lead: serviceMark(service, MARK_SIZE), disabled: (problem ?? whyNoTasks(m)) !== undefined && ref !== current.ref,
           ...(state === undefined ? {} : { aside: state }),
         };
       })];

@@ -91,3 +91,11 @@ test("with no model to pick there is no row for it", async () => {
   await open(view);
   expect([...page!.querySelectorAll('.st-page[data-tab="memory"] [data-setting]')].map((n) => n.getAttribute("data-setting"))).toEqual(["memory-facts", "memory-summaries"]);
 });
+
+test("a paused model is in the list for memory, says so and can't be picked", async () => {
+  const view = routerView(models(null));
+  view.settings.myModels![1]!.paused = true;
+  const { list } = await open(view);
+  list().trigger.click();
+  expect([list().row("Ours · Router").textContent, list().row("Ours · Router").getAttribute("aria-disabled")]).toEqual([expect.stringContaining("Paused"), "true"]);
+});

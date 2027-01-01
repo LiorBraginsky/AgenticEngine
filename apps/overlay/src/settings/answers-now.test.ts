@@ -49,15 +49,15 @@ function band(serviceOf = ({ via }: SpeechModel) => (via === undefined ? { name:
   const el = document.createElement("section");
   document.body.replaceChildren(el);
   const pressed: unknown[] = [];
-  const { show, hear } = mountAnswersNow(el, { onPress: (job) => pressed.push(job), onFix: (fix, at) => pressed.push([fix, at]), serviceOf });
+  const { show, hear, give } = mountAnswersNow(el, { onPress: (job) => pressed.push(job), onFix: (fix, at) => pressed.push([fix, at]), serviceOf });
   const rowOf = (job: string): HTMLElement => el.querySelector<HTMLElement>(`[data-job="${job}"]`)!;
   const words = (job: string): (string | null)[] => [...rowOf(job).querySelectorAll(".ds-job-label, .ds-job-name, .ds-status, .ds-btn")].map((n) => n.textContent);
-  return { el, pressed, show, hear, rowOf, words };
+  return { el, pressed, show, hear, give, rowOf, words };
 }
 
-test("three rows from the start, each leading to its place; a problem brings a button that passes on which service it is about", () => {
+test("four rows from the start, each leading to its place; a problem brings a button that passes on which service it is about", () => {
   const { el, pressed, show, rowOf, words } = band();
-  expect([...el.children].map((r) => (r as HTMLElement).dataset["job"])).toEqual(["thinks", "listens", "speaks"]);
+  expect([...el.children].map((r) => (r as HTMLElement).dataset["job"])).toEqual(["thinks", "listens", "speaks", "tasks"]);
   expect(words("thinks")).toEqual(["Thinks", "Checking…"]);
   show(answersNow(chosen()));
   expect([words("thinks"), rowOf("thinks").matches("button")]).toEqual([["Thinks", "Model A", "Router"], true]);
@@ -111,4 +111,12 @@ test("two models whose names differ only in the brackets keep the brackets; one 
   const speaks = [{ langs: ["en"], model: { name: "Mouth" } }];
   expect(spoken({ hears: a, hearsAgain: [{ lang: "uk", model: b! }], speaks })[0]).toEqual(["Listens", "Ears (many), Ears (tuned)", "On this Mac"]);
   expect(spoken({ hears: a, hearsAgain: [], speaks })[0]).toEqual(["Listens", "Ears", "On this Mac"]);
+});
+
+test("the row Tasks says which models take tasks and what works now, and opens its page", () => {
+  const { pressed, give, rowOf, words } = band();
+  give({ name: "2 models", place: "1 working now" });
+  expect(words("tasks")).toEqual(["Tasks", "2 models", "1 working now"]);
+  rowOf("tasks").click();
+  expect(pressed).toEqual(["tasks"]);
 });

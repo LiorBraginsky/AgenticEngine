@@ -1,6 +1,6 @@
 import { DEFAULT_STT, MAX_MY_MODELS } from "@agentic/contracts";
 import { z } from "zod";
-import { parseBaseUrl, parseModelRef, ENDPOINT_PROFILES } from "../models/index.js";
+import { DEFAULT_ROLE_MODELS, parseBaseUrl, parseModelRef, ENDPOINT_PROFILES } from "../models/index.js";
 import { COMPAT_ENDPOINT_NAME } from "../secrets/index.js";
 import {
   CHARACTERS,
@@ -74,7 +74,7 @@ const ModelRefText = z
 const ModelRefString = ModelRefText.nullable();
 
 const MyModels = z
-  .array(z.object({ ref: ModelRefText, name: z.string().min(1).max(200), tools: z.boolean().optional() }))
+  .array(z.object({ ref: ModelRefText, name: z.string().min(1).max(200), tools: z.boolean().optional(), tasks: z.boolean().optional(), paused: z.boolean().optional() }))
   .max(MAX_MY_MODELS)
   .refine((list) => new Set(list.map((m) => m.ref)).size === list.length, "each model once");
 
@@ -309,6 +309,19 @@ export function listAllowedModel(s: EngineSettings): EngineSettings {
   if (server?.tools !== true || !url?.ok || url.value.loopback) return s;
   const { model } = parsed.value;
   return { ...s, myModels: [...list, { ref, name: model.slice(model.lastIndexOf("/") + 1) || model, tools: true }] };
+}
+
+const DEFAULT_BRAIN = `${DEFAULT_ROLE_MODELS.brain.provider}:${DEFAULT_ROLE_MODELS.brain.model}`;
+
+export function pausedInUse({ models, myModels }: EngineSettings, brainUnread = false): string[] {
+  const inUse = [models.brain ?? (brainUnread ? null : DEFAULT_BRAIN), models.memory];
+  return (myModels ?? []).flatMap((m) => (m.paused === true && inUse.includes(m.ref) ? [m.ref] : []));
+}
+
+export function resumeInUse(s: EngineSettings, brainUnread: boolean): EngineSettings {
+  const paused = pausedInUse(s, brainUnread);
+  if (paused.length === 0) return s;
+  return { ...s, myModels: (s.myModels ?? []).map((m) => (paused.includes(m.ref) ? { ...m, paused: undefined } : m)) };
 }
 
 const NeverRemember = z.object({ proactivity: z.object({ remember: z.literal("never") }) });

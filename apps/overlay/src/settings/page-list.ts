@@ -17,6 +17,8 @@ const INNER = [
   { id: "speaks-first", label: "When Engine speaks first", inside: "voice" },
   { id: "advanced", label: "Advanced", inside: "general" },
   { id: "thinks", label: "Thinks", inside: "models" },
+  { id: "model-tasks", label: "Tasks", inside: "models" },
+  { id: "add-for-tasks", label: "Add a model for tasks", inside: "models", alsoFrom: ["model-tasks"] },
   { id: "get-models", label: "Get more models", inside: "models", alsoFrom: ["thinks", "service"] },
   { id: "listens", label: "Listens", inside: "models", alsoFrom: ["voice"] },
   { id: "speaks", label: "Speaks", inside: "models", alsoFrom: ["voice"] },

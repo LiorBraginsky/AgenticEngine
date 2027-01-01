@@ -10,5 +10,5 @@
 
 main[data-tab="history"]:not([data-finding]) { overflow: hidden; scrollbar-gutter: auto; padding-bottom: 0; }
 .st-page[data-tab="history"] { flex: 1; min-height: 0; }
-.st-page > #history-root { flex: 1; min-height: 0; display: flex; flex-direction: column; margin-right: -32px; }
+.st-page > #history-root { flex: 1; min-height: 0; display: flex; flex-direction: column; margin-right: calc(-1 * var(--ds-bleed)); }
 .st-page .mem-root > .mem-feed { position: relative; overflow-y: auto; padding: var(--ds-space-3) 32px var(--ds-space-5) 0; }

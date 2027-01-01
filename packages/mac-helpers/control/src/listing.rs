@@ -279,6 +279,9 @@ pub fn arrived(before: Option<&str>, now: Option<&str>, typed: &str, replace: bo
     let first = typed.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or_default();
     let Some(now) = now else { return Arrived::Unsure };
     let is_as_before = before == Some(now) && !first.is_empty() && !(replace && same_text(now, typed));
+    if is_as_before && now.contains(first) {
+        return Arrived::Unsure;
+    }
     if is_as_before || (now.trim().is_empty() && !first.is_empty()) {
         return Arrived::NotSeen;
     }
@@ -607,7 +610,7 @@ mod tests {
         assert_eq!(arrived(Some(""), Some(""), "hello", false), Arrived::NotSeen);
         assert_eq!(arrived(None, Some(" \n"), "hello", false), Arrived::NotSeen);
         assert_eq!(arrived(Some("old"), Some("old"), "hello", false), Arrived::NotSeen);
-        assert_eq!(arrived(Some("hello bob"), Some("hello bob"), "hello", true), Arrived::NotSeen);
+        assert_eq!(arrived(Some("hello bob"), Some("hello bob"), "hello", true), Arrived::Unsure);
         assert_eq!(arrived(Some("hello"), Some("hello"), "hello", true), Arrived::There);
         assert_eq!(arrived(Some("old"), Some(""), "", true), Arrived::There);
         assert_eq!(arrived(Some(""), Some("hel"), "hello", false), Arrived::Unsure);

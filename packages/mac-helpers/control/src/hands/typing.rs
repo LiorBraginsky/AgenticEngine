@@ -107,6 +107,7 @@ impl Hands {
             return failed("no_cursor", "Nothing was pressed. The field lost the cursor.");
         }
         self.in_time()?;
+        self.written.borrow_mut().is_seen(held.element);
         let pid = held.sight.front.pid;
         input::enter(pid);
         if shown.is_some() {
@@ -138,7 +139,7 @@ impl Hands {
             return Ok(());
         }
         let used = Element::whole_screen().get("AXFocusedApplication").and_then(as_element);
-        if used.is_some_and(|app| is_written_in(&app)) || self.ignored.iter().any(|engine| has_keyboard(*engine) && is_written_in(&Element::app(*engine))) {
+        if used.is_some_and(|app| app.pid() != Some(pid) && is_written_in(&app)) || self.ignored.iter().any(|engine| has_keyboard(*engine) && is_written_in(&Element::app(*engine))) {
             return failed("user_is_writing", IS_WRITING);
         }
         let there = || has_keyboard(pid) && held.sight.is_in_front(&self.ignored);

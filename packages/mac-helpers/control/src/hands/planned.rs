@@ -19,29 +19,25 @@ struct Begun {
 }
 
 impl Hands {
-    pub(super) fn step(&mut self, call: Call, order: StepIs) -> Result<String, Failed> {
+    pub(super) fn step(&mut self, call: Call, order: StepIs, this: &mut ThisCall) -> Result<String, Failed> {
         let left = self.left.take();
-        let target = match &call {
-            Call::Press(target) | Call::PressChecked(target) | Call::PressFinal(target) | Call::PressEnter(target) => target.clone(),
-            Call::PressEnterFinal { app, name, element, .. } | Call::LookFinal { app, name, element, .. } | Call::PressSamePlace { app, name, element, .. } | Call::TypeText { app, name, element, .. } | Call::Scroll { app, name, element, .. } => Target { app: app.clone(), name: name.clone(), element: element.clone() },
-            Call::ListWindows(_) | Call::ReadWindow(_) | Call::SwitchTo { .. } | Call::CloseWindow { .. } | Call::OpenApp { .. } | Call::InPlan(..) => {
-                let done = self.done(call);
-                self.same_page = done.is_ok().then_some(false);
-                return done;
-            }
+        let Some(target) = call.target() else {
+            let done = self.done(call, this);
+            this.same_page = done.is_ok().then_some(false);
+            return done;
         };
         if !is_allowed(true) {
-            return self.done(call);
+            return self.done(call, this);
         }
         let held_in = self.held_in(&target.element);
-        let begun = match self.begin(&target, &call, left) {
+        let begun = match self.begin(&target, &call, left, this) {
             Ok(Some(begun)) => begun,
             Ok(None) => {
-                let done = self.done(call);
-                self.same_page = done.is_ok().then_some(false);
+                let done = self.done(call, this);
+                this.same_page = done.is_ok().then_some(false);
                 return done;
             }
-            Err(why) => return self.told(Err(why), held_in),
+            Err(why) => return self.told(Err(why), held_in, this),
         };
         let may_send = match &call {
             Call::PressEnterFinal { .. } => Some(true),
@@ -50,31 +46,31 @@ impl Hands {
             _ => None,
         };
         let only_looks = matches!(call, Call::LookFinal { .. });
-        let done = self.carry_out(call);
+        let done = self.carry_out(call, this);
         let nothing_pressed = matches!(&done, Err(Failed { code: "second_look", .. }));
         if nothing_pressed || (only_looks && done.is_ok()) {
-            self.same_page = done.is_ok().then_some(true);
+            this.same_page = done.is_ok().then_some(true);
             self.left = Some(Left { reading: begun.reading, nodes: begun.before });
-            return self.told(done, held_in);
+            return self.told(done, held_in, this);
         }
         if let (Ok(Did::Acted(what, _)), StepIs::Any) = (&done, order) {
             if let Some(nodes) = self.stays(&begun) {
-                self.same_page = Some(true);
+                this.same_page = Some(true);
                 self.left = Some(Left { reading: begun.reading, nodes });
                 return Ok((*what).to_string());
             }
         }
-        self.same_page = done.is_ok().then_some(false);
+        this.same_page = done.is_ok().then_some(false);
         let acted = matches!(done, Ok(Did::Acted(..)));
         let field = may_send.filter(|_| acted).and_then(|by_enter| field_for(&begun.before, begun.target.n, by_enter));
-        self.before = Some(begun.before.clone());
-        let told = self.told(done, held_in);
+        this.before = Some(begun.before.clone());
+        let told = self.told(done, held_in, this);
         let now = self.readings.back().filter(|now| self.readings.iter().find(|r| r.id == begun.reading).is_some_and(|seen| now.id != seen.id && now.sight.shows_the_same_page(&seen.sight)));
-        self.went_out = field.zip(now).is_some_and(|(field, now)| went_out(&begun.before, field, &now.nodes));
+        this.went_out = field.zip(now).is_some_and(|(field, now)| went_out(&begun.before, field, &now.nodes));
         told
     }
 
-    fn begin(&mut self, target: &Target, call: &Call, left: Option<Left>) -> Result<Option<Begun>, Failed> {
+    fn begin(&mut self, target: &Target, call: &Call, left: Option<Left>, this: &mut ThisCall) -> Result<Option<Begun>, Failed> {
         let (id, n) = element_id(&target.element).ok_or_else(changed)?;
         let (now, _) = self.see()?;
         let seen = self.readings.iter().find(|r| r.id == id).ok_or_else(changed)?;
@@ -91,11 +87,11 @@ impl Hands {
             return Err(changed());
         }
         let target_now = seen.nodes.get(n).and_then(|node| same_part(&seen.nodes, node, &before)).ok_or_else(changed)?.clone();
-        self.is_on_now = !target_now.marks.contains(&"disabled");
-        if !self.is_on_now {
+        this.is_on_now = !target_now.marks.contains(&"disabled");
+        if !this.is_on_now {
             return failed("turned_off", TURNED_OFF);
         }
-        let held = self.held(target)?;
+        let held = self.held(target, this)?;
         if !now.sight.element(target_now.n).is_some_and(|e| e.is(held.element)) {
             return Err(changed());
         }

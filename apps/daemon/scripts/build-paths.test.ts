@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { tmpdir, userInfo } from "node:os";
 import { dirname, join } from "node:path";
 import { filesWithBuildPaths, withoutBuildPaths } from "./build-sidecar-lib.js";
 
@@ -13,11 +13,12 @@ test("a Rust program built with the release settings holds no path of the person
   const source = join(place.repo, "main.rs");
   mkdirSync(place.repo, { recursive: true });
   writeFileSync(source, 'fn main() { let n = std::env::args().count(); if n > 5 { panic!("too many: {n}"); } }\n');
+  const toolchain = process.env["RUSTUP_HOME"] ?? join(userInfo().homedir, ".rustup");
   const build = (name: string, env: Record<string, string | undefined>): string[] => {
     const app = join(root, name);
     mkdirSync(app);
     const flags = env["CARGO_ENCODED_RUSTFLAGS"]?.split("\x1f") ?? [];
-    const p = Bun.spawnSync(["rustc", "--edition=2021", "-O", "-Cstrip=symbols", ...flags, "-o", join(app, "program"), source], { stdout: "ignore", stderr: "pipe" });
+    const p = Bun.spawnSync(["rustc", "--edition=2021", "-O", "-Cstrip=symbols", ...flags, "-o", join(app, "program"), source], { env: { ...process.env, RUSTUP_HOME: toolchain }, stdout: "ignore", stderr: "pipe" });
     expect(p.stderr.toString()).toBe("");
     return filesWithBuildPaths(app, place);
   };

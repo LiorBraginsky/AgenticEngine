@@ -109,7 +109,7 @@ const palette = createPalette(getElement<HTMLElement>("palette-host"), {
   onCopy: (text) => { navigator.clipboard.writeText(text).catch(() => {}); },
   talkingToClaudeCode: () => voiceRef.current?.target === "claude_code",
   busy: () => inFlight,
-  stop: () => stopWork(memoryApi),
+  control: { active: () => controlsNow(memoryApi), stop: () => stopWork(memoryApi) },
 });
 const input = palette.input;
 let orbHandle: WebviewWindow | null = null;
@@ -142,15 +142,10 @@ function paintPalettePresence(): void {
   quick?.presence(view);
   palette.setStatus(view.label);
 }
-function tickPalette(): void {
-  paintPalettePresence();
-  const asked = sessionToken;
-  if (paletteVisible && inFlight) background(controlsNow(memoryApi).then((on) => { if (asked === sessionToken) palette.mayStop(on); }), "main");
-}
 function palettePresenceEvent(event: PresenceEvent): void {
   palettePresence = reducePresence(palettePresence, event, Date.now());
   paintPalettePresence();
-  if (palettePresence.state === "thinking") paletteTick ??= setInterval(tickPalette, 1000);
+  if (palettePresence.state === "thinking") paletteTick ??= setInterval(() => { paintPalettePresence(); if (paletteVisible) palette.lookAtControl(); }, 1000);
   else if (paletteTick !== undefined) { clearInterval(paletteTick); paletteTick = undefined; }
 }
 

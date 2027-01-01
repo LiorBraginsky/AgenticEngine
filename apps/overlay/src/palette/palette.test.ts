@@ -171,44 +171,38 @@ test("no ask while busy; a failure keeps the prompt and shows the error", () => 
   expect([...p.root.querySelectorAll(".pl-chat .turn")].map((t) => t.textContent)).toEqual(["hello"]);
 });
 
-test("while Engine may control the Mac the footer offers Stop, once for each request", () => {
-  let stops = 0;
-  const { p, asked } = setup({ stop: () => { stops += 1; return Promise.resolve(true); } });
-  const primary = p.root.querySelector<HTMLButtonElement>(".pl-primary")!;
-  p.mayStop(true);
-  p.requestStarted("write to Ann");
-  expect(primary.textContent).toContain("Working…");
-  p.mayStop(true);
-  expect(primary.textContent).toContain("Stop");
-  p.mayStop(false);
-  expect(primary.textContent).toContain("Working…");
-  p.mayStop(true);
-  primary.click();
-  primary.click();
-  p.mayStop(false);
-  expect(primary.textContent).toBe("Stopping…");
-  expect(stops).toBe(1);
-  p.answer("Stopped.");
-  expect(primary.textContent).toContain("Send");
-  p.requestStarted("go on");
-  expect(primary.textContent).toContain("Working…");
-  expect(asked).toEqual([]);
-});
-
-test("a stop that did not get through can be pressed again", async () => {
+test("while Engine may control the Mac the footer offers Stop, once for each request", async () => {
+  let active = true;
   const answers = [false, true];
-  const { p } = setup({ stop: () => Promise.resolve(answers.shift() ?? false) });
+  let stops = 0;
+  const { p } = setup({ control: { active: () => Promise.resolve(active), stop: () => { stops += 1; return Promise.resolve(answers.shift() ?? true); } } });
   const primary = p.root.querySelector<HTMLButtonElement>(".pl-primary")!;
+  const settle = async (): Promise<void> => { for (let i = 0; i < 5; i++) await Promise.resolve(); };
+  const look = async (): Promise<string | null> => { p.lookAtControl(); await settle(); return primary.textContent; };
   p.requestStarted("write to Ann");
-  p.mayStop(true);
+  expect(primary.textContent).toContain("Working…");
+  expect(await look()).toBe("Stopesc");
+  active = false;
+  expect(await look()).toContain("Working…");
+  active = true;
+  await look();
   primary.click();
-  await Promise.resolve();
-  await Promise.resolve();
+  expect(primary.textContent).toBe("Stopping…");
+  await settle();
   expect(primary.textContent).toBe("Stopesc");
   primary.click();
-  await Promise.resolve();
-  await Promise.resolve();
-  expect(primary.textContent).toBe("Stopping…");
+  primary.click();
+  active = false;
+  expect([await look(), stops]).toEqual(["Stopping…", 2]);
+  p.answer("Stopped.");
+  expect(primary.textContent).toContain("Send");
+  active = true;
+  p.lookAtControl();
+  p.requestStarted("go on");
+  p.lookAtControl();
+  p.requestStarted("something else");
+  await settle();
+  expect(primary.textContent).toContain("Working…");
 });
 
 test("a failure Settings can help with has a button that opens them; the next failure without one has none", () => {

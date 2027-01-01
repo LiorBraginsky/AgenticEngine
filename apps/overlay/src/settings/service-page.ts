@@ -8,16 +8,16 @@ import { accountOf, dataConditionOf, dataNotice, termsNote, TROUBLE_NAMES, typed
 import type { RetentionWatch } from "./data-retention.js";
 import { block, field, h, keeper, refill, setting } from "./dom.js";
 import { isKeylessServer, KEY_PROBLEMS, keyItem, LOCAL, macServers, NEW_SERVER, sentItem, serverNameOf, serverPageId, serviceAt, serviceItem, serviceMark, usesLocal } from "./model-service.js";
-import { afterLeaving, disconnectWords, isUsed, notDeleted, stuckText, type Leave } from "./leave-service.js";
+import { afterLeaving, disconnectWords, envText, isUsed, notDeleted, removeWords, serverProvider, stuckText, type Leave } from "./leave-service.js";
 import { newServerForm } from "./new-server-form.js";
-import { myModels } from "./my-models.js";
+import { change, myModels } from "./my-models.js";
 import type { OneKey } from "./one-key-row.js";
 import type { PageId } from "./page-list.js";
 import type { PageItem } from "./tabs.js";
 import { mountProviderSetup, optionFor, type ProviderSetup, type SetupWay } from "./provider-setup.js";
 import { parseRef } from "./refs.js";
 import type { KeyTrouble } from "./remote-models.js";
-import { createServerCard } from "./server-card.js";
+import { createServerCard, takeOut } from "./server-card.js";
 import { addressOf } from "./setup-servers.js";
 import { answersAfter, answersInstead, beforeKey, isVoicePage, planUse, serviceIn, whatItGets } from "./service-offer.js";
 import type { EngineSettings, KeyStatus, SettingsView } from "./types.js";
@@ -61,6 +61,7 @@ interface At {
 
 interface Left {
   id: string;
+  server?: string;
   isBusy: boolean;
   isGone: boolean;
   problem?: string;
@@ -242,22 +243,24 @@ export function createServicePage({ api, oneKey, retention, macModels, open: ope
 
   function disconnectRow(v: SettingsView, key: KeyStatus): HTMLElement | null {
     if (v.keyEntry !== true) return null;
-    if (key.inEnv === true) return h("p", { className: "hint", attrs: { "data-note": "in-env" }, text: `A key still comes from ${key.name} in the environment. Remove it there.` });
+    if (key.inEnv === true) return h("p", { className: "hint", attrs: { "data-note": "in-env" }, text: envText(key.name) });
     const isBusy = left?.isBusy === true;
     const { name } = serviceAt(v, key.provider);
-    return field("Disconnect", button(isBusy && left?.id === key.provider ? "Disconnecting…" : "Disconnect", { kind: "danger", disabled: isBusy, onClick: () => askToDisconnect(key.provider), attrs: { name: "disconnect", "aria-label": `Disconnect ${name}` } }), "Deletes the key from this Mac");
+    return field("Disconnect", button(isBusy && left?.id === key.provider && left.server === undefined ? "Disconnecting…" : "Disconnect", { kind: "danger", disabled: isBusy, onClick: () => askToDisconnect(key.provider), attrs: { name: "disconnect", "aria-label": `Disconnect ${name}` } }), "Deletes the key from this Mac");
   }
+
+  const problemNote = (text: string): HTMLElement => h("p", { className: "error", attrs: { role: "alert", tabindex: "-1", "data-note": "not-disconnected" }, text });
 
   function keyBlock(v: SettingsView, id: string): HTMLElement | null {
     const key = keyFor(v, id);
     if (key === undefined) return null;
     const isRead = oneKey.hasServices();
-    const way = isRead ? oneKey.leaving(id, false) : undefined;
-    const problem = left?.id === id ? left.problem : undefined;
+    const way = isRead ? oneKey.leaving(v, id, false) : undefined;
+    const problem = left?.id === id && left.server === undefined ? left.problem : undefined;
     return once("key", [id, key, v.keyEntry, retention.stateOf(id), accountOf(v, id), isRead, left, way === undefined ? "" : [isUsed(way), afterLeaving(oneKey.known(v), way), way]], () => setting("services", block("Key", [
       keyRow(v, key), accountLine(v, id),
       ...(isRead ? [stopRow(v, id, way), disconnectRow(v, key)] : []),
-      problem === undefined ? null : h("p", { className: "error", attrs: { role: "alert", tabindex: "-1", "data-note": "not-disconnected" }, text: problem }),
+      problem === undefined ? null : problemNote(problem),
     ])));
   }
 
@@ -265,40 +268,97 @@ export function createServicePage({ api, oneKey, retention, macModels, open: ope
     background((async () => {
       await flush();
       const seen = view;
-      const way = oneKey.leaving(id, true);
-      if (seen === undefined || way === undefined || at?.id !== id || left?.isBusy === true) return;
-      ask({ ...disconnectWords(oneKey.known(seen), id, way, tasks()), onYes: () => background(disconnect(seen, id), "settings/service-page") });
+      if (seen === undefined || at?.id !== id || left?.isBusy === true) return;
+      ask({ ...disconnectWords(oneKey.known(seen), id, oneKey.leaving(seen, id, true), tasks()), onYes: () => background(disconnect(seen, id), "settings/service-page") });
     })(), "settings/service-page");
   }
 
-  async function disconnect(seen: SettingsView, id: string): Promise<void> {
-    const { name } = serviceAt(seen, id);
-    const item = keyFor(seen, id)?.name ?? "";
+  function askToRemove(server: string): void {
+    background((async () => {
+      await flush();
+      const [seen, id] = [view, at?.id];
+      if (seen === undefined || id === undefined || serverNameOf(seen, id) !== server || left?.isBusy === true) return;
+      if (!Object.hasOwn(seen.settings.endpoints, server)) {
+        left = { id, server, isBusy: false, isGone: false, problem: "Nothing is removed: your last change is not saved yet. Try again when it is." };
+        return draw();
+      }
+      ask({ ...removeWords(oneKey.known(seen), server, oneKey.leaving(seen, serverProvider(server), true), tasks()), onYes: () => background(removeServer(seen, id, server), "settings/service-page") });
+    })(), "settings/service-page");
+  }
+
+  async function deleteIts(provider: string, address: string | undefined, name: string, way: Leave): Promise<string | undefined> {
+    const item = view === undefined ? "" : (keyFor(view, provider)?.name ?? "");
+    const r = await deleteKey(api, provider, address);
+    const now = r.kind === "ok" ? r.view : await settingsView(api);
+    if (now !== undefined) onKeys((view = now).status.keys);
+    retention.keyChanged(provider);
+    if (r.kind === "ok" || (r.kind === "unreachable" && now !== undefined && !hasKey(now, provider))) return undefined;
+    return notDeleted(r, { name, item, isLetGo: !way.isAnswerless && way.stuck.length === 0 });
+  }
+
+  async function takeServerOut(server: string, address: string): Promise<string | undefined> {
+    const r = await change(api, (next, latest) => {
+      if (latest.settings.endpoints[server]?.baseUrl !== address) return "Its name or address changed meanwhile.";
+      Object.assign(next, oneKey.leaving(latest, serverProvider(server), true).next);
+      takeOut(next, server);
+      return undefined;
+    });
+    const now = r.kind === "ok" ? r.view : await settingsView(api);
+    if (now !== undefined) view = now;
+    return r.kind === "ok" || (now !== undefined && !Object.hasOwn(now.settings.endpoints, server)) ? undefined : r.text;
+  }
+
+  async function letGo(mine: Left, provider: string, seen: SettingsView, nothing: string, act: (way: Leave) => Promise<string | undefined>): Promise<void> {
     done = undefined;
-    const mine: Left = (left = { id, isBusy: true, isGone: false });
+    left = mine;
     draw();
     try {
-      const why = await oneKey.release(id, seen.settings, async (way) => {
+      const why = await oneKey.release(provider, seen, async (way) => {
         forgetUndo();
-        const r = await deleteKey(api, id, addressOf(id, seen));
-        const now = r.kind === "ok" ? r.view : await settingsView(api);
-        mine.isGone = r.kind === "ok" || (r.kind === "unreachable" && now !== undefined && !hasKey(now, id));
-        if (!mine.isGone && r.kind !== "ok") mine.problem = notDeleted(r, { name, item, isLetGo: !way.isAnswerless && way.stuck.length === 0 });
-        if (now !== undefined) onKeys((view = now).status.keys);
-        retention.keyChanged(id);
+        const problem = await act(way);
+        mine.isGone = problem === undefined;
+        if (problem !== undefined) mine.problem = problem;
         await oneKey.reload();
         return mine.isGone;
       });
-      if (why !== undefined) mine.problem = `Nothing is deleted. ${why}`;
+      if (why !== undefined) mine.problem = `${nothing} ${why}`;
     } finally {
       mine.isBusy = false;
       onSaved();
       draw();
-      if (at?.id === id) bodies.service.querySelector<HTMLElement>('[data-note="disconnected"], [data-note="not-disconnected"]')?.focus();
+      if (at?.id === mine.id) bodies.service.querySelector<HTMLElement>('[data-note="disconnected"], [data-note="not-disconnected"]')?.focus();
     }
   }
 
-  const leftNote = (v: SettingsView, id: string): HTMLElement | null => (left?.id !== id || !left.isGone || hasKey(v, id) ? null : once("left", id, () =>
+  const disconnect = (seen: SettingsView, id: string): Promise<void> =>
+    letGo({ id, isBusy: true, isGone: false }, id, seen, "Nothing is deleted.", (way) => deleteIts(id, addressOf(id, seen), serviceAt(seen, id).name, way));
+
+  async function dropUnsaved(server: string, seen: SettingsView): Promise<SettingsView> {
+    const [typed, saved] = [draft()?.endpoints[server], seen.settings.endpoints[server]];
+    if (typed === undefined || saved === undefined || JSON.stringify(typed) === JSON.stringify(saved)) return seen;
+    cb?.edit((d) => { d.endpoints[server] = { ...saved }; });
+    await flush();
+    return view ?? seen;
+  }
+
+  async function removeServer(shown: SettingsView, id: string, server: string): Promise<void> {
+    const seen = await dropUnsaved(server, shown);
+    const provider = serverProvider(server);
+    const address = seen.settings.endpoints[server]?.baseUrl ?? "";
+    const keeps = seen.keyEntry === true && keyFor(seen, provider) !== undefined;
+    const mine: Left = { id, server, isBusy: true, isGone: false };
+    await letGo(mine, provider, seen, "Nothing is removed.", async (way) => {
+      const kept = keeps ? await deleteIts(provider, address, server, way) : undefined;
+      if (kept !== undefined) return `${kept} The server is still in your settings.`;
+      const why = await takeServerOut(server, address);
+      return why === undefined ? undefined : `${keeps && hasKey(seen, provider) ? "The key is deleted, but the" : "The"} server is still in your settings. Press Remove again. ${why}`;
+    });
+    if (!mine.isGone) return;
+    if (left === mine) left = undefined;
+    if (at?.id === id) openPage("models");
+  }
+
+  const leftNote = (v: SettingsView, id: string): HTMLElement | null => (left?.id !== id || left.server !== undefined || !left.isGone || hasKey(v, id) ? null : once("left", id, () =>
     h("p", { className: "vm-ok", attrs: { role: "status", tabindex: "-1", "data-note": "disconnected" }, text: `✓ Disconnected. Your ${serviceAt(v, id).name} key is gone from the Keychain on this Mac.` })));
 
   const planOnly = (v: SettingsView, id: string): HTMLElement | null => (planUse(v, id) !== "alone" ? null : once("plan-only", id, () =>
@@ -317,7 +377,8 @@ export function createServicePage({ api, oneKey, retention, macModels, open: ope
       renamed.set(from, to);
       renamed.set(to, from);
     },
-    onRemove: () => openPage("models"),
+    onRemove: askToRemove,
+    isRemoving: (name) => left?.isBusy === true && left.server === name,
   });
 
   const settingsWith = (v: SettingsView, name: string): EngineSettings | undefined => [draft(), v.settings].find((s) => s !== null && Object.hasOwn(s.endpoints, name)) ?? undefined;
@@ -339,11 +400,16 @@ export function createServicePage({ api, oneKey, retention, macModels, open: ope
   const needsPick = (v: SettingsView, id: string, name: string): boolean =>
     id !== CUSTOM_ENDPOINT && !macServers(v).some((s) => s.id === id) && (isKeyless(v, id) || (hasKey(v, id) && !myModels(v).some((m) => parseRef(m.ref)?.endpoint === name)));
 
+  function removeNote(id: string, name: string): HTMLElement | null {
+    const problem = left?.id === id && left.server === name ? left.problem : undefined;
+    return problem === undefined ? null : once("not-removed", problem, () => problemNote(problem));
+  }
+
   function serverParts(v: SettingsView, id: string): (HTMLElement | null)[] {
     const name = serverNameOf(v, id);
     if (name === undefined) return [];
     const settings = settingsWith(v, name);
-    if (settings !== undefined) return [serverCard(name, settings), needsPick(v, id, name) ? pickRow() : null];
+    if (settings !== undefined) return [serverCard(name, settings), removeNote(id, name), needsPick(v, id, name) ? pickRow() : null];
     return id === CUSTOM_ENDPOINT ? [] : [once("gone", id, () => h("p", { className: "hint", attrs: { role: "status" }, text: `${name} is no longer in your settings.` }))];
   }
 

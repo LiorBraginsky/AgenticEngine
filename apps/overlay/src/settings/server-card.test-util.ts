@@ -1,10 +1,10 @@
-import { createServerCard } from "./server-card.js";
+import { createServerCard, takeOut } from "./server-card.js";
 import type { EngineSettings } from "./types.js";
 import type { Callbacks, ModelsPages } from "./ui-types.js";
 
 export function drawServers(draft: EngineSettings, edit: Callbacks["edit"]): HTMLElement {
   const host = document.createElement("div");
-  for (const name of Object.keys(draft.endpoints)) host.append(createServerCard({ edit })(name, draft) ?? "");
+  for (const name of Object.keys(draft.endpoints)) host.append(createServerCard({ edit, onRemove: (own) => edit((d) => takeOut(d, own)) })(name, draft) ?? "");
   return host;
 }
 

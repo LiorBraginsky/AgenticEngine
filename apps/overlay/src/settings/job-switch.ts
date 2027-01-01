@@ -1,7 +1,7 @@
 import { DEFAULT_STT, recommendedVoice, voiceMode, type MyModel, type VoiceMode, type VoiceServiceView } from "@agentic/contracts";
 import { formatSize } from "../onboarding/language.js";
 import type { TroubleOf } from "./answers-now.js";
-import { keyOf, losesKey, myModels, pausedText, talkingRef, talkWith } from "./my-models.js";
+import { isOfProvider, keyOf, losesKey, myModels, pausedText, talkingRef, talkWith } from "./my-models.js";
 import { DOES, helpersOf, isAsApplied, labelOf, PARTS, putBack, rememberingNow, same, serviceNow, thinkingNow, type Fact, type Known, type Offer, type Part, type Touched, type VoicePart } from "./one-key.js";
 import { nameIn, offerOf, whyMute } from "./service-offer.js";
 import { addServer, SERVER_TAKEN, serverOf } from "./setup-servers.js";
@@ -115,8 +115,7 @@ export function sawOff(earlier: Earlier, view: SettingsView, part: Part, before:
 const isOff = ({ off }: Earlier, part: Part, id: string): boolean => off?.[part]?.includes(id) === true;
 const latestFirst = (earlier: Earlier, part: Part): EngineSettings[] => [...(earlier[part] ?? [])].reverse();
 
-const isOf = (view: SettingsView, provider: string, ref: string): boolean => keyOf(view, ref)?.provider === provider;
-const canAnswer = (view: SettingsView, provider: string, ref: string, troubleOf: TroubleOf): boolean => !isOf(view, provider, ref) && whyMute(view, ref, troubleOf) === undefined;
+const canAnswer = (view: SettingsView, provider: string, ref: string, troubleOf: TroubleOf): boolean => !isOfProvider(view, provider, ref) && whyMute(view, ref, troubleOf) === undefined;
 
 export function thinksInstead(view: SettingsView, provider: string, { earlier, troubleOf }: Pick<Context, "earlier" | "troubleOf">): MyModel | undefined {
   const mine = myModels(view).filter((m) => canAnswer(view, provider, m.ref, troubleOf) && !isOff(earlier, "thinks", ownerOf(view, m.ref)));

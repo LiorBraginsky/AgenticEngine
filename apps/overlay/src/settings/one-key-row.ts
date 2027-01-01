@@ -45,9 +45,9 @@ export interface OneKeyDeps {
 
 export interface OneKey {
   draw(view: SettingsView, provider: string, browse?: BrowseModels): HTMLElement;
-  leaving(provider: string, isForGood: boolean): Leave | undefined;
+  leaving(view: SettingsView, provider: string, isForGood: boolean): Leave;
   stop(provider: string): void;
-  release(provider: string, seen: EngineSettings, remove: (way: Leave) => Promise<boolean>): Promise<string | undefined>;
+  release(provider: string, seen: SettingsView, remove: (way: Leave) => Promise<boolean>): Promise<string | undefined>;
   ask(provider: string): void;
   endAsk(): void;
   known(view: SettingsView): Known;
@@ -244,11 +244,11 @@ export function createOneKey({ api, onSaved, onModels, openThinks, openSpeaks, t
     if (wanted.size > 0) background(models.download([...wanted]), "settings/one-key");
   }
 
-  const wayOut = (at: string, isForGood: boolean, v = view): Leave | undefined => (v === undefined ? undefined : leaving(known(v), at, contextOf(at), isForGood));
+  const wayOut = (v: SettingsView, at: string, isForGood: boolean): Leave => leaving(known(v), at, contextOf(at), isForGood);
 
   function stop(at: string): void {
     if (busy || view === undefined) return;
-    if (wayOut(at, false)?.isAnswerless === true) return openThinks();
+    if (wayOut(view, at, false).isAnswerless) return openThinks();
     undone = "";
     failed.clear();
     let way: Leave | undefined;
@@ -256,8 +256,8 @@ export function createOneKey({ api, onSaved, onModels, openThinks, openSpeaks, t
     background(saveEdit({
       at, row: STOP, focus: [UNDO],
       change: (settings, latest) => {
-        [way, was] = [wayOut(at, false, latest), known(latest)];
-        return way === undefined || way.isAnswerless ? CHANGED_ELSEWHERE : void Object.assign(settings, way.next);
+        [way, was] = [wayOut(latest, at, false), known(latest)];
+        return way.isAnswerless ? CHANGED_ELSEWHERE : void Object.assign(settings, way.next);
       },
       done: (saved, before, lostReply) => {
         if (way === undefined || was === undefined) return;
@@ -280,8 +280,9 @@ export function createOneKey({ api, onSaved, onModels, openThinks, openSpeaks, t
     const why = await saveEdit({
       at, row: RELEASE, focus: [], seen: shown,
       change: (settings, latest) => {
-        way = wayOut(at, true, latest);
-        return way === undefined ? CHANGED_ELSEWHERE : void Object.assign(settings, way.next);
+        way = wayOut(latest, at, true);
+        Object.assign(settings, way.next);
+        return undefined;
       },
       done: (saved, before) => {
         for (const part of way?.moved ?? []) sawOff(earlier, saved, part, before);
@@ -296,10 +297,11 @@ export function createOneKey({ api, onSaved, onModels, openThinks, openSpeaks, t
     return why;
   }
 
-  function release(at: string, shown: EngineSettings, remove: (way: Leave) => Promise<boolean>): Promise<string | undefined> {
+  function release(at: string, shown: SettingsView, remove: (way: Leave) => Promise<boolean>): Promise<string | undefined> {
     for (const w of waiting.filter((x) => x.at === at)) waiting.splice(waiting.indexOf(w), 1);
+    see(shown);
     return new Promise((resolve, reject) => {
-      waiting.push({ at, parts: [], on: false, leave: () => saveRelease(at, shown, remove).then(resolve, reject) });
+      waiting.push({ at, parts: [], on: false, leave: () => saveRelease(at, shown.settings, remove).then(resolve, reject) });
       redraw();
       next();
     });

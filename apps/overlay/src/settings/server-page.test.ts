@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import { answer } from "../ui/ask/ask.test-util.js";
 import { revisioned, sampleView } from "./fixtures.test-util.js";
 import { findsOf } from "./models-finds.js";
 import { openModels, tick, type ModelsHarness } from "./service-page.test-util.js";
@@ -98,7 +99,7 @@ test("a new name is tidied like the name of an added server, and its fields stay
 
 test("a server online says what a new name and Remove do to its key, and after a rename takes the key for the new name", async () => {
   const servers = await openServer("compat:studio", viewWith({ studio: ONLINE, workshop: ON_MAC }));
-  expect(note("key-stays")).toBe("A new name or address asks for the key again. Remove leaves the key in your Keychain.");
+  expect(note("key-stays")).toBe("A new name or address asks for the key again. Remove deletes its key from this Mac.");
   await write("endpoint-name-studio", "shed", "change");
   find("setup-key")!.value = "typed";
   find("setup-key")!.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter" }) as unknown as Event);
@@ -144,11 +145,12 @@ test("an address that is being written keeps its field while the page is drawn a
   expect(find("endpoint-url-workshop")?.value).toBe(ON_MAC.baseUrl);
 });
 
-test("Remove takes the server out and goes back to Models, where it is no longer listed", async () => {
+test("Remove asks, then takes the server out and goes back to Models, where it is no longer listed", async () => {
   const servers = await openServer("compat:workshop", viewWith({ workshop: ON_MAC }));
   expect(rows()).toContain("compat:workshop");
   find<HTMLButtonElement>("endpoint-remove-workshop")!.click();
-  await m.controller.flush();
+  await tick();
+  answer("Remove");
   await tick();
   expect([m.at(), Object.keys(servers()), rows().includes("compat:workshop")]).toEqual(["models", ["ollama"], false]);
 });

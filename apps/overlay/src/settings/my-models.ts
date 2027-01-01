@@ -63,6 +63,12 @@ export function keyOf(view: SettingsView, ref: string): KeyStatus | undefined {
   return view.status.keys.find((k) => k.provider === owner);
 }
 
+export function isOfProvider(view: SettingsView, provider: string, ref: string | null): boolean {
+  if (ref === null) return false;
+  const server = serverName(ref);
+  return (server === "" ? keyOf(view, ref)?.provider : `compat:${server}`) === provider;
+}
+
 export function problemOf(view: SettingsView, ref: string): string | undefined {
   const server = serverName(ref);
   const known = server === "" || Object.hasOwn(view.settings.endpoints, server) || view.catalog.localServers?.some((l) => l.name === server) === true;
@@ -259,7 +265,8 @@ export function restsInUse(view: SettingsView, settings: EngineSettings): boolea
 export function losesKey(view: SettingsView, settings: EngineSettings): boolean {
   const jobs = (s: EngineSettings): (string | null)[] => [talkingRef(view, s), s.models.memory];
   const now = jobs(view.settings);
-  return jobs(settings).some((ref, job) => ref !== null && ref !== now[job] && problemOf({ ...view, settings }, ref) !== undefined);
+  const isGone = (server: string): boolean => server !== "" && !Object.hasOwn(settings.endpoints, server);
+  return jobs(settings).some((ref, job) => ref !== null && ref !== now[job] && (isGone(serverName(ref)) || problemOf({ ...view, settings }, ref) !== undefined));
 }
 
 export function pausing({ ref, name }: MyModel, on: boolean): Edit {

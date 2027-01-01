@@ -4,10 +4,9 @@ import { bare, downloadText, isVoicePart } from "./job-rows.js";
 import { downloadsFor, giveBack, thinksInstead, type Context } from "./job-switch.js";
 import { serviceAt } from "./model-service.js";
 import { doTasks } from "./model-state.js";
-import { BRAIN_VAR, keyOf, myModels, talkingRef } from "./my-models.js";
+import { BRAIN_VAR, isOfProvider, myModels, problemOf, talkingRef } from "./my-models.js";
 import { doerOf, isForced, MEMORY_VAR, PARTS, rememberingNow, serviceNow, thinkingNow, type Known, type Part, type VoicePart } from "./one-key.js";
-import { parseRef } from "./refs.js";
-import type { EngineSettings, SettingsView } from "./types.js";
+import type { EngineSettings } from "./types.js";
 import { listed } from "./voice/choices.js";
 import { cloudOf, disconnect } from "./voice/cloud-choice.js";
 
@@ -23,20 +22,15 @@ const DOING = { listens: "listening", speaks: "speaking" } as const;
 const FORCED = [["thinks", BRAIN_VAR, "answers you"], ["remembers", MEMORY_VAR, "remembers"]] as const;
 
 const withSettings = (k: Known, settings: EngineSettings): Known => ({ ...k, view: { ...k.view, settings } });
-function isOf(view: SettingsView, provider: string, ref: string | null): boolean {
-  if (ref === null) return false;
-  const server = parseRef(ref)?.endpoint ?? "";
-  return (server === "" ? keyOf(view, ref)?.provider : `compat:${server}`) === provider;
-}
 const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 
 function jobsOf({ view, services }: Known, provider: string): Part[] {
   const { voice, models } = view.settings;
   const does: Readonly<Record<Part, boolean>> = {
-    thinks: isOf(view, provider, talkingRef(view)),
+    thinks: isOfProvider(view, provider, talkingRef(view)),
     listens: serviceNow(voice, services, "listens")?.keyProvider === provider,
     speaks: serviceNow(voice, services, "speaks")?.keyProvider === provider,
-    remembers: isOf(view, provider, models.memory ?? talkingRef(view)),
+    remembers: isOfProvider(view, provider, models.memory ?? talkingRef(view)),
   };
   return PARTS.filter((part) => does[part]);
 }
@@ -48,16 +42,16 @@ export function leaving(k: Known, provider: string, context: Context, isForGood:
   const isAnswerless = jobs.includes("thinks") && thinksInstead(view, provider, context) === undefined;
   const moved = jobs.filter((part) => !isAnswerless || (part !== "thinks" && (part !== "remembers" || view.settings.models.memory !== null)));
   giveBack(next, k, provider, moved, context);
-  const taskModels = doTasks(view).filter((m) => isOf(view, provider, m.ref)).map((m) => m.name);
+  const taskModels = doTasks(view).filter((m) => isOfProvider(view, provider, m.ref)).map((m) => m.name);
   if (taskModels.length > 0) {
-    next.myModels = myModels(withSettings(k, next).view).map((m) => (isOf(view, provider, m.ref) && whyNoTasks(m) === undefined ? { ...m, tasks: false } : m));
+    next.myModels = myModels(withSettings(k, next).view).map((m) => (isOfProvider(view, provider, m.ref) && whyNoTasks(m) === undefined ? { ...m, tasks: false } : m));
   }
   if (isForGood) {
     const { services, hear, speak } = cloudOf(next.voice);
     const own = k.services.filter((s) => s.keyProvider === provider).map((s) => s.id);
     for (const id of own) if ([...services, hear?.service, speak?.service].includes(id)) disconnect(next.voice, id);
   }
-  return { next, moved, stuck: FORCED.filter(([part, name]) => isForced(view, name) && isOf(view, provider, part === "thinks" ? thinkingNow(view) : rememberingNow(view))).map(([part]) => part), isAnswerless, taskModels };
+  return { next, moved, stuck: FORCED.filter(([part, name]) => isForced(view, name) && isOfProvider(view, provider, part === "thinks" ? thinkingNow(view) : rememberingNow(view))).map(([part]) => part), isAnswerless, taskModels };
 }
 
 export const isUsed = ({ moved, stuck, isAnswerless, taskModels }: Leave): boolean => moved.length > 0 || stuck.length > 0 || isAnswerless || taskModels.length > 0;
@@ -112,11 +106,11 @@ const count = (n: number): string => `${n} ${n === 1 ? "task" : "tasks"}`;
 
 function tasksAfter(k: Known, provider: string, name: string, { next, isAnswerless, taskModels, moved }: Leave, tasks: readonly TaskRow[]): string[] {
   const { view } = k;
-  const going = tasks.filter((t) => (t.status === "working" || t.status === "waiting") && isOf(view, provider, t.model?.ref ?? null));
+  const going = tasks.filter((t) => (t.status === "working" || t.status === "waiting") && isOfProvider(view, provider, t.model?.ref ?? null));
   const main = thinkingNow(view);
   const follows = isAnswerless || !moved.includes("thinks") ? [] : going.filter((t) => t.model?.ref === main);
   const stops = going.length - follows.length;
-  const left = doTasks(withSettings(k, next).view).filter((m) => !isOf(view, provider, m.ref));
+  const left = doTasks(withSettings(k, next).view).filter((m) => !isOfProvider(view, provider, m.ref));
   return [
     ...(stops === 0 ? [] : [`${count(stops)} set to ${name} ${stops === 1 ? "stops" : "stop"}.`]),
     ...(follows.length === 0 ? [] : [`${count(follows.length)} ${name} does now ${follows.length === 1 ? "goes" : "go"} on with ${bare(doerOf(withSettings(k, next), "thinks")) ?? "another model"}, or ${follows.length === 1 ? "stops if you set it" : "stop if you set them"} to ${name}.`]),
@@ -124,21 +118,53 @@ function tasksAfter(k: Known, provider: string, name: string, { next, isAnswerle
   ];
 }
 
-export function disconnectWords(k: Known, provider: string, way: Leave, tasks: readonly TaskRow[]): { title: string; text: string[]; yes: string } {
+export interface Question {
+  title: string;
+  text: string[];
+  yes: string;
+}
+
+const changesOf = (k: Known, provider: string, name: string, way: Leave, tasks: readonly TaskRow[]): string =>
+  [afterLeaving(k, way), stuckText(name, way), ...tasksAfter(k, provider, name, way, tasks)].filter((t) => t !== "").join(" ") || `${name} does nothing for you now, so nothing else changes.`;
+
+export function disconnectWords(k: Known, provider: string, way: Leave, tasks: readonly TaskRow[]): Question {
   const { view } = k;
   const { name } = serviceAt(view, provider);
   const company = view.catalog.providers.find((p) => p.keyProvider === provider)?.account?.company ?? name;
-  const changes = [afterLeaving(k, way), stuckText(name, way), ...tasksAfter(k, provider, name, way, tasks)].filter((t) => t !== "");
   return {
     title: `Disconnect ${name}?`,
     text: [
       `Engine deletes your ${name} key from the Keychain on this Mac. To use ${name} again, paste a key again.`,
-      changes.length === 0 ? `${name} does nothing for you now, so nothing else changes.` : changes.join(" "),
+      changesOf(k, provider, name, way, tasks),
       `The key stays valid at ${company}. To switch it off everywhere, delete it there too.`,
     ],
     yes: "Disconnect and delete key",
   };
 }
+
+export function removeWords(k: Known, server: string, way: Leave, tasks: readonly TaskRow[]): Question {
+  const { view } = k;
+  const provider = serverProvider(server);
+  const key = view.status.keys.find((x) => x.provider === provider);
+  const isInEnv = key?.inEnv === true;
+  const hasKey = view.keyEntry === true && key !== undefined && key.state !== "missing" && !isInEnv;
+  const without = withSettings(k, structuredClone(way.next)).view;
+  delete without.settings.endpoints[server];
+  const isCutOff = myModels(view).some((m) => isOfProvider(view, provider, m.ref) && problemOf(without, m.ref) !== undefined);
+  return {
+    title: `Remove ${server}?`,
+    text: [
+      hasKey ? `Engine deletes the key of ${server} from the Keychain on this Mac and takes the server out of your settings. To use it again, add it with its key again.` : "Engine takes this server out of your settings. To use it again, add it again.",
+      `${changesOf(k, provider, server, way, tasks)}${isCutOff ? ` The models of ${server} stay in My models, but can't be used.` : ""}`,
+      ...(isInEnv ? [envText(key.name)] : []),
+      ...(hasKey ? ["The key stays valid on the server. To switch it off everywhere, delete it there too."] : []),
+    ],
+    yes: hasKey ? "Remove and delete key" : "Remove",
+  };
+}
+
+export const serverProvider = (name: string): string => `compat:${name}`;
+export const envText = (item: string): string => `A key still comes from ${item} in the environment. Remove it there.`;
 
 export interface Deleting {
   name: string;

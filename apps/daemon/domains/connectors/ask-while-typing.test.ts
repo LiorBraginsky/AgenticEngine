@@ -27,7 +27,7 @@ beforeEach(() => {
 });
 
 const typed = (foreseen: SeenPlace = SEEN, from = "mac"): void => {
-  check.expects(typing, { toolName: "press_final", arguments: SEND, said: SAID }, questions);
+  check.expects(typing, { toolName: "press_final", arguments: SEND }, questions);
   check.foresaw(from, foreseen);
   check.expectsNothing();
   check.ran(typing, { ok: true, result: { content: [], isError: false } });

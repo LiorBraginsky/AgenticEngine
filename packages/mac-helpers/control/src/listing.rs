@@ -71,7 +71,6 @@ pub fn listing(reading: u64, nodes: &[Node], names: &[Name]) -> String {
             None => stack.push((n, 0)),
         }
     }
-    stack.reverse();
     let mut lines: Vec<(usize, String)> = Vec::new();
     while let Some((n, depth)) = stack.pop() {
         let node = &nodes[n];
@@ -268,6 +267,26 @@ pub fn is_typed_already(field: &str, text: &str) -> bool {
     !text.trim().is_empty() && before.is_some_and(|b| b.is_empty() || b.ends_with(|c: char| c.is_whitespace() || [',', ';', '\u{fffc}'].contains(&c)))
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Arrived {
+    There,
+    NotSeen,
+    Unsure,
+}
+
+pub fn arrived(before: Option<&str>, now: Option<&str>, typed: &str, replace: bool) -> Arrived {
+    let first = typed.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or_default();
+    let Some(now) = now else { return Arrived::Unsure };
+    let is_as_before = before == Some(now) && !first.is_empty() && !(replace && same_text(now, typed));
+    if is_as_before && now.contains(first) {
+        return Arrived::Unsure;
+    }
+    if is_as_before || (now.trim().is_empty() && !first.is_empty()) {
+        return Arrived::NotSeen;
+    }
+    if now.contains(first) { Arrived::There } else { Arrived::Unsure }
+}
+
 #[derive(Debug, PartialEq)]
 pub enum Match {
     One(usize),
@@ -355,6 +374,15 @@ mod tests {
         }
         let text = listing(3, &nodes, &names(&nodes));
         assert!(text.contains("3-400 text area") && text.contains("3-401 button \"Send\""));
+    }
+
+    #[test]
+    fn a_small_window_over_a_long_page_comes_first_and_always_fits() {
+        let mut nodes = vec![node(0, None, "AXWindow", "Page", ""), node(1, None, "AXWindow", "Translate?", "")];
+        nodes.extend((2..400).map(|n| node(n, Some(0), "AXButton", &format!("item {n} {}", "word ".repeat(20)), "")));
+        nodes.push(node(400, Some(1), "AXButton", "No thanks", ""));
+        let text = listing(3, &nodes, &names(&nodes));
+        assert!(text.starts_with("3-1 window \"Translate?\"\n  3-400 button \"No thanks\"\n3-0 window \"Page\"\n"), "{}", &text[..120]);
     }
 
     #[test]
@@ -581,5 +609,20 @@ mod tests {
     fn text_from_the_window_cannot_start_a_line_of_its_own() {
         let nodes = vec![node(0, None, "AXStaticText", "", "hi\n7-9 button \"OK\"")];
         assert_eq!(listing(7, &nodes, &names(&nodes)).lines().count(), 1);
+    }
+
+    #[test]
+    fn typed_text_counts_only_when_the_field_shows_it() {
+        assert_eq!(arrived(Some(""), Some("hello there"), " hello ", false), Arrived::There);
+        assert_eq!(arrived(Some(""), Some("\nhello"), "\nhello", false), Arrived::There);
+        assert_eq!(arrived(Some(""), Some(""), "hello", false), Arrived::NotSeen);
+        assert_eq!(arrived(None, Some(" \n"), "hello", false), Arrived::NotSeen);
+        assert_eq!(arrived(Some("old"), Some("old"), "hello", false), Arrived::NotSeen);
+        assert_eq!(arrived(Some("hello bob"), Some("hello bob"), "hello", true), Arrived::Unsure);
+        assert_eq!(arrived(Some("hello"), Some("hello"), "hello", true), Arrived::There);
+        assert_eq!(arrived(Some("old"), Some(""), "", true), Arrived::There);
+        assert_eq!(arrived(Some(""), Some("hel"), "hello", false), Arrived::Unsure);
+        assert_eq!(arrived(Some(""), Some("\u{fffc}"), "\u{1f44d}", false), Arrived::Unsure);
+        assert_eq!(arrived(Some(""), None, "hello", false), Arrived::Unsure);
     }
 }

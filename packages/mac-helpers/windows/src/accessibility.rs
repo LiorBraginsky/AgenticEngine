@@ -99,7 +99,7 @@ impl Element {
         self.get("AXParent").and_then(as_element)
     }
 
-    fn pid(&self) -> Option<i32> {
+    pub fn pid(&self) -> Option<i32> {
         let mut pid = 0;
         let err = unsafe { self.0.pid(NonNull::from(&mut pid)) };
         (err == AXError::Success).then_some(pid)
@@ -124,6 +124,10 @@ impl Element {
 
     pub fn may_be_on(&self, attribute: &str) -> bool {
         self.get(attribute).map_or_else(|| self.holds(attribute) == Holds::Silent, |v| v.downcast_ref::<CFBoolean>().is_some_and(CFBoolean::as_bool))
+    }
+
+    pub fn blocks_its_app(&self) -> bool {
+        self.kind().role == "AXSheet" || self.may_be_on("AXModal")
     }
 
     pub fn get_all(&self, attributes: &CFArray<CFString>) -> Option<Values> {

@@ -135,8 +135,12 @@ const withKeys = (view: SettingsView, { paid }: Names): SettingsView => ({
 
 export async function openInner(s: Page, id: string): Promise<void> {
   if (id === "connect") await s.locator("[data-action=connect]").click();
-  else if (id === "service" || id === "service-key") await s.locator("[data-item]:visible").first().click();
-  else await s.locator(`button[data-setting="${id}"], [data-setting="${id}"] button`).click();
+  else if (id === "service" || id === "service-key") await s.locator("[data-service]:visible").first().click();
+  else if (id === "thinks" || id === "get-models") await s.locator('[data-job="thinks"] .ds-job-name').first().click();
+  else if (!["listens", "speaks", "get-voice"].includes(id)) await s.locator(`button[data-setting="${id}"], [data-setting="${id}"] button`).click();
+  if (id === "listens" || id === "speaks" || id === "get-voice") await s.locator(`[data-job="${id === "listens" ? "listens" : "speaks"}"] .ds-job-name`).click();
+  if (id === "get-voice") await s.locator('[name="get-voice"]:visible').click();
+  if (id === "get-models") await s.locator('[name="get-models"]').click();
   if (id === "service-key") await s.locator("[data-action=change-key]").click();
 }
 

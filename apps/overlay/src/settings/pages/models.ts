@@ -6,11 +6,14 @@ import { mountAnswersNow, type Fix, type Job, type TroubleOf } from "../answers-
 import { watchRetention } from "../data-retention.js";
 import { h, refill, setting } from "../dom.js";
 import { SETTINGS, type SettingId } from "../index-of-settings.js";
-import { mountInstalledModels } from "../installed-models.js";
-import { macManages, NOTHING_HERE } from "../mac-row.js";
-import { keyItem, LOCAL, serviceItem, usesLocal } from "../model-service.js";
+import type { OfferPlace } from "../get-models.js";
+import { mountInstalledModels, stopsThinking, voiceHere } from "../installed-models.js";
+import { NOTHING_HERE } from "../mac-row.js";
+import { findsOf } from "../models-finds.js";
+import { keyItem, LOCAL, serviceItem } from "../model-service.js";
 import { mountMyModels } from "../my-models-panel.js";
-import { createOneKey } from "../one-key-row.js";
+import { pageInfo } from "../page-list.js";
+import { createOneKey, type BrowseModels } from "../one-key-row.js";
 import { keyToFix, speechService } from "../service-offer.js";
 import { createServicePage } from "../service-page.js";
 import { createConnectList, createServicesList } from "../services-list.js";
@@ -35,14 +38,14 @@ export const models: SettingsPage = {
     const { api, open } = ctx;
     const nowRoot = setting("answers-now", jobBand("What Engine uses now"));
     nowRoot.id = "answers-now-root";
-    const mineRoot = panelRoot("my-models-root", "My models", "");
-    const macRoot = setting("mac-models", panelRoot("installed-models-root", "Models on this Mac"));
+    const mineRoot = panelRoot("my-models-root", "My models", "st-page");
+    const macRoot = setting("mac-models", panelRoot("installed-models-root", "Models on this Mac", "st-page"));
     host.prepend(nowRoot);
-    host.append(mineRoot);
 
     let view: SettingsView | undefined;
     let speech: SpeechState | undefined;
     let macUse = NOTHING_HERE;
+    let browse: BrowseModels | undefined;
     const reveal = revealer(ctx);
     const goTo = (id: SettingId): void => {
       open(SETTINGS.find((s) => s.id === id)?.page ?? "models");
@@ -52,26 +55,38 @@ export const models: SettingsPage = {
     const retention = watchRetention(api);
     const troubleOf: TroubleOf = (provider) => retention.stateOf(provider).trouble?.kind;
 
-    const installed = mountInstalledModels(macRoot, { api, onUse: (use) => {
-      const isFirst = macUse === NOTHING_HERE;
-      macUse = use;
-      services.refresh();
-      if (isFirst) page.macRead();
-    } });
     const oneKey = createOneKey({
       api,
       onModels: (heard) => { speech = heard.speech; band.hear(speech); },
       onChange: () => tell(),
       onSaved: () => { refreshMine(); return ctx.controller().load(); },
     });
+    let offersFrom: OfferPlace | undefined;
+    const openOffers = (place?: OfferPlace): void => {
+      offersFrom = place;
+      open("get-models", { id: place === "mac" ? "more think" : "get-models", label: pageInfo("get-models").label });
+      offersFrom = undefined;
+    };
+    const list = { known: oneKey.known, open, reveal: goTo };
+    const servicesList = createServicesList({ ...list, mac: () => macUse, troubleOf });
+    const installed = mountInstalledModels(macRoot, {
+      api,
+      onUse: (use) => {
+        macUse = use;
+        servicesList.refresh();
+      },
+      onMore: (kind) => {
+        if (kind === "think") openOffers("mac");
+        else browse?.(kind, `more ${kind}`);
+      },
+      stops: (model) => stopsThinking(view, model),
+      voice: () => (view === undefined ? undefined : voiceHere(oneKey.loads, view)),
+    });
     const page = createServicePage({
       api, oneKey, retention, open, macModels: macRoot,
-      managesMac: (v) => macManages(macUse, usesLocal(v)),
       onKeys: (keys) => ctx.controller().seeKeys(keys),
       onSaved: () => { refresh(); load(); },
     });
-    const list = { known: oneKey.known, open, reveal: goTo };
-    const services = createServicesList({ ...list, mac: () => macUse, troubleOf });
     const openService = (id: string): void => { if (view !== undefined) open("service", serviceItem(view, id)); };
     let isKeyAsked = false;
     const openKeyToFix = (): boolean => {
@@ -97,15 +112,14 @@ export const models: SettingsPage = {
       "mac-models": () => openService(LOCAL),
     };
     const goToJob = (job: Job): void => {
-      if (job === "thinks") return goTo("my-models");
-      goTo(speech === "off" || speech === "failed" ? "voice-on" : job === "listens" ? "listens-with" : "speaks-with");
+      open(job);
     };
     const band = mountAnswersNow(nowRoot, {
       onPress: goToJob,
       onFix: (fix, at = "") => fixes[fix](at),
       serviceOf: (model) => (view === undefined ? { name: model.via ?? "On this Mac", ...(model.via === undefined ? { local: true as const } : {}) } : speechService(view, oneKey.known(view).services, model)),
     });
-    const mine = mountMyModels(mineRoot, { api, onSaved: load, onAnswer: band.show, troubleOf });
+    const mine = mountMyModels(mineRoot, { api, onSaved: load, onAnswer: band.show, onMore: () => openOffers(), troubleOf });
 
     const refreshMine = (): void => background(mine.refresh(), "settings");
     const connectList = createConnectList(list);
@@ -114,7 +128,8 @@ export const models: SettingsPage = {
 
     function tell(): void {
       drawConnect();
-      services.refresh();
+      servicesList.refresh();
+      installed.redraw();
       page.refresh();
       band.hear(speech);
       mine.redraw();
@@ -144,6 +159,7 @@ export const models: SettingsPage = {
     const focus = (section: unknown): void => {
       if (section === "quick-setup") fixKey();
       if (section === "my-models") goTo("my-models");
+      if (section === "voice-models") open("get-voice");
     };
     focus(location.hash.slice(1));
     background(listen<{ section?: unknown }>(EV_SETTINGS_FOCUS, (e) => focus(e.payload.section)), "settings");
@@ -155,16 +171,22 @@ export const models: SettingsPage = {
           drawConnect();
           return [connectBox];
         }
+        if (part === "thinks") return [mineRoot];
+        if (part === "get-models") return [mine.offers.el];
         if (part !== "models") return [page.show(part, next, cb)];
+        browse = cb.voice?.browse;
+        installed.redraw();
         retention.seen(next);
-        return [services.draw(next)];
+        return [servicesList.draw(next)];
       },
     };
     return {
       controls: { models: pages },
       inner: {
-        service: { onOpen: (item) => { opened(); page.open("service", item); }, onLeave: () => { unwatch(); installed.close(); page.leave("service"); } },
+        service: { onOpen: (item) => { opened(); page.open("service", item); }, onLeave: () => { unwatch(); page.leave("service"); } },
         "service-key": { onOpen: (item) => page.open("service-key", item), onLeave: () => page.leave("service-key") },
+        thinks: { onOpen: opened, onLeave: unwatch },
+        "get-models": { onOpen: () => mine.more(offersFrom), onLeave: mine.leaveMore },
         connect: { onOpen: () => oneKey.refresh(), onLeave: () => { isKeyAsked = false; } },
       },
       onOpen: opened,
@@ -175,6 +197,11 @@ export const models: SettingsPage = {
       },
       onLoaded: () => { if (isKeyAsked) openKeyToFix(); },
       onFocus: refresh,
+      finds: () => (view === undefined ? [] : findsOf({
+        known: oneKey.known(view), thinking: installed.view(),
+        go: (to, item, at) => { open(to, item); if (at !== undefined) reveal(at); },
+        browse,
+      })),
     };
   },
 };

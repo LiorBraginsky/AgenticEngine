@@ -15,12 +15,16 @@ export function h<K extends keyof HTMLElementTagNameMap>(
   return node;
 }
 
+export function put(host: Element, nodes: readonly Node[]): void {
+  for (const n of [...host.childNodes]) if (!nodes.includes(n)) n.remove();
+  nodes.forEach((n, i) => { if (host.childNodes[i] !== n) host.insertBefore(n, host.childNodes[i] ?? null); });
+}
+
 export function refill(host: HTMLElement, nodes: readonly Node[]): void {
   const active = controlOf(document.activeElement);
   const name = active !== null && host.contains(active) ? active.getAttribute("name") : null;
-  for (const n of [...host.childNodes]) if (!nodes.includes(n)) n.remove();
-  nodes.forEach((n, i) => { if (host.childNodes[i] !== n) host.insertBefore(n, host.childNodes[i] ?? null); });
-  if (name !== null && !host.contains(document.activeElement)) [...host.querySelectorAll<HTMLElement>("[name]")].find((n) => n.getAttribute("name") === name)?.focus();
+  put(host, nodes);
+  if (name !== null && !host.contains(document.activeElement)) [...host.querySelectorAll<HTMLElement>("[name]")].find((n) => n.getAttribute("name") === name)?.focus({ preventScroll: true });
 }
 
 export interface SelectOptions<T extends string> extends Omit<DropdownOptions<T>, "groups" | "action"> {
@@ -34,7 +38,14 @@ export function select<T extends string>({ options, ...rest }: SelectOptions<T>)
 }
 
 export function textInput(name: string, value: string, onInput: (v: string) => void, type: "text" | "time" = "text"): HTMLInputElement {
-  return textField({ name, value, onInput, type });
+  const input = textField({
+    name, value, type,
+    onInput: (typed) => {
+      input.defaultValue = typed;
+      onInput(typed);
+    },
+  });
+  return input;
 }
 
 let rows = 0;

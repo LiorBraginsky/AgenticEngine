@@ -163,6 +163,24 @@ test("Continue is open with nothing downloaded and hands the languages over with
   skipped.h.destroy();
 });
 
+test("Skip passes over the steps that follow and keeps what was done: a language added before it is handed over, voice stays off", async () => {
+  const { host, h, done } = open(library().api);
+  await settle();
+  addLanguage(host, "de");
+  click(host, ".ob-skip");
+  expect(done).toStrictEqual([{ pref: DEFAULT_PRESENCE, voice: { add: ["de"], remove: [] } }]);
+  h.destroy();
+  const back = open(library().api);
+  await settle();
+  addLanguage(back.host, "uk");
+  click(back.host, ".ob-next");
+  click(back.host, ".ob-back");
+  addLanguage(back.host, "de");
+  click(back.host, ".ob-skip");
+  expect(back.done).toStrictEqual([{ pref: DEFAULT_PRESENCE, voiceOn: true, voice: { add: ["uk", "de"], remove: [] } }]);
+  back.h.destroy();
+});
+
 test("the last step shows each part on its way and Start is open all the time", async () => {
   const lib = library();
   const { host, h } = open(lib.api);

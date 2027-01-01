@@ -1,0 +1,31 @@
+.ds-tip-line { display: inline-flex; align-items: center; max-width: 100%; min-width: 0; }
+.ds-tip { display: inline-flex; flex: none; }
+:root .ds-tip > .ds-tip-sign {
+  display: inline-grid; place-items: center; width: 24px; height: 24px; min-width: 0; box-sizing: border-box; margin: -4px 0 -4px 3px; padding: 0; border: 0;
+  border-radius: var(--ds-radius-pill); background: none; box-shadow: none; color: var(--ds-text-2); opacity: 0.75; cursor: default;
+  transition: opacity var(--ds-fast), color var(--ds-fast);
+}
+:root .ds-tip > .ds-tip-sign:is(:hover, [aria-expanded="true"]) { background: none; color: var(--ds-text); opacity: 1; }
+:root .ds-tip > .ds-tip-sign:active { filter: none; }
+.ds-tip > .ds-tip-sign:focus-visible { outline: 2px solid var(--ds-text); outline-offset: 1px; }
+@media (hover: hover) {
+  :root .ds-tip > .ds-tip-sign:not(:hover, :focus-visible, [aria-expanded="true"]) { opacity: 0; }
+  :root :is(.ds-row, [data-tip-row], .ds-tip-line):hover .ds-tip > .ds-tip-sign:not(:hover, :focus-visible, [aria-expanded="true"]) { opacity: 0.75; }
+}
+.ds-tip-panel {
+  position: fixed; inset: auto; z-index: 1000; display: none; flex-direction: column; gap: 10px;
+  box-sizing: border-box; width: min(320px, calc(100vw - 24px)); margin: 0; padding: 13px 15px; overflow-y: auto; overscroll-behavior: contain;
+  border-radius: var(--ds-radius-window); background: color-mix(in oklab, var(--ds-text) 9%, var(--ds-win)); color: var(--ds-text-2);
+  border: 1px solid color-mix(in oklab, var(--ds-text) 14%, transparent); box-shadow: var(--ds-shadow);
+  font: 400 var(--ds-text-ctl)/1.42 var(--ds-font); text-align: left; white-space: normal; overflow-wrap: anywhere; cursor: default;
+  transform-origin: var(--ds-tip-at, 28px) 0;
+}
+.ds-tip-panel[data-side="up"] { transform-origin: var(--ds-tip-at, 28px) 100%; }
+.ds-tip-panel[data-open] { display: flex; animation: ds-tip-in var(--ds-fast) var(--ds-ease); }
+@keyframes ds-tip-in { from { opacity: 0; transform: scale(0.97); } }
+.ds-tip-point { flex: none; }
+.ds-tip-title { display: block; color: var(--ds-text); font-weight: 600; }
+@media (prefers-reduced-motion: reduce) {
+  .ds-tip-panel[data-open] { animation: none; }
+  :root .ds-tip > .ds-tip-sign { transition: none; }
+}

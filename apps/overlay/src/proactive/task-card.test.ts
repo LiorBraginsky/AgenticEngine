@@ -87,3 +87,9 @@ test("only news of a task gets this card", () => {
   expect(isTaskItem(ITEM)).toBe(true);
   expect(isTaskItem({ ...ITEM, action: { kind: "open_commitments" } })).toBe(false);
 });
+
+test("a task that the person did not allow to finish is not shown as ready", async () => {
+  const t = await shown(task(1, { status: "done", notAllowed: true, endedAt: NOW }));
+  const card = t.at(".proactive-card");
+  expect([card.dataset["status"], t.at(".proactive-kind").textContent]).toEqual(["denied", "Not allowed"]);
+});

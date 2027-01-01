@@ -1,4 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
+import { VOICE_MODELS } from "@agentic/contracts";
+import { answer, asked } from "../../ui/ask/ask.test-util.js";
 import { loadVoiceModels, requestVoiceDownload, type SettingsApiDeps } from "../api.js";
 import { sampleView } from "../fixtures.test-util.js";
 import type { ModelState, VoiceModelsView } from "../types.js";
@@ -11,10 +13,6 @@ const EAR = "whisper-large-v3-turbo";
 const here = (mb: number): ModelState => ({ state: "installed", bytes: mb * 1e6 });
 const open = (o: OpenOptions = {}) => openVoice(o);
 const row = (p: VoicePageUnderTest, id: string) => p.library().querySelector<HTMLElement>(`[data-model="${id}"]`);
-const mark = (p: VoicePageUnderTest, id: string): [string | null, boolean] | null => {
-  const found = row(p, id)?.querySelector<HTMLElement>(".ds-badge:not([hidden])");
-  return found ? [found.textContent, found.classList.contains("ds-badge-accent") && found.querySelector("svg") !== null] : null;
-};
 const stateOf = (p: VoicePageUnderTest, id: string) => row(p, id)?.querySelector<HTMLElement>("[data-load]")?.dataset["load"];
 const control = (p: VoicePageUnderTest, id: string) => p.named(`load model ${id}`) as HTMLButtonElement;
 
@@ -25,54 +23,48 @@ test("the list can be opened from another page on the kind that was asked for", 
   expect([p.opened(), p.library().querySelector<HTMLInputElement>('[name="voice-library"]:checked')?.value]).toEqual([1, "tts"]);
 });
 
-test("All voice models lists listening and speaking models apart, with size, state and what is in use", async () => {
-  const p = await open({ states: { [EAR]: here(1615) }, view: { inUse: [EAR, "kokoro-en"] } });
-  const ids = () => [...p.library().querySelectorAll<HTMLElement>("[data-model]")].map((x) => x.dataset["model"]);
-  expect(ids()).toEqual(["parakeet-tdt-0.6b-v3-uk", "engine-parakeet", "parakeet-tdt-0.6b-v3", EAR]);
-  expect(stateOf(p, EAR)).toBe("here");
-  expect(mark(p, EAR)).toEqual(["In use: English", true]);
-  expect(row(p, EAR)?.textContent).toContain("1.6 GB");
+const ids = (p: VoicePageUnderTest) => [...p.library().querySelectorAll<HTMLElement>("[data-model]")].map((x) => x.dataset["model"]);
+const line = (p: VoicePageUnderTest, id: string) => row(p, id)?.querySelector(".hint")?.textContent;
+
+test("Get more voice models lists the catalogue, listening and speaking apart, with size, state and languages; what macOS has is not offered", async () => {
+  const p = await open({ states: { [EAR]: here(1615) }, voice: { tts: { default: "macos-say", languages: { en: "pokka", uk: "pokka" } } } });
+  expect(ids(p)).toEqual(["parakeet-tdt-0.6b-v3-uk", "engine-parakeet", "parakeet-tdt-0.6b-v3", EAR]);
+  expect([stateOf(p, EAR), row(p, EAR)?.textContent?.includes("1.6 GB"), line(p, EAR), line(p, "engine-parakeet")]).toEqual(["here", true, "All 40 languages", "9 languages, yours included"]);
   expect([control(p, "parakeet-tdt-0.6b-v3").textContent, control(p, "parakeet-tdt-0.6b-v3").disabled]).toEqual(["Download", false]);
   await p.pick("voice-library", "tts");
-  expect(ids()).toContain("macos-say");
-  expect(stateOf(p, "macos-say")).toBe("builtin");
-  expect(mark(p, "kokoro-en")).toEqual(["Chosen, not downloaded", false]);
-  expect(mark(p, "pokka")).toBeNull();
+  expect(ids(p)).toEqual(["holos-uk", "kokoro-en", "qwen3-tts-ru", "zonos3-mini", "pokka"]);
+  expect([line(p, "kokoro-en"), line(p, "qwen3-tts-ru")]).toEqual(["English. Ukrainian not listed", "10 languages. Ukrainian not listed"]);
 });
 
-test("a chosen model stands out and names its languages; the voice that only stands in stays quiet", async () => {
-  const p = await open({
-    voice: { mode: "manual", stt: EAR, tts: { default: "macos-say", languages: { en: "kokoro-en", uk: "pokka" } } },
-    states: { [EAR]: here(1615), "kokoro-en": here(345), pokka: here(497) },
-    view: { inUse: [EAR, "kokoro-en", "pokka", "macos-say"] },
-  });
-  expect(mark(p, EAR)).toEqual(["In use: English and Ukrainian", true]);
-  expect(mark(p, "engine-parakeet")).toBeNull();
+test("search finds a model by its name and by a language, in English or its own name; the filter keeps those that know all your languages", async () => {
+  const p = await open({ voice: { tts: { default: "macos-say", languages: { en: "pokka", uk: "pokka" } } } });
   await p.pick("voice-library", "tts");
-  expect([mark(p, "kokoro-en"), mark(p, "pokka"), mark(p, "macos-say")]).toEqual([["In use: English", true], ["In use: Ukrainian", true], ["Stands in", false]]);
+  await p.type("voice-search", "holos");
+  expect(ids(p)).toEqual(["holos-uk"]);
+  await p.type("voice-search", "Українська");
+  expect(ids(p)).toEqual(["holos-uk", "zonos3-mini", "pokka"]);
+  expect(document.activeElement).toBe(p.named("voice-search"));
+  await p.click("voice-mine");
+  expect([p.named("voice-mine").textContent, ids(p)]).toEqual(["Knows English and Ukrainian", ["zonos3-mini", "pokka"]]);
+  await p.type("voice-search", "teapot");
+  expect([ids(p), p.library().querySelector('[data-note="none"]')?.textContent]).toEqual([[], "No model fits. Try another word."]);
+  p.live.left();
+  p.live.browse("tts");
+  expect([(p.named("voice-search") as HTMLInputElement).value, ids(p).length]).toEqual(["", 5]);
 });
 
-test("a choice the engine refused leaves the mark on the voice that still speaks", async () => {
-  const p = await open({
-    voice: { mode: "manual", stt: EAR, tts: { default: "macos-say", languages: { en: "pokka" } } },
-    states: { "kokoro-en": here(345), pokka: here(497) },
-    view: { inUse: [EAR, "pokka", "macos-say"] },
-    refuseSave: () => true,
-  });
-  await p.choose("speak en", "kokoro-en");
-  await p.pick("voice-library", "tts");
-  expect([mark(p, "pokka"), mark(p, "kokoro-en"), mark(p, "macos-say")]).toEqual([["In use", true], null, ["Stands in", false]]);
-});
-
-test("in Easy the marks follow the ready set, not the models chosen in Manual", async () => {
-  const p = await open({
-    voice: { mode: "easy", stt: "engine-parakeet", tts: { default: "macos-say", languages: { en: "kokoro-en" } } },
-    states: { [EAR]: here(1615), pokka: here(497) },
-    view: { inUse: [EAR, "pokka", "macos-say"] },
-  });
-  expect([mark(p, EAR), mark(p, "engine-parakeet")]).toEqual([["In use: English", true], null]);
-  await p.pick("voice-library", "tts");
-  expect([mark(p, "pokka"), mark(p, "kokoro-en")]).toEqual([["In use: English", true], null]);
+test("notes the catalogue keeps for its makers are not on any page; the licence of every model is", async () => {
+  const p = await open({ states: Object.fromEntries(VOICE_MODELS.filter((m) => m.sizeMb > 0).map((m) => [m.id, here(1)])) });
+  for (const stage of ["stt", "tts"] as const) {
+    await p.pick("voice-library", stage);
+    const models = VOICE_MODELS.filter((m) => m.stage === stage);
+    const notes = models.flatMap(({ note }) => note ?? []);
+    expect(notes.length).toBeGreaterThan(0);
+    for (const note of notes) expect(p.host.textContent).not.toContain(note);
+    const said = p.library().querySelector(".v-credits")?.textContent;
+    for (const m of models.filter((x) => x.sizeMb > 0)) expect(said).toContain(m.label);
+    for (const m of models.filter((x) => x.sizeMb > 0)) expect(said).toContain(m.license);
+  }
 });
 
 test("Download posts the id, shows progress, polls while busy, stops polling when done", async () => {
@@ -131,13 +123,18 @@ test("polling stops after repeated failures and resumes on the next refresh", as
   expect(p.timers).toHaveLength(1);
 });
 
-test("Delete asks first, also for a model in use, and then removes only that model", async () => {
-  const p = await open({ states: { [EAR]: here(1615) }, view: { inUse: [EAR] } });
+test("a model in use has no Delete and says why; another one asks first and then only it is removed", async () => {
+  const view = { inUse: [EAR] };
+  const p = await open({ states: { [EAR]: here(1615) }, view, voice: { mode: "manual", stt: "engine-parakeet" } });
+  expect([p.load(`model ${EAR}`)?.textContent, p.has(`load model ${EAR}`)]).toEqual(["In use. Choose another model before you delete it", false]);
+  view.inUse = [];
+  p.live.refresh();
+  await settle();
   await p.click(`load model ${EAR}`);
-  expect(row(p, EAR)?.textContent).toContain("Free up 1.6 GB?");
-  expect(p.posts).toEqual([]);
+  expect([asked(), p.posts]).toEqual(["Nothing you chose uses it. This frees 1.6 GB.", []]);
   p.set({});
-  await p.click(`ask model ${EAR}`);
+  answer("Delete");
+  await settle();
   expect(p.posts).toEqual([{ path: "/settings/voice-models/remove", body: { model: EAR } }]);
   expect(stateOf(p, EAR)).toBe("missing");
 });

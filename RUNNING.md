@@ -54,7 +54,7 @@ cd apps/overlay && bun run tauri dev     # terminal 2
 
 ```bash
 bun run build:app
-open apps/overlay/src-tauri/target/release/bundle/macos/overlay.app
+open apps/overlay/src-tauri/target/release/bundle/macos/Engine.app
 ```
 
 - The `.app` contains the daemon, starts it on launch and stops it on Quit. If a daemon already

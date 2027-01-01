@@ -14,6 +14,7 @@ export interface Library {
   version: string;
   licence: string;
   source: string;
+  dir: string;
   texts: string[];
 }
 
@@ -57,7 +58,7 @@ export function npmLibraries(packages: readonly string[]): Library[] {
     if (seen.has(dir)) return;
     const p = NpmPackage.parse(JSON.parse(readText(join(dir, "package.json"))));
     const source = typeof p.repository === "string" ? p.repository : (p.repository?.url ?? "");
-    seen.set(dir, dir.includes("/node_modules/") ? { name: p.name, version: p.version, licence: p.license, source: sourceOf(source), texts: textsIn(dir) } : undefined);
+    seen.set(dir, dir.includes("/node_modules/") ? { name: p.name, version: p.version, licence: p.license, source: sourceOf(source), dir, texts: textsIn(dir) } : undefined);
     for (const name of Object.keys({ ...p.dependencies, ...p.optionalDependencies, ...p.peerDependencies })) {
       const found = installed(name, dir);
       if (found !== undefined) visit(found);
@@ -81,22 +82,32 @@ export function rustLibraries(metadata: string): Library[] {
   workspace_members.forEach(visit);
   return packages
     .filter((p) => seen.has(p.id) && p.source !== null)
-    .map((p) => ({ name: p.name, version: p.version, licence: p.license ?? "", source: sourceOf(p.repository ?? ""), texts: textsIn(dirname(p.manifest_path)) }));
+    .map((p) => ({ name: p.name, version: p.version, licence: p.license ?? "", source: sourceOf(p.repository ?? ""), dir: dirname(p.manifest_path), texts: textsIn(dirname(p.manifest_path)) }));
 }
+
+const SHORTEST_LICENCE = 300;
+const hasTerms = (l: Library): boolean => l.texts.some((text) => text.trim().length >= SHORTEST_LICENCE);
 
 export function withKnownTexts(libraries: readonly Library[], kept: string): Library[] {
   const known = new Map(Object.entries(index.bySource));
   return libraries.map((l) => {
-    const file = l.texts.length > 0 ? undefined : known.get(l.source);
-    return file === undefined ? l : { ...l, texts: [readText(join(kept, file))] };
+    const file = hasTerms(l) ? undefined : known.get(l.source);
+    return file === undefined ? l : { ...l, texts: [...l.texts, readText(join(kept, file))] };
   });
 }
 
-export function otherPrograms(kept: string): Library[] {
-  return index.programs.map(({ name, source, files }) => ({ name, version: "", licence: "", source, texts: files.map((file) => readText(join(kept, file))) }));
+export function heldInside(libraries: readonly Library[], kept: string): Library[] {
+  const used = new Set(libraries.map((l) => l.name));
+  return Object.entries(index.inside).flatMap(([holder, parts]) =>
+    used.has(holder) ? parts.map(({ name, source, file }) => ({ name, version: `(inside ${holder})`, licence: "", source, dir: kept, texts: [readText(join(kept, file))] })) : [],
+  );
 }
 
-export const withoutText = (libraries: readonly Library[]): string[] => libraries.filter((l) => l.texts.length === 0).map((l) => `${l.name} ${l.version} (${l.source})`);
+export function otherPrograms(kept: string): Library[] {
+  return index.programs.map(({ name, source, files }) => ({ name, version: "", licence: "", source, dir: kept, texts: files.map((file) => readText(join(kept, file))) }));
+}
+
+export const withoutText = (libraries: readonly Library[]): string[] => libraries.filter((l) => !hasTerms(l)).map((l) => `${l.name} ${l.version} (${l.source})`);
 
 export function libraryLicences(libraries: readonly Library[]): string {
   const groups = new Map<string, Set<string>>();
@@ -117,12 +128,12 @@ async function cargoMetadata(dir: string): Promise<string> {
   return stdout;
 }
 
-export async function gatherLibraryLicences(repo: string, srcTauri: string): Promise<string[]> {
+export async function gatherLibraryLicences(repo: string, srcTauri: string, metadata = cargoMetadata): Promise<string[]> {
   const kept = join(repo, "apps/daemon/licences");
-  const rust = await Promise.all(RUST_PROGRAMS.map((dir) => cargoMetadata(join(repo, dir))));
+  const rust = await Promise.all(RUST_PROGRAMS.map((dir) => metadata(join(repo, dir))));
   const libraries = withKnownTexts([...npmLibraries(NPM_PROGRAMS.map((dir) => join(repo, dir))), ...rust.flatMap(rustLibraries)], kept);
   ensureDir(join(srcTauri, LICENCES_DIR));
-  writeFileAtomic(join(srcTauri, LICENCES_DIR, LIBRARIES_FILE), libraryLicences([...libraries, ...otherPrograms(kept)]), { mode: 0o644, temp: "fixed" });
+  writeFileAtomic(join(srcTauri, LICENCES_DIR, LIBRARIES_FILE), libraryLicences([...libraries, ...heldInside(libraries, kept), ...otherPrograms(kept)]), { mode: 0o644, temp: "fixed" });
   return withoutText(libraries);
 }
 

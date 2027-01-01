@@ -62,10 +62,10 @@ function keepInSight(root: HTMLElement, notice: HTMLElement, isNewPage: boolean)
   const pane = root.closest<HTMLElement>("main");
   if (pane === null) return;
   if (notice.hidden) return giveBack(pane, isNewPage);
-  const height = `${notice.offsetHeight}px`;
-  if (pane.hasAttribute(ROOM) && height === pane.style.getPropertyValue("--st-notice")) return;
+  const held = pane.hasAttribute(ROOM) ? Number.parseFloat(pane.style.getPropertyValue("--st-notice")) : -1;
+  if (notice.offsetHeight <= held) return;
   pane.setAttribute(ROOM, "");
-  pane.style.setProperty("--st-notice", height);
+  pane.style.setProperty("--st-notice", `${notice.offsetHeight}px`);
   const active = document.activeElement;
   if (active !== pane && pane.contains(active) && !notice.contains(active)) active?.scrollIntoView({ block: "nearest" });
 }

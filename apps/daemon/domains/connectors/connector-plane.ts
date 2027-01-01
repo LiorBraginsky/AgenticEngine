@@ -66,6 +66,8 @@ interface Entry {
   wholeWork: CardWords | undefined;
 }
 
+type Cleared = Exclude<Judged, CardFor | { does: "stops" }>;
+
 export function askRefusal(toolName: string): string {
   return `the user has not allowed ${toolName} yet; ask them to allow it in Settings → Connectors`;
 }
@@ -248,7 +250,10 @@ export class ConnectorTurn {
     if (name === STOP_WORK_TOOL && this.stoppable) return this.stopWork();
     const e = this.entries.get(name);
     if (!e) return refusal("unknown tool");
-    if (e.tool.runsSteps) return this.doSteps(e, input);
+    return e.tool.runsSteps ? this.doSteps(e, input) : this.decide(e, input, inPlan);
+  }
+
+  private async decide(e: Entry, input: unknown, inPlan?: InPlan): Promise<string> {
     if (this.overtaken) return notRun(e, "overtaken", OVERTAKEN);
     const gate = this.port.approvals;
     const whole = e.wholeWork !== undefined;
@@ -265,7 +270,7 @@ export class ConnectorTurn {
       }
     }
     const allowed = whole && !e.tool.destructive && this.covers(e);
-    let cleared: Exclude<Judged, CardFor | { does: "stops" }> | undefined;
+    let cleared: Cleared | undefined;
     if (!allowed && (e.tool.policy === "ask" || (whole && e.tool.destructive))) {
       const since = gate?.work.mark();
       const judged = await this.judged(e, input, inPlan);
@@ -286,6 +291,12 @@ export class ConnectorTurn {
     }
     const ms = Math.min(CALL_TIMEOUT_MS, this.budget.remaining());
     if (ms <= 0) return notRun(e, "no_time", budgetRefusal(e.connectorName));
+    return this.call(e, input, ms, cleared, inPlan);
+  }
+
+  private async call(e: Entry, input: Record<string, unknown>, ms: number, cleared: Cleared | undefined, inPlan: InPlan | undefined): Promise<string> {
+    const gate = this.port.approvals;
+    const whole = e.wholeWork !== undefined;
     this.calls++;
     this.step.unknown = true;
     this.working ||= whole;

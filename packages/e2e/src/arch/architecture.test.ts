@@ -15,7 +15,7 @@ import {
   type WorkspacePackage,
 } from "./graph.js";
 import { MANIFEST_FILE } from "@agentic/contracts";
-import { r13DomainToApp, r14VendorNames, r15SchemaMirror, r16Manifest } from "./boundary-rules.js";
+import { r13DomainToApp, r14VendorNames, r15SchemaMirror, r16Manifest, r19HeldOpeners } from "./boundary-rules.js";
 import { CommentPolicySchema, isCommentScanned, silencedCommentRule, staleAllowed, strayComments } from "./comment-rules.js";
 import { DESIGN_DOOR } from "./design-kinds.js";
 import { collectDesign, designParts, isDesignScanned, r18Design } from "./design-rules.js";
@@ -143,6 +143,7 @@ const listRules: [Exclude<RuleId, "R7" | "R16" | "R17" | "R18">, () => Violation
   ["R13", () => r13DomainToApp(graph, layout), () => []],
   ["R14", () => r14VendorNames(graph, layout), () => []],
   ["R15", () => r15SchemaMirror(graph, layout), () => []],
+  ["R19", () => r19HeldOpeners(graph, layout), () => []],
 ];
 
 describe("architecture", () => {
@@ -217,6 +218,7 @@ describe("architecture", () => {
       ["R14", baseline.R14],
       ["R15", baseline.R15],
       ["R18", Object.keys(baseline.R18)],
+      ["R19", baseline.R19],
     ];
     for (const [name, list] of lists) {
       const fixed = [...new Set(list)].sort();

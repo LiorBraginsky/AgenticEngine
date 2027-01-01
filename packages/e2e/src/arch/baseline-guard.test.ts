@@ -23,6 +23,7 @@ function fixture(): Baseline {
     R14: [],
     R15: [],
     R18: { "o/a.css colour": 3, "o/b.ts element": 1 },
+    R19: [],
   };
 }
 

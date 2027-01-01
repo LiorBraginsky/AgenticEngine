@@ -22,7 +22,7 @@ export interface PaletteDeps {
   onCopy(text: string): void;
   talkingToClaudeCode?(): boolean;
   busy(): boolean;
-  stop?(): void;
+  stop?(): Promise<boolean>;
   rituals?: { readonly element: HTMLElement; refresh(): Promise<void> | void };
   feed?: ConversationFeed;
   markers?: FeedMarkers;
@@ -375,6 +375,14 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
 
   const showsStop = (): boolean => view === "chat" && thinking && stop !== "no";
 
+  async function askToStop(): Promise<void> {
+    stop = "asked";
+    renderFooter();
+    if ((await deps.stop?.()) === true || stop !== "asked") return;
+    stop = "may";
+    renderFooter();
+  }
+
   function renderFooter(): void {
     primary.replaceChildren();
     if (showsStop()) {
@@ -449,7 +457,7 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
   primary.addEventListener("click", () => {
     if (view === "memory") { memory?.back(); return; }
     if (showsStop()) {
-      if (stop === "may") { stop = "asked"; deps.stop?.(); renderFooter(); }
+      if (stop === "may") background(askToStop(), "palette/palette");
       input.focus();
       return;
     }

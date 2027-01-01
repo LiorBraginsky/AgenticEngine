@@ -173,7 +173,7 @@ test("no ask while busy; a failure keeps the prompt and shows the error", () => 
 
 test("while Engine may control the Mac the footer offers Stop, once for each request", () => {
   let stops = 0;
-  const { p, asked } = setup({ stop: () => { stops += 1; } });
+  const { p, asked } = setup({ stop: () => { stops += 1; return Promise.resolve(true); } });
   const primary = p.root.querySelector<HTMLButtonElement>(".pl-primary")!;
   p.mayStop(true);
   p.requestStarted("write to Ann");
@@ -193,6 +193,22 @@ test("while Engine may control the Mac the footer offers Stop, once for each req
   p.requestStarted("go on");
   expect(primary.textContent).toContain("Working…");
   expect(asked).toEqual([]);
+});
+
+test("a stop that did not get through can be pressed again", async () => {
+  const answers = [false, true];
+  const { p } = setup({ stop: () => Promise.resolve(answers.shift() ?? false) });
+  const primary = p.root.querySelector<HTMLButtonElement>(".pl-primary")!;
+  p.requestStarted("write to Ann");
+  p.mayStop(true);
+  primary.click();
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(primary.textContent).toBe("Stopesc");
+  primary.click();
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(primary.textContent).toBe("Stopping…");
 });
 
 test("a failure Settings can help with has a button that opens them; the next failure without one has none", () => {

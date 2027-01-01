@@ -5,7 +5,7 @@ import { closeBrowser, Engine, waitFor } from "./harness.js";
 
 afterAll(async () => { await closeBrowser(); });
 
-test("the palette offers Stop while Engine may control the Mac, and pressing it ends the control", async () => {
+test("the palette offers Stop while Engine may control the Mac, and pressing it asks the daemon to end the control", async () => {
   const fake = fakeOpenAIFetch([{ text: "Stopped." }]);
   const { promise: goesOn, resolve: goOn } = Promise.withResolvers<void>();
   const model = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: async (req) => { await goesOn; return fake.fetch(req.url, { method: req.method, headers: req.headers, body: await req.text() }); } });

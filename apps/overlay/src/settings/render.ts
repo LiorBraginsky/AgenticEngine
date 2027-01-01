@@ -46,23 +46,37 @@ function toast(ui: UiState, cb: Callbacks): HTMLElement {
   return box;
 }
 
-function keepInSight(root: HTMLElement, notice: HTMLElement): void {
-  const pane = root.closest<HTMLElement>("main");
-  const before = pane?.style.getPropertyValue("--st-notice") ?? "";
-  const height = notice.hidden ? "" : `${notice.offsetHeight}px`;
-  if (pane === null || height === before) return;
-  pane.style.setProperty("--st-notice", height);
-  const active = document.activeElement;
-  if (height !== "" && active !== pane && pane.contains(active) && !notice.contains(active)) active?.scrollIntoView({ block: "nearest" });
+const ROOM = "data-notice-room";
+
+function giveBack(pane: HTMLElement, isNewPage: boolean): void {
+  if (!pane.hasAttribute(ROOM) || pane.querySelector("[data-toast]:not([hidden])") !== null) return;
+  const room = Number.parseFloat(getComputedStyle(pane).marginBottom) || 0;
+  const isStill = pane.scrollTop <= Math.max(0, pane.scrollHeight - pane.clientHeight - room);
+  if (isNewPage || isStill) {
+    pane.removeAttribute(ROOM);
+    pane.style.removeProperty("--st-notice");
+  } else pane.addEventListener("scroll", () => giveBack(pane, false), { once: true });
 }
 
-export function updateToast(root: HTMLElement, ui: UiState, cb: Callbacks): void {
+function keepInSight(root: HTMLElement, notice: HTMLElement, isNewPage: boolean): void {
+  const pane = root.closest<HTMLElement>("main");
+  if (pane === null) return;
+  if (notice.hidden) return giveBack(pane, isNewPage);
+  const height = `${notice.offsetHeight}px`;
+  if (pane.hasAttribute(ROOM) && height === pane.style.getPropertyValue("--st-notice")) return;
+  pane.setAttribute(ROOM, "");
+  pane.style.setProperty("--st-notice", height);
+  const active = document.activeElement;
+  if (active !== pane && pane.contains(active) && !notice.contains(active)) active?.scrollIntoView({ block: "nearest" });
+}
+
+export function updateToast(root: HTMLElement, ui: UiState, cb: Callbacks, isNewPage = false): void {
   const old = root.querySelector("[data-toast]");
   const next = toast(ui, cb);
   const held = old?.contains(document.activeElement) === true ? document.activeElement?.getAttribute("name") : undefined;
   if (old) old.replaceWith(next);
   else root.appendChild(next);
-  keepInSight(root, next);
+  keepInSight(root, next, isNewPage);
   if (held === undefined) return;
   const buttons = [...next.querySelectorAll("button")];
   const button = buttons.find((b) => b.getAttribute("name") === held) ?? buttons[0];

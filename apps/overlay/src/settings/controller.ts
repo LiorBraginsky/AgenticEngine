@@ -370,9 +370,9 @@ export function createSettingsController(deps: SettingsControllerDeps): Settings
     undo,
     leave() {
       isLeft = true;
-      if (ui.toast === null || ui.toast.kind === "error") return;
+      if (ui.toast?.kind === "error") return;
       showToast(null);
-      updateToast(deps.root, ui, cb);
+      updateToast(deps.root, ui, cb, true);
     },
   };
 }

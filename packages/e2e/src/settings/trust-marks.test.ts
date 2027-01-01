@@ -75,6 +75,25 @@ test.each([[960, 720], [640, 480]])("at %i x %i the notice that a change is save
   expect(await main.evaluate((n) => n.ownerDocument.defaultView!.getComputedStyle(n).marginBottom)).not.toMatch(/^[3-9]\d/);
 }, T);
 
+test("when the notice is over, a page scrolled to its end does not move under the pointer, and the next page has no gap", async () => {
+  const e = (engine = await startFull());
+  const s = await open(e, "General", { width: 640, height: 480 });
+  const main = s.locator("#settings-main");
+  await main.locator('[name="hotkey-voice"]').click();
+  await s.keyboard.press("Alt+J");
+  const notice = s.locator("[data-toast]");
+  await notice.getByRole("button", { name: "Undo" }).waitFor();
+  const reset = main.locator('[data-action="reset-start"]');
+  await main.evaluate((n) => { n.scrollTop = n.scrollHeight; });
+  const before = await reset.boundingBox();
+  await notice.waitFor({ state: "hidden", timeout: 20_000 });
+  expect(await reset.boundingBox()).toEqual(before);
+  const gap = (): Promise<number> => main.evaluate((n) => Number.parseFloat(n.ownerDocument.defaultView!.getComputedStyle(n).marginBottom));
+  expect(await gap()).toBeGreaterThan(30);
+  await main.evaluate((n) => { n.scrollTop = 0; });
+  await waitFor("the room given back", async () => (await gap()) <= 8 || undefined);
+}, T);
+
 test("a button of the model catalogue that grows under the pointer makes no sideways scroll", async () => {
   const e = (engine = await startFull());
   await e.context.route((u) => u.pathname === "/settings/model-catalog", (route) => route.fulfill({ headers: { "access-control-allow-origin": "*" }, json: { results: [{ repo: "maker/tiny", publisher: "maker", downloads: 1200, licence: "mit" }] } }));

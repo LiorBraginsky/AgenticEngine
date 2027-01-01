@@ -25,7 +25,19 @@ export const openaiSpeech: SpeechAdapter = {
   label: "OpenAI",
   note: "Needs an API key; a ChatGPT plan does not cover it.",
   keyPage: "https://platform.openai.com/api-keys",
-  terms: { text: "OpenAI does not keep your recordings. It keeps messages and answers for up to 30 days to check for misuse, or longer if the law or safety requires it. It trains on none of this unless you chose to share data with it.", at: "https://developers.openai.com/api/docs/guides/your-data" },
+  terms: {
+    text: "OpenAI does not keep your recordings. It keeps messages and answers for up to 30 days to check for misuse, or longer if the law or safety requires it. It trains on none of this unless you chose to share data with it.",
+    at: "https://developers.openai.com/api/docs/guides/your-data",
+    brief: {
+      badge: "Recordings not kept",
+      line: "Messages kept up to 30 days",
+      points: [
+        { title: "Your recordings", text: "OpenAI does not keep them." },
+        { title: "Messages and answers", text: "Kept for up to 30 days to check for misuse, or longer if the law or safety requires it." },
+        { title: "Training", text: "None of this is used, unless you chose to share data with OpenAI." },
+      ],
+    },
+  },
   secret: () => "OPENAI_API_KEY",
   hearModel: () => "gpt-transcribe",
   hear,

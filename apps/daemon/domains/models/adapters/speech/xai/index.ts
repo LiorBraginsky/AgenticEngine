@@ -1,3 +1,4 @@
+import type { DataCondition, ServiceTerms } from "@agentic/contracts";
 import { z } from "zod";
 import type { SpeechAdapter, SpeechCall } from "../../../speech.js";
 import { xaiChat } from "../../chat/xai/index.js";
@@ -25,6 +26,19 @@ function languageOf(tag: string | null | undefined): string {
   return lang === "nb" ? "no" : lang;
 }
 
+const termsOf = ({ company, keptDays, setting, changeIn, changeAt }: DataCondition): ServiceTerms => ({
+  text: `${company} keeps your requests and its replies for ${keptDays} days, unless ${setting} is on in ${changeIn}.`,
+  at: changeAt,
+  brief: {
+    badge: `Usually kept ${keptDays} days`,
+    line: `${company} asks: send no personal data`,
+    points: [
+      { title: "What is kept", text: `Your requests and its replies, for ${keptDays} days. ${company} asks you to leave personal data out.` },
+      { title: `With ${setting} on`, text: `${company} doesn't save what you send. The setting is in ${changeIn}.` },
+    ],
+  },
+});
+
 const row = xaiChat.rows[0];
 const kept = row?.dataCondition;
 
@@ -37,7 +51,7 @@ export const xaiSpeech: SpeechAdapter = {
   note: `Lists ${SPOKEN.size} languages for its voices, without Ukrainian, Polish and some others. Its voice speaks those too; how well differs.`,
   ...(row?.account ? { keyPage: row.account.keysAt } : {}),
   starter: { id: "eve", name: "Eve" },
-  ...(kept ? { terms: { text: `${kept.company} keeps your requests and its replies for ${kept.keptDays} days, unless ${kept.setting} is on in ${kept.changeIn}.`, at: kept.changeAt } } : {}),
+  ...(kept ? { terms: termsOf(kept) } : {}),
   refusal: XAI_MODELS.refusal,
   secret: () => XAI_SECRET,
   hearModel: () => "grok-voice-transcribe-2.0",

@@ -215,6 +215,11 @@ export function resolveSecret(name: ApiKeyName, opts: ResolveOpts = {}): Resolve
   return { ok: false, reason, triedStores, fixHint };
 }
 
+export function keyInEnv(name: ApiKeyName): boolean {
+  const r = resolveSecret(name);
+  return r.ok && r.source === "dotenv";
+}
+
 export function resolveAnthropicKey(opts: ResolveOpts = {}): ResolveResult {
   return resolveSecret("ANTHROPIC_API_KEY", opts);
 }

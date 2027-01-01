@@ -145,6 +145,8 @@ if (params.get("view") === "ds") {
     ],
   };
   for (const ev of script[state] ?? []) view.caption(ev);
+  const skipped = params.get("skipped");
+  if (skipped !== null) view.caption({ type: "skipped", turnId: "t1", text: skipped });
   const side = params.get("tucked");
   if (side === "left" || side === "right") view.setTucked(side);
   const presence = state === "speaking" ? "speak-start" : state === "thinking" ? "request-sent" : state === "muted" || state === "error" ? undefined : "listen-start";

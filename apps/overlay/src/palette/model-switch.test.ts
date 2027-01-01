@@ -181,3 +181,15 @@ test("a window that loses focus closes the menu; one that gets it reads the mode
   await flush();
   expect([chip().textContent, list().labels()]).toEqual(["Ours", ["Ours", "Add or remove models…"]]);
 });
+
+test("a paused model is in the menu, says so and can't be picked", async () => {
+  const v = two();
+  v.settings.myModels![1]!.paused = true;
+  const e = fakeEngine(v);
+  await mount(e);
+  chip().click();
+  expect([list().row("Ours").querySelector(".dd-aside")?.textContent, list().row("Ours").getAttribute("aria-disabled")]).toEqual(["Paused", "true"]);
+  list().pick("Ours");
+  await flush();
+  expect([e.view.settings.models.brain, e.puts]).toEqual([A, []]);
+});

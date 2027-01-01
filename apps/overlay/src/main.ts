@@ -42,6 +42,7 @@ import { EV_ONBOARDING_DONE } from "./onboarding/onboarding.js";
 import { watchOnboardingOpen } from "./onboarding/open-state.js";
 import { saveChosenUsage } from "./onboarding/usage-saver.js";
 import { createSerial, goOnThisMonth } from "./settings/api.js";
+import { ownShortcuts } from "./hotkeys/own.js";
 import { applyTheme, icon } from "./ui/ds.js";
 import { noteEvent } from "./lifecycle/note-event.js";
 import { EV_APPEARANCE_PREF, getAppearance, parseAppearance, setAppearance, type AppearancePref } from "./appearance/prefs.js";
@@ -92,7 +93,7 @@ const palette = createPalette(getElement<HTMLElement>("palette-host"), {
   memoryActions: { undo: async (factId) => ["ok", "stale"].includes((await forgetFact(memoryApi, factId)).kind), openLink: (url) => background(openLink(memoryApi, url), "main") },
   markers: joinMarkers(ritualMarkers(() => ritualsApi.view()), tasksSide.markers),
   memory: (exit) => createPaletteMemory({ api: memoryApi, exit, hostKey: (e) => hostKey(e), markers: ritualMarkers(() => ritualsApi.view()),
-    openWindow: () => openOutside("memory"), openSettings: () => openOutside("settings") }),
+    openWindow: () => openOutside("memory"), ownShortcuts: () => ownShortcuts(settingsApi), openSettings: () => openOutside("settings") }),
   onAsk: (text) => background(submitText(text), "main"),
   onCommand: (id) => {
     switch (id) {

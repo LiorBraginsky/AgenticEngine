@@ -31,11 +31,16 @@ export class FromFirstWord {
   private held = "";
   private begun = false;
 
-  constructor(private readonly say: (text: string) => void, private readonly whole = false) {}
+  constructor(private readonly say: (text: string) => void, private whole = false) {}
 
   add(delta: string): void {
     this.held += delta;
     if (this.begun || (!this.whole && !saysNothing(this.held))) this.flush();
+  }
+
+  release(): void {
+    this.whole = false;
+    this.add("");
   }
 
   goBackTo(text: string): void {

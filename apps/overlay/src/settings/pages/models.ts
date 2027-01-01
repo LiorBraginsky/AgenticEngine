@@ -1,6 +1,7 @@
-import type { SpeechState } from "@agentic/contracts";
+import type { SpeechState, TaskRow } from "@agentic/contracts";
 import { listen } from "@tauri-apps/api/event";
 import { background } from "../../lifecycle/background.js";
+import { createTasksApi } from "../../tasks/api.js";
 import { jobBand } from "../../ui/index.js";
 import { mountAnswersNow, type Fix, type Job, type TroubleOf } from "../answers-now.js";
 import { watchRetention } from "../data-retention.js";
@@ -11,12 +12,14 @@ import { mountInstalledModels, stopsThinking, voiceHere } from "../installed-mod
 import { NOTHING_HERE } from "../mac-row.js";
 import { findsOf } from "../models-finds.js";
 import { keyItem, LOCAL, serviceItem } from "../model-service.js";
+import { tasksNow } from "../model-state.js";
 import { mountMyModels } from "../my-models-panel.js";
 import { pageInfo } from "../page-list.js";
 import { createOneKey, type BrowseModels } from "../one-key-row.js";
 import { keyToFix, speechService } from "../service-offer.js";
 import { createServicePage } from "../service-page.js";
 import { createConnectList, createServicesList } from "../services-list.js";
+import { mountTaskModels } from "../task-models-panel.js";
 import { createRevealer } from "../reveal.js";
 import type { SettingsView } from "../types.js";
 import type { ModelsPages } from "../ui-types.js";
@@ -44,6 +47,7 @@ export const models: SettingsPage = {
 
     let view: SettingsView | undefined;
     let speech: SpeechState | undefined;
+    let tasks: readonly TaskRow[] = [];
     let macUse = NOTHING_HERE;
     let browse: BrowseModels | undefined;
     let redrawVoice = (): void => undefined;
@@ -61,6 +65,7 @@ export const models: SettingsPage = {
       onModels: (heard) => { speech = heard.speech; band.hear(speech); },
       onChange: () => tell(),
       openThinks: () => open("thinks"),
+      openSpeaks: () => open("speaks"),
       troubleOf,
       onSaved: () => { refreshMine(); return ctx.controller().load(); },
     });
@@ -70,7 +75,7 @@ export const models: SettingsPage = {
       open("get-models", { id: place === "mac" ? "more think" : "get-models", label: pageInfo("get-models").label });
       offersFrom = undefined;
     };
-    const list = { known: oneKey.known, open, reveal: goTo };
+    const list = { known: oneKey.known, hasServices: oneKey.hasServices, stateOf: retention.stateOf, open };
     const servicesList = createServicesList({ ...list, mac: () => macUse, troubleOf });
     const installed = mountInstalledModels(macRoot, {
       api,
@@ -86,9 +91,16 @@ export const models: SettingsPage = {
       voice: () => (view === undefined ? undefined : voiceHere(oneKey.loads, view)),
     });
     const page = createServicePage({
-      api, oneKey, retention, open, macModels: macRoot,
+      api, oneKey, retention, open, rename: ctx.rename, macModels: macRoot,
       onKeys: (keys) => ctx.controller().seeKeys(keys),
       onSaved: () => { refresh(); load(); },
+      draft: () => ctx.controller().draft(),
+      forgetUndo: () => ctx.controller().forgetUndo(),
+      tasks: () => tasks,
+      flush: async () => {
+        await ctx.controller().flush();
+        return !ctx.controller().unsaved();
+      },
     });
     const openService = (id: string): void => { if (view !== undefined) open("service", serviceItem(view, id)); };
     let isKeyAsked = false;
@@ -115,14 +127,27 @@ export const models: SettingsPage = {
       "mac-models": () => openService(LOCAL),
     };
     const goToJob = (job: Job): void => {
-      open(job);
+      open(job === "tasks" ? "model-tasks" : job);
     };
     const band = mountAnswersNow(nowRoot, {
       onPress: goToJob,
       onFix: (fix, at = "") => fixes[fix](at),
       serviceOf: (model) => (view === undefined ? { name: model.via ?? "On this Mac", ...(model.via === undefined ? { local: true as const } : {}) } : speechService(view, oneKey.known(view).services, model)),
     });
-    const mine = mountMyModels(mineRoot, { api, onSaved: load, onAnswer: band.show, onMore: () => openOffers(), troubleOf });
+    const mine = mountMyModels(mineRoot, { api, onSaved: load, onAnswer: band.show, onMore: () => openOffers(), troubleOf, tasks: () => tasks });
+    const forTasks = mountTaskModels({ api, tasks: () => tasks, onSaved: () => { refreshMine(); load(); }, onAdd: () => open("add-for-tasks") });
+    const tasksApi = createTasksApi(api);
+    const drawTasks = (): void => {
+      if (view !== undefined) band.give(tasksNow(view, tasks));
+      forTasks.redraw();
+      mine.redraw();
+    };
+    const readTasks = async (): Promise<void> => {
+      const r = await tasksApi.load();
+      if (r.kind === "unreachable") return;
+      tasks = r.kind === "ok" ? r.reply.tasks : [];
+      drawTasks();
+    };
 
     const refreshMine = (): void => background(mine.refresh(), "settings");
     const connectList = createConnectList(list);
@@ -135,7 +160,7 @@ export const models: SettingsPage = {
       installed.redraw();
       page.refresh();
       band.hear(speech);
-      mine.redraw();
+      drawTasks();
       redrawVoice();
       if (isKeyAsked) openKeyToFix();
     }
@@ -151,6 +176,7 @@ export const models: SettingsPage = {
       if (document.hidden) return;
       installed.recheck();
       oneKey.recheck();
+      background(readTasks(), "settings/models");
     };
     const opened = (): void => {
       retention.opened();
@@ -160,6 +186,7 @@ export const models: SettingsPage = {
       watch = setInterval(recheck, RECHECK_MS);
     };
     refresh();
+    oneKey.refresh();
     const focus = (section: unknown): void => {
       if (section === "quick-setup") fixKey();
       if (section === "my-models") goTo("my-models");
@@ -177,12 +204,18 @@ export const models: SettingsPage = {
           return [connectBox];
         }
         if (part === "thinks") return [mineRoot];
+        if (part === "model-tasks") {
+          forTasks.show(next);
+          return [forTasks.page];
+        }
+        if (part === "add-for-tasks") return [forTasks.add];
         if (part === "get-models") return [mine.offers.el];
         if (part !== "models") return [page.show(part, next, cb)];
         browse = cb.voice?.browse;
         redrawVoice = () => cb.voice?.redraw?.();
         installed.redraw();
         retention.seen(next);
+        band.give(tasksNow(next, tasks));
         return [servicesList.draw(next)];
       },
     };
@@ -192,13 +225,19 @@ export const models: SettingsPage = {
         service: { onOpen: (item) => { opened(); page.open("service", item); }, onLeave: () => { unwatch(); page.leave("service"); } },
         "service-data": { onOpen: (item) => { opened(); page.open("service-data", item); }, onLeave: () => { unwatch(); page.leave("service-data"); } },
         "service-key": { onOpen: (item) => page.open("service-key", item), onLeave: () => page.leave("service-key") },
-        thinks: { onOpen: opened, onLeave: unwatch },
+        thinks: { onOpen: opened, onLeave: () => { unwatch(); mine.left(); } },
+        "model-tasks": { onOpen: opened, onLeave: () => { unwatch(); forTasks.left(); } },
+        "add-for-tasks": { onOpen: () => background(forTasks.offers.open(), "settings/models"), onLeave: () => { forTasks.offers.leave(); forTasks.left(); } },
         "get-models": { onOpen: () => mine.more(offersFrom), onLeave: mine.leaveMore },
         connect: { onOpen: () => oneKey.refresh(), onLeave: () => { isKeyAsked = false; } },
       },
       onOpen: opened,
       onLeave: unwatch,
-      onSaved() {
+      onSaved(settings) {
+        if (view !== undefined) view = { ...view, settings };
+        page.saved(settings);
+        servicesList.saved(settings);
+        drawConnect();
         refreshMine();
         oneKey.refresh();
       },

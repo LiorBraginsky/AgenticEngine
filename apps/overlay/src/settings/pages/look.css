@@ -4,10 +4,10 @@
 .lk-top { display: flex; flex-direction: column; gap: 14px; }
 .lk-desk {
   --lk-w: min(150px, 30%);
-  position: relative; height: 248px; margin: 0 -32px; overflow: hidden;
+  position: relative; height: 248px; margin: 0 calc(-1 * var(--ds-bleed, 32px)); overflow: hidden; border-radius: var(--ds-bleed-radius, 0);
   background: linear-gradient(160deg, #5d7185, #8f9ba0 55%, #b9a998);
 }
-.lk-hint { margin: 0 -24px; text-align: center; }
+.lk-hint { margin: 0 calc(-1 * min(24px, var(--ds-bleed, 32px))); text-align: center; }
 [data-setting="theme"] .field-text { flex-basis: 120px; }
 
 .lk-spot, .lk-pill {

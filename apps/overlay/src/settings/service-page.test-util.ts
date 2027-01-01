@@ -1,3 +1,4 @@
+import type { TaskRow } from "@agentic/contracts";
 import type { SettingsApiDeps } from "./api.js";
 import { createSettingsController, type SettingsController, type SettingsControllerDeps } from "./controller.js";
 import { watchRetention, type RetentionWatch } from "./data-retention.js";
@@ -28,7 +29,7 @@ export interface ModelsHarness {
 
 export const tick = async (): Promise<void> => { for (let i = 0; i < 120; i++) await Promise.resolve(); };
 
-export async function openModels(api: SettingsApiDeps, { browse, voice, proactive, isOpen = true }: { browse?: BrowseModels; voice?: SettingsControllerDeps["voice"]; proactive?: SettingsControllerDeps["proactive"]; isOpen?: boolean } = {}): Promise<ModelsHarness> {
+export async function openModels(api: SettingsApiDeps, { browse, voice, proactive, isOpen = true, tasks = [] }: { browse?: BrowseModels; voice?: SettingsControllerDeps["voice"]; proactive?: SettingsControllerDeps["proactive"]; isOpen?: boolean; tasks?: readonly TaskRow[] } = {}): Promise<ModelsHarness> {
   const root = document.createElement("main");
   document.body.append(root);
   const went: string[] = [];
@@ -37,9 +38,12 @@ export async function openModels(api: SettingsApiDeps, { browse, voice, proactiv
   let view: SettingsView | undefined;
   const macModels = document.createElement("section");
   const retention = watchRetention(api);
-  const oneKey = createOneKey({ api, onModels: () => undefined, onChange: tell, openThinks: () => go("thinks"), troubleOf: (provider) => retention.stateOf(provider).trouble?.kind, onSaved: () => controller.load() });
-  const page = createServicePage({ api, oneKey, retention, macModels, open: go, onKeys: (keys) => controller.seeKeys(keys), onSaved: () => { void controller.load(); } });
-  const deps = { known: oneKey.known, open: go, reveal: (id: string) => { went.push(id); } };
+  const oneKey = createOneKey({ api, onModels: () => undefined, onChange: tell, openThinks: () => go("thinks"), openSpeaks: () => go("speaks"), troubleOf: (provider) => retention.stateOf(provider).trouble?.kind, onSaved: () => controller.load() });
+  const page = createServicePage({ api, oneKey, retention, macModels, open: go, rename: (to, item) => went.push(`${to} ${item.id}`), onKeys: (keys) => controller.seeKeys(keys), onSaved: () => { void controller.load(); }, draft: () => controller.draft(), forgetUndo: () => controller.forgetUndo(), tasks: () => tasks, flush: async () => {
+    await controller.flush();
+    return !controller.unsaved();
+  } });
+  const deps = { known: oneKey.known, hasServices: oneKey.hasServices, stateOf: retention.stateOf, open: go };
   const connectList = createConnectList(deps);
   const list = createServicesList({ ...deps, mac: () => NOTHING_HERE, troubleOf: (provider) => retention.stateOf(provider).trouble?.kind });
   function tell(): void {
@@ -61,11 +65,15 @@ export async function openModels(api: SettingsApiDeps, { browse, voice, proactiv
     timers: { set: () => 0, clear: () => undefined },
     copy: (text) => { copied.push(text); return Promise.resolve(); },
     ...(voice !== undefined ? { voice } : browse === undefined ? {} : { voice: { show: () => document.createElement("div"), browse } }),
+    onSaved: (settings) => {
+      page.saved(settings);
+      list.saved(settings);
+    },
     models: {
       show(part, next, cb) {
         view = next;
         if (part === "connect") return connectList(next);
-        if (part === "thinks" || part === "get-models") return [];
+        if (part === "thinks" || part === "get-models" || part === "model-tasks" || part === "add-for-tasks") return [];
         if (part !== "models") return [page.show(part, next, cb)];
         retention.seen(next);
         return [list.draw(next)];

@@ -27,14 +27,14 @@ export interface UiState {
 }
 
 export interface VoicePages {
-  show(part: "main" | "listens" | "speaks" | "library", view: SettingsView, draft: EngineSettings, cb: Callbacks): HTMLElement;
+  show(part: "main" | "languages" | "listens" | "speaks" | "library", view: SettingsView, draft: EngineSettings, cb: Callbacks): HTMLElement;
   browse(kind: "stt" | "tts", from?: string): void;
   redraw?(): void;
   told?(before: EngineSettings, after: EngineSettings): Told | undefined;
 }
 
 export interface ModelsPages {
-  show(part: "models" | "thinks" | "get-models" | "connect" | "service" | "service-key" | "service-data", view: SettingsView, cb: Callbacks): HTMLElement[];
+  show(part: "models" | "thinks" | "model-tasks" | "add-for-tasks" | "get-models" | "connect" | "service" | "service-key" | "service-data", view: SettingsView, cb: Callbacks): HTMLElement[];
   stateOf?(provider: string): ServiceState;
 }
 

@@ -135,6 +135,13 @@ test("a revision that is not a plain token is dropped, so the next write is unco
   expect(ok.kind === "ok" && ok.view.revision).toBe("0a1b2c3d4e5f6071");
 });
 
+test("storeKey sends the server's address with its key, and passes on why a changed address was refused", async () => {
+  const calls: Call[] = [];
+  const result = await storeKey(deps(fakeFetch(409, { error: "address_changed", detail: "The address has changed." }, calls)), "compat:lab", "typed", "https://lab.example/v1");
+  expect(result).toEqual({ kind: "not-stored", detail: "The address has changed." });
+  expect(JSON.parse(String(calls[0]!.init?.body))).toEqual({ provider: "compat:lab", value: "typed", address: "https://lab.example/v1" });
+});
+
 test("storeKey never prints the key, and its result does not carry it, on success, refusal or failure", async () => {
   const key = ["typed", "key", "value"].join("-");
   const spies = (["log", "info", "warn", "error", "debug"] as const).map((level) => spyOn(console, level).mockImplementation(() => {}));

@@ -29,11 +29,17 @@ const OUTCOME_TEXT: Record<TurnActionOutcome, string> = {
   needs_approval: "waited for the user's approval, did not run",
 };
 
+const CONNECTOR_FAILED = "failed, or no answer came: look before you do it again";
+
+function outcomeText({ outcome, label }: TurnAction): string {
+  return outcome === "failed" && label?.kind === "connector" ? CONNECTOR_FAILED : OUTCOME_TEXT[outcome];
+}
+
 export function renderActionSection(conversation: readonly SessionMessage[], shownFacts: ReadonlyMap<number, string> = new Map()): string {
   const lines = conversation
     .filter((m): m is SessionMessage & { actions: readonly TurnAction[] } => m.role === "assistant" && (m.actions?.length ?? 0) > 0)
     .slice(-MAX_REPLIES)
-    .map((m) => `- Your reply "${snippet(m.content)}": ${m.actions.map((a) => `${oneLine(a.tool)} (${OUTCOME_TEXT[a.outcome]})`).join(", ")}${savedNote(m.savedFactIds, shownFacts)}`);
+    .map((m) => `- Your reply "${snippet(m.content)}": ${m.actions.map((a) => `${oneLine(a.tool)} (${outcomeText(a)})`).join(", ")}${savedNote(m.savedFactIds, shownFacts)}`);
   if (lines.length === 0) return "";
   return `## ${ACTION_SECTION_HEADING}\n${ACTION_SECTION_NOTE}\n${lines.join("\n")}`;
 }

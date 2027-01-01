@@ -197,13 +197,18 @@ export function connectorsRoutes(deps: ConnectorsHttpDeps): HttpSurfaceBinding<"
         if (!parsed.ok) return parsed.res;
         const rec = store.update(id, parsed.data);
         if (!rec) return notFound();
-        if (parsed.data.enabled === false) await manager.disconnect(id);
+        if (parsed.data.enabled === false) {
+          const closed = manager.disconnect(id);
+          manager.approvals.turnedOff(id);
+          await closed;
+        }
         if (parsed.data.enabled === true) manager.kick(id);
         return Response.json({ connector: manager.view(rec) });
       },
       "connectors.remove": async (_req, { params }) => {
         const id = storedId(deps, params.id);
         if (id === undefined) return notFound();
+        manager.approvals.turnedOff(id);
         await Promise.all([store.remove(id), manager.disconnect(id)]);
         return new Response(null, { status: 204 });
       },

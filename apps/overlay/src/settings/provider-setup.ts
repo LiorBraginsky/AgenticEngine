@@ -1,5 +1,5 @@
 import { mountEngineModelsPanel, type EngineModelsPanel } from "./engine-models-panel.js";
-import { addServer, checkOf, listOf, SERVER_TAKEN, serverOf } from "./setup-servers.js";
+import { addressOf, addServer, checkOf, listOf, SERVER_TAKEN, serverOf } from "./setup-servers.js";
 import { fetchServiceModels, remoteModelPicker, type KeyTrouble, type ServiceModels } from "./remote-models.js";
 import { ENGINE_LOCAL_SERVER, findLocalModels, localModelPicker, localProblem, USABLE_MODEL_ID, type LocalFound } from "./local-servers.js";
 import { isChosen, modelUnchosen, setServer, useModels } from "./my-models.js";
@@ -14,7 +14,7 @@ import type { EngineSettings, LocalServerEntry, ProviderEntry, SettingsView } fr
 import { background } from "../lifecycle/background.js";
 
 export type SetupChoice = string;
-export { CUSTOM_ENDPOINT, TOOLS_WARNING } from "./custom-server.js";
+export { CUSTOM_ENDPOINT } from "./custom-server.js";
 
 export interface SetupResult {
   choice: SetupChoice;
@@ -193,9 +193,9 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
 
   const button = (text: string, onClick: () => void, kind: SetupButton["kind"] = "primary", attrs: Record<string, string> = {}): HTMLButtonElement => fields.button(text, { kind, onClick, attrs });
 
-  function mainButton(text: string, onClick: () => void, action: string): HTMLButtonElement | null {
+  function mainButton(text: string, onClick: () => void, action: string, kind: "primary" | "connect" = "primary"): HTMLButtonElement | null {
     main = onClick;
-    return deps.embedded === true ? null : button(text, onClick, "primary", { "data-action": action });
+    return deps.embedded === true ? null : button(text, onClick, kind, { "data-action": action });
   }
   const row = (nodes: readonly (Node | null)[]): HTMLElement | null => (nodes.some((n) => n !== null) ? h("div", { className: "row" }, [...nodes]) : null);
   const idle = (mine: number): void => {
@@ -265,6 +265,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
     const value = input.value.trim();
     input.value = "";
     if (!value) return go({ kind: "key", vendor, error: "Paste a key first." });
+    const address = view === null ? undefined : addressOf(vendor, view);
     const mine = ++run;
     const hadModel = view !== null && isChosen(view);
     busy = true;
@@ -283,7 +284,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
         if (added.kind === "ok") setView(added.view);
         else if (added.kind !== "unchanged") return go({ kind: "key", vendor, error: "Engine unreachable — is it running?" });
       }
-      r = await storeKey(deps.api, vendor, value);
+      r = await storeKey(deps.api, vendor, value, address);
       if (r.kind !== "not-stored") deps.onKeyChanged?.(vendor);
     } finally {
       idle(mine);
@@ -377,7 +378,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
       if (added.kind === "ok") setView(added.view);
       if (key !== "") {
         go({ kind: "working", text: "Storing the key in the Keychain…" });
-        const r = await storeKey(deps.api, `compat:${CUSTOM_ENDPOINT}`, key);
+        const r = await storeKey(deps.api, `compat:${CUSTOM_ENDPOINT}`, key, form.baseUrl);
         if (mine !== run) return;
         if (r.kind !== "ok") return again(r.kind === "not-stored" ? r.detail : r.kind === "unauthorized" ? "The engine did not accept this app's token." : "Engine unreachable — is it running?");
       }
@@ -434,7 +435,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
       r.reason === "unreachable"
         ? "Ollama is not running. Install it from ollama.com, open it, then check again."
         : r.reason === "not_loopback" || r.reason === "unknown_endpoint"
-          ? `The "${LOCAL_ENDPOINT}" server in General → Advanced → Custom model servers is missing or not on this Mac.`
+          ? `The "${LOCAL_ENDPOINT}" server is missing or not on this Mac. Fix its address in Models → Services, or add it in Models → Connect a service.`
           : r.reason === "bad_reply"
             ? "Something answered on Ollama's port, but not like Ollama."
             : "Engine unreachable — is it running?",
@@ -462,7 +463,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
     input.addEventListener("keydown", (e) => {
       if (e.key === "Enter") background(saveKey(vendor, input), "settings/provider-setup");
     });
-    const save = mainButton(saved(vendor) ? "Save key" : "Connect", () => background(saveKey(vendor, input), "settings/provider-setup"), "save-key");
+    const save = mainButton(saved(vendor) ? "Save key" : "Connect", () => background(saveKey(vendor, input), "settings/provider-setup"), "save-key", saved(vendor) ? "primary" : "connect");
     const hint = h("p", { className: "hint", text: keyHint(vendor) });
     const problem = error === undefined ? null : h("p", { className: "error", attrs: { "data-note": "key", ...(deps.embedded === true ? {} : { role: "alert" }) }, text: error });
     const notice = typedNotice(view, vendor, deps.api);

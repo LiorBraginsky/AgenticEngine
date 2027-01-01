@@ -83,3 +83,41 @@ test("one phrase starts tasks on three services, and an AI the person does not h
   expect(refused!.content).toContain("not one of the user's AI models");
   await waitFor("all to end", async () => (await rows()).every((t) => t.status === "done"));
 }, 60_000);
+
+test("a pause lets a begun task finish on its AI, and after it that AI is neither given a task nor chosen to answer", async () => {
+  const held = Promise.withResolvers<void>();
+  cleanups.push(() => Promise.resolve(held.resolve()));
+  const other = new ScriptedModel(async (req) => {
+    if (req.messages.at(-1)!.role === "tool") return { text: "Done." };
+    await held.promise;
+    return { toolCalls: [{ name: "list_files", arguments: { path: "~" } }] };
+  });
+  cleanups.push(() => other.stop());
+  const main = new ScriptedModel((req) => (req.messages.at(-1)!.role === "user" && req.tools.some((t) => t.name === "task_start") ? { toolCalls: [{ name: "task_start", arguments: { title: "Look", brief: "Look around.", model: "Second" } }] } : { text: "ok" }));
+  cleanups.push(() => main.stop());
+  const second = { ref: "openai-compat:two@here-2", name: "Second" };
+  const settings = localModelSettings(main.baseUrl, { myModels: [{ ref: refOf("scripted-brain"), name: "First" }, second] });
+  const inst = new Installation({ settings: { ...settings, endpoints: { ...(settings["endpoints"] as object), "here-2": { baseUrl: other.baseUrl, profile: "generic", tools: true } } } });
+  cleanups.push(() => inst.dispose());
+  const d = await inst.start();
+  const rows = async (): Promise<TaskRow[]> => TasksReply.parse((await d.api("GET", "/tasks")).body).tasks;
+  const say = async (): Promise<void> => {
+    const talk = await d.openMain();
+    await talk.turn("Look around on Second");
+    await talk.close();
+  };
+  const save = async (edit: object): Promise<number> => (await d.api("PUT", "/settings", { ...(await d.api<{ settings: object }>("GET", "/settings")).body.settings, ...edit })).status;
+
+  await say();
+  await waitFor("the other AI to be asked", () => other.requests.some(isTask));
+  expect(await save({ myModels: [{ ref: refOf("scripted-brain"), name: "First" }, { ...second, paused: true }] })).toBe(200);
+  held.resolve();
+  await waitFor("the end", async () => (await rows())[0]?.status === "done");
+  const asked = other.requests.length;
+
+  await say();
+  expect(main.requests.flatMap((r) => r.messages).some((m) => m.role === "tool" && m.content.includes("The user paused this AI"))).toBe(true);
+  expect(await save({ models: { brain: second.ref, fast: second.ref, memory: null } })).toBe(400);
+  expect(await save({ models: { brain: refOf("scripted-brain"), fast: null, memory: second.ref } })).toBe(400);
+  expect([(await rows()).length, other.requests.length]).toStrictEqual([1, asked]);
+}, 60_000);

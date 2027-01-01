@@ -5,7 +5,7 @@
 .hotkeys > .hint { margin-top: 14px; text-align: center; }
 .hotkey-stage {
   display: flex; align-items: flex-start; gap: var(--ds-space-4);
-  margin: 0 -32px; padding: 42px 32px 36px;
+  margin: 0 calc(-1 * var(--ds-bleed, 32px)); padding: 42px var(--ds-bleed, 32px) 36px; border-radius: var(--ds-bleed-radius, 0);
   background: color-mix(in oklab, var(--ds-accent) 13%, transparent);
 }
 .hotkey-cell { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center; }

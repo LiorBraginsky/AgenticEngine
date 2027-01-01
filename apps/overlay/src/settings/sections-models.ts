@@ -1,7 +1,5 @@
-import { button, textField, type DropdownOption } from "../ui/index.js";
-import { choice, field, h, row, section, select, setting, textInput, yesNo } from "./dom.js";
-import { TOOLS_WARNING } from "./provider-setup.js";
-import { forgetTools, renameServer, setTools, toolsLocked } from "./my-models.js";
+import type { DropdownOption, Segment } from "../ui/index.js";
+import { choice, field, h, row, section, select, setting, textInput } from "./dom.js";
 import { buildRef, needsEndpoint, parseRef } from "./refs.js";
 import type { AgentChoice, EndpointProfile, EngineSettings, Role, SettingsView } from "./types.js";
 import { ROLES } from "./types.js";
@@ -14,9 +12,11 @@ const AGENT_LABELS: Record<AgentChoice, string> = {
   mock: "Test agent",
 };
 
+export const SERVER_TYPES: readonly Segment<EndpointProfile>[] = [{ value: "ollama", label: "Ollama" }, { value: "generic", label: "OpenAI-compatible" }];
+
 const ROLE_LABELS: Record<Role, { title: string; hint: string }> = {
   brain: { title: "Conversation", hint: "Answers you and uses tools." },
-  memory: { title: "Memory", hint: "Remembers in the background, if you turned that on. Uses the conversation model unless you pick another." },
+  memory: { title: "Memory", hint: "Remembers with the conversation model, unless you pick another." },
   fast: { title: "Fast", hint: "Quick small jobs. Not used yet." },
 };
 
@@ -35,7 +35,7 @@ export function assistantSection(view: SettingsView, draft: EngineSettings, cb: 
       return h("li", { className: r.error ? "error" : "", text: `${ROLE_LABELS[role].title}: ${r.error ?? r.ref ?? "—"}` });
     }),
   ]);
-  return section("assistant", "Developer", [row("test-agent", agent, "Works offline and calls no model. Engine default is the real model."), running]);
+  return section("assistant", "Developer", [row("test-agent", agent, "Test agent is offline. Default is the real model."), running]);
 }
 
 function roleRow(role: Role, view: SettingsView, draft: EngineSettings, cb: Callbacks): HTMLElement {
@@ -88,7 +88,7 @@ function roleRow(role: Role, view: SettingsView, draft: EngineSettings, cb: Call
         value: parts.endpoint,
         onChange: (v) => cb.edit((d) => { const cur = parseRef(d.models[role]) ?? parts; d.models[role] = buildRef({ ...cur, endpoint: v }); }),
       });
-      children.push(field("Server", ep, endpoints.length ? undefined : "Add a server below first."));
+      children.push(field("Server", ep, endpoints.length ? undefined : "Add a server in Models first."));
     }
   }
   return h("div", { className: "role", attrs: { "data-role": role } }, children);
@@ -99,74 +99,4 @@ export function modelsSection(view: SettingsView, draft: EngineSettings, cb: Cal
     h("p", { className: "hint", text: "Engine uses one model for everything unless you pick one for a job here." }),
     ...ROLES.map((r) => roleRow(r, view, draft, cb)),
   ]));
-}
-
-function renameEndpoint(d: EngineSettings, from: string, to: string): string {
-  if (from === to || to === "" || to in d.endpoints) return from;
-  const next: EngineSettings["endpoints"] = {};
-  for (const [k, v] of Object.entries(d.endpoints)) next[k === from ? to : k] = v;
-  d.endpoints = next;
-  renameServer(d, from, to);
-  for (const role of ROLES) {
-    const p = parseRef(d.models[role]);
-    if (p && needsEndpoint(p.vendor) && p.endpoint === from) d.models[role] = buildRef({ ...p, endpoint: to });
-  }
-  return to;
-}
-
-export function endpointsSection(draft: EngineSettings, cb: Callbacks, opened = new Set<string>()): HTMLElement {
-  const rows = Object.entries(draft.endpoints).map(([name, ep]) => {
-    const nameInput = textField({ name: `endpoint-name-${name}`, value: name });
-    nameInput.addEventListener("change", () => cb.edit((d) => {
-      const to = renameEndpoint(d, name, nameInput.value.trim());
-      if (opened.delete(name)) opened.add(to);
-    }));
-    const url = textInput(`endpoint-url-${name}`, ep.baseUrl, (v) =>
-      cb.edit((d) => { const e = d.endpoints[name]; if (e) e.baseUrl = v; forgetTools(d, name); }, false),
-    );
-    const profile = choice<EndpointProfile>(
-      `endpoint-profile-${name}`,
-      "Server type",
-      [{ value: "ollama", label: "Ollama" }, { value: "generic", label: "OpenAI-compatible" }],
-      ep.profile,
-      (v) => cb.edit((d) => { const e = d.endpoints[name]; if (e) e.profile = v; }),
-    );
-    const tools = yesNo(`endpoint-tools-${name}`, ep.tools === true, (on) => cb.edit((d) => setTools(d, name, on)));
-    tools.disabled = toolsLocked(draft, name);
-    if (tools.disabled) tools.title = "Pick a model on this server first.";
-    const toolsRow = field("Tools", tools, "The model in use on this server can use tools.");
-    const warning = ep.tools === true ? h("p", { className: "warn", attrs: { "data-note": "tools-warning" }, text: TOOLS_WARNING }) : null;
-    const remove = button("Remove", { className: "secondary", onClick: () => cb.edit((d) => { delete d.endpoints[name]; forgetTools(d, name); }), attrs: { "aria-label": `Remove ${name}` } });
-    const details = h("div", { className: "endpoint-details" }, [
-      field("Name", h("span", { className: "row" }, [nameInput, remove])), field("Base URL", url), field("Server type", profile), toolsRow, warning,
-    ]);
-    const edit = button("Edit", { onClick: () => {
-      if (!opened.delete(name)) opened.add(name);
-      show(opened.has(name));
-    } });
-    edit.name = `endpoint-edit-${name}`;
-    const show = (on: boolean): void => {
-      details.hidden = !on;
-      edit.textContent = on ? "Done" : "Edit";
-      edit.setAttribute("aria-label", `${on ? "Done" : "Edit"}: ${name}`);
-      edit.setAttribute("aria-expanded", String(on));
-    };
-    show(opened.has(name));
-    return h("div", { className: "endpoint", attrs: { "data-endpoint": name } }, [field(name, edit, ep.baseUrl), details]);
-  });
-  const add = button("Add a server", {
-    kind: "plain",
-    tight: true,
-    onClick: () => cb.edit((d) => {
-      let n = 1;
-      while (`endpoint-${n}` in d.endpoints) n++;
-      opened.add(`endpoint-${n}`);
-      d.endpoints[`endpoint-${n}`] = { baseUrl: "http://127.0.0.1:1234/v1", profile: "generic" };
-    }),
-    attrs: { name: "add-endpoint", "data-action": "add-endpoint" },
-  });
-  return setting("servers", section("endpoints", nameOf("servers"), [
-    h("p", { className: "hint", text: "A server on this Mac (http://127.0.0.1) needs no key and costs nothing. Any other server needs https:// and a key." }),
-    ...rows,
-  ], add));
 }

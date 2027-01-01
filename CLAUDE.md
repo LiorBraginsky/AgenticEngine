@@ -30,7 +30,7 @@ A bug you find during a move or seam PR is not fixed there: list it under
 - No `any`, `@ts-ignore` or `eslint-disable` without a one-line reason.
 
 ## Security
-- Never delete or rename Keychain items of service `agentic-engine`.
+- Never delete or rename Keychain items of service `agentic-engine`. The product itself deletes only an item the person asked it to: a connector's secrets on Remove or Reset, a service's key on Disconnect after the question. Agents, scripts and tests never do.
 - Tests use the fake secrets store and a temporary home folder. No real secrets anywhere.
 - Never log secrets, tokens, prompts or memory contents.
 - Everything crossing a trust boundary is parsed with a schema. Model output is untrusted.

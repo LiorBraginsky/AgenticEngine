@@ -7,7 +7,7 @@ import { mountEngineModelsPanel } from "./engine-models-panel.js";
 import { findLocalModels } from "./local-servers.js";
 import { modelList, type ListModel, type ModelList } from "./model-list.js";
 import { serviceMark, serviceOf } from "./model-service.js";
-import { listModel, modelName, myModels, talkingRef, type ListChange } from "./my-models.js";
+import { change, listModel, modelName, mustStayOn, myModels, offering, talkingRef, type ListChange } from "./my-models.js";
 import { buildRef } from "./refs.js";
 import { fetchRemoteModels } from "./remote-models.js";
 import { CUSTOM_ENDPOINT } from "./custom-server.js";
@@ -51,6 +51,7 @@ export interface GetModelsDeps {
   api: SettingsApiDeps;
   view(): SettingsView | undefined;
   onChange(change: ListChange): void;
+  isForTasks?: boolean;
   schedule?: (run: () => void) => () => void;
 }
 
@@ -62,12 +63,13 @@ export interface GetModels {
 
 const PLACES: Readonly<Record<OfferPlace, string>> = { mac: "Free, on this Mac", services: "From your services" };
 
-export function createGetModels({ api, view, onChange, schedule }: GetModelsDeps): GetModels {
+export function createGetModels({ api, view, onChange, isForTasks = false, schedule }: GetModelsDeps): GetModels {
   const said = h("p", { className: "error", attrs: { role: "alert", "data-note": "failed" } });
   const loading = h("p", { className: "hint", attrs: { role: "status" }, text: "Getting the lists of models…" });
   const none = h("p", { className: "ml-none", attrs: { "data-note": "none", role: "status" }, text: "No model fits. Clear a filter or try another word." });
   const offers = h("div", { className: "mm-offers" }, []);
   const waiting = new Map<string, boolean>();
+  const fresh = new Set<string>();
   let tail: Promise<void> = Promise.resolve();
   let list: ModelList | undefined;
   let place: OfferPlace | undefined;
@@ -79,7 +81,8 @@ export function createGetModels({ api, view, onChange, schedule }: GetModelsDeps
   search.classList.add("mm-search");
   const chips = (["mac", "services"] as const).map((p) => ({ p, el: chip(PLACES[p], { className: "ml-chip", attrs: { name: `place ${p}`, "data-place": p }, onChange: (on) => { place = on ? p : undefined; narrow(); } }) }));
   const panel = mountEngineModelsPanel({ api, shows: "offers", onInstalled: () => background(load(), "settings/get-models"), onResize: () => count(), ...(schedule ? { schedule } : {}) });
-  const el = setting("model-offers", h("div", { className: "mm-add" }, [search, h("div", { className: "ml-filters" }, chips.map((c) => c.el)), said, panel.el, offers, loading, none]));
+  const el = h("div", { className: "mm-add" }, [search, h("div", { className: "ml-filters" }, chips.map((c) => c.el)), said, panel.el, offers, loading, none]);
+  if (!isForTasks) setting("model-offers", el);
 
   function count(): void {
     const local = panel.el.hidden ? 0 : panel.count();
@@ -96,7 +99,7 @@ export function createGetModels({ api, view, onChange, schedule }: GetModelsDeps
 
   const listed = (id: string): boolean => {
     const now = view();
-    return waiting.get(id) ?? (now !== undefined && myModels(now).some((m) => m.ref === id));
+    return waiting.get(id) ?? (now !== undefined && myModels(now).some((m) => m.ref === id && !(isForTasks && m.tasks === false)));
   };
 
   function flip(model: MyModel): void {
@@ -105,7 +108,11 @@ export function createGetModels({ api, view, onChange, schedule }: GetModelsDeps
     waiting.set(model.ref, on);
     list?.refresh();
     tail = tail.then(async () => {
-      const r = await listModel(api, model, on);
+      const had = view();
+      const isNew = on && had !== undefined && !myModels(had).some((m) => m.ref === model.ref);
+      const leaves = !on && fresh.has(model.ref) && had !== undefined && !mustStayOn(had, model.ref);
+      const r = await (isForTasks && !leaves ? change(api, offering(model, on)) : listModel(api, model, on));
+      if (r.kind === "ok" && isNew) fresh.add(model.ref);
       if (waiting.get(model.ref) === on) waiting.delete(model.ref);
       if (r.kind === "failed") {
         said.hidden = false;
@@ -120,7 +127,9 @@ export function createGetModels({ api, view, onChange, schedule }: GetModelsDeps
     const start = view();
     if (start === undefined || !isOpen) return;
     const mine = ++run;
-    const offer = await findOffers(api, start);
+    const found = await findOffers(api, start);
+    const above = new Set(isForTasks ? myModels(start).filter((m) => m.tasks === false).map((m) => m.ref) : []);
+    const offer = { ...found, models: found.models.filter((m) => !above.has(m.id)) };
     if (mine !== run || !isOpen) return;
     const next = JSON.stringify(offer);
     if (next === shown) return list?.refresh();
@@ -131,7 +140,7 @@ export function createGetModels({ api, view, onChange, schedule }: GetModelsDeps
       suggested: offer.suggested,
       many: {
         has: listed,
-        locked: (id) => id === talkingRef(view() ?? start),
+        locked: (id) => !isForTasks && id === talkingRef(view() ?? start),
         flip: (id) => flip({ ref: id, name: names.get(id) ?? id }),
         mark: (id) => serviceMark(serviceOf(start, id), 18),
       },
@@ -153,6 +162,7 @@ export function createGetModels({ api, view, onChange, schedule }: GetModelsDeps
         isOpen = true;
         list = undefined;
         shown = "";
+        fresh.clear();
         place = at;
         search.value = "";
         said.hidden = true;

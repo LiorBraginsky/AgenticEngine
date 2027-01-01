@@ -16,7 +16,7 @@ export function languagesText(languages: readonly VoiceLanguage[]): string {
 export const NOT_LISTED = "Languages not listed";
 
 const MOST_WORDS = 6;
-const isShort = (text: string): boolean => text.split(" ").length <= MOST_WORDS;
+export const isShort = (text: string): boolean => text.split(" ").length <= MOST_WORDS;
 
 export function shortLanguages(languages: readonly string[], mine: readonly VoiceLanguage[]): string {
   const lacking = mine.filter((l) => !languages.includes(l));

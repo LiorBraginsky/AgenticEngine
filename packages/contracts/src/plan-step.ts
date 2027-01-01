@@ -3,6 +3,9 @@ import { z } from "zod";
 export const InPlan = z.union([z.literal(true), z.literal("last")]);
 export type InPlan = z.infer<typeof InPlan>;
 
+export const NextPress = z.object({ element: z.string().max(32), by_enter: z.boolean() });
+export type NextPress = z.infer<typeof NextPress>;
+
 const StepPlace = z.enum(["any", "last"]);
 export type StepPlace = z.infer<typeof StepPlace>;
 

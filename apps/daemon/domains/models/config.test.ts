@@ -122,12 +122,15 @@ describe("roleTarget (S2b)", () => {
     }
   });
 
-  test("a remote endpoint needs COMPAT_<NAME>_API_KEY", () => {
+  test("the key of a remote endpoint is named after its name and its address, and COMPAT_<NAME>_API_KEY works only for the address it was saved for", () => {
     const env = {
       AGENTIC_MODEL_MEMORY: "openai-compat:deepseek-chat@deep-seek",
       AGENTIC_PROVIDER_DEEP_SEEK_BASE_URL: "https://api.deepseek.com/v1",
     };
-    expect(roleSecretName("memory", env)).toBe("COMPAT_DEEP_SEEK_API_KEY");
+    const bound = (origin: string) => roleSecretName("memory", { ...env, AGENTIC_PROVIDER_DEEP_SEEK_KEY_ORIGIN: origin });
+    expect(roleSecretName("memory", env)).toBe("COMPAT_DEEP_SEEK_A34E2A4708ED1C61_API_KEY");
+    expect(bound("https://api.deepseek.com")).toBe("COMPAT_DEEP_SEEK_API_KEY");
+    expect(bound("https://api.deepseek.com:8443")).toBe("COMPAT_DEEP_SEEK_A34E2A4708ED1C61_API_KEY");
     expect(roleTarget("memory", env).ref).toEqual({ provider: "openai-compat", model: "deepseek-chat", endpoint: "deep-seek" });
   });
 

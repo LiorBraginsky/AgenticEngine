@@ -1,4 +1,4 @@
-import type { TaskMode, TaskModel } from "@agentic/contracts";
+import { whyNoTasks, type MyModel, type TaskMode, type TaskModel } from "@agentic/contracts";
 import { background, realPath, type Database, type HttpSurfaceBinding, type SandboxOpened } from "@agentic/kernel";
 import { CONNECTOR_SHARE, fittingTools, type TaskConnectors } from "../connectors/index.js";
 import { LOCAL_BUDGET_CHARS, type ModelClient, type ModelRef, type ToolSupport } from "../models/index.js";
@@ -23,6 +23,7 @@ import { placeOf } from "./places.js";
 import { gitIdentity, toolFoldersOf } from "./person-tools.js";
 import { refKey } from "./model-answer.js";
 import { MoveConsent } from "./move-consent.js";
+import { usualModel, type UsualModel } from "./named-model.js";
 import { type EngineSaysPort, TaskNews } from "./news.js";
 import { answerPlan, planState } from "./plan-consent.js";
 import { TaskRunner } from "./runner.js";
@@ -49,7 +50,7 @@ export interface TasksDeps {
   aiName: (ref: ModelRef) => string;
   aiNames: (modelRef: string) => AiNames;
   keyMissing: (modelRef: string) => boolean;
-  myModels: () => readonly { ref: string }[];
+  myModels: () => readonly Pick<MyModel, "ref" | "tasks" | "paused">[];
   overLimit?: (client: ModelClient) => boolean;
   savePlanConsent: (signInId: string) => boolean;
   connectors: ConnectorsPort & Pick<TaskConnectors, "allow" | "away">;
@@ -115,7 +116,25 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
     background(deps.proactivity().offer({ trigger: { kind: "task", id: task.id, label: "Background tasks", muteKey: "all" }, text, action: { kind: "open_task", taskId: task.id, ...(task.status === "waiting" ? { asks: true as const } : {}) } }), "tasks");
   const stateLine = (task: Task, titleChars: number): string => `“${cut(inOneSentence(task.title), titleChars)}” ${store.endedNotAllowed(task) ? NOT_ALLOWED : NEWS[task.status]}`;
   const tell = (task: Task): void => (task.status === "waiting" ? offer(task, stateLine(task, Infinity)) : teller.poke());
-  const model = (task: Task): ModelClient | undefined => deps.model(task.modelRef, task.id);
+  const models = (): TaskModel[] => {
+    const main = deps.model(null);
+    const stored = deps.myModels().map((m) => m.ref);
+    const now = main === undefined ? [] : [refKey(main.ref)];
+    const refs = new Set(now.some((ref) => stored.includes(ref)) ? stored : [...now, ...stored]);
+    return [...refs].map((ref) => shownModel(deps, ref));
+  };
+  const named = { models, whyNot: (ref: string) => whyNoTasks(deps.myModels().find((m) => m.ref === ref)), client: (ref: string) => deps.model(ref), keyMissing: deps.keyMissing, toolSupport: deps.toolSupport };
+  const usual = (): UsualModel => usualModel(named, deps.model(null));
+  const model = (task: Task): ModelClient | undefined => {
+    if (task.modelRef !== null) return deps.model(task.modelRef, task.id);
+    const now = usual();
+    return typeof now === "string" ? undefined : deps.model(now.isMain ? null : now.ref, task.id);
+  };
+  const mayGoOn = (task: Task, asked: string | null = task.modelRef): boolean => {
+    if (asked === null) return usual() !== "none_allowed";
+    const unfinished = task.status !== "done" && store.step(task.id, 1)?.status === "done";
+    return named.whyNot(asked) === undefined || (asked === task.modelRef && unfinished);
+  };
   const wasLocal = (modelRef: string): boolean => {
     const client = deps.model(modelRef);
     return client === undefined ? modelRef.includes("@") : client.ref.local === true;
@@ -180,14 +199,7 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
     ended: offer,
     now,
   });
-  const models = (): TaskModel[] => {
-    const main = deps.model(null);
-    const stored = deps.myModels().map((m) => m.ref);
-    const now = main === undefined ? [] : [refKey(main.ref)];
-    const refs = new Set(now.some((ref) => stored.includes(ref)) ? stored : [...now, ...stored]);
-    return [...refs].map((ref) => shownModel(deps, ref));
-  };
-  const control = { store, runner, row, knowsModel: deps.knowsModel };
+  const control = { store, runner, row, knowsModel: deps.knowsModel, mayGoOn: (id: string, asked?: string | null) => mayGoOn(store.task(id)!, asked) };
 
   return {
     tools: new ConversationTools({
@@ -197,15 +209,9 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
       mode,
       now,
       modelOf: (task) => taskModel(view, task),
-      named: { models, client: (ref) => deps.model(ref), keyMissing: deps.keyMissing, toolSupport: deps.toolSupport },
-      mainRef: () => {
-        const main = deps.model(null);
-        return main === undefined ? undefined : refKey(main.ref);
-      },
-      modelProblem: () => {
-        const model = deps.model(null);
-        return model === undefined ? "connection" : model.capabilities.tools ? undefined : "model";
-      },
+      named,
+      usual,
+      mayGoOn,
     }),
     routes: {
       routes: {
@@ -221,6 +227,7 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
           plan: {
             answer: (id, request) => {
               const task = store.task(id);
+              if (task !== undefined && request.answer !== "deny" && !mayGoOn(task)) return "not_offered";
               return (task && move.answer(task, model(task), request)) ?? answerPlan({ store, model, save: deps.savePlanConsent }, id, request);
             },
             changed: () => runner.planChanged(),

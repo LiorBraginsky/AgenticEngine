@@ -40,6 +40,13 @@ test("Cancel and Escape change nothing and give the keyboard back; only the red 
   expect([boxes(), yeses]).toEqual([0, 1]);
 });
 
+test("a longer question keeps each of its lines apart, and all of them are tied to it", () => {
+  const box = ask({ title: "Delete?", text: ["First.", "Second."], yes: "Delete", onYes: () => undefined });
+  from = document.createElement("button");
+  const words = document.getElementById(box.getAttribute("aria-describedby")!);
+  expect([...words!.querySelectorAll("p")].map((p) => p.textContent)).toEqual(["First.", "Second."]);
+});
+
 test("the look comes from tokens: no colour is written in the css", () => {
   expect(readFileSync(join(import.meta.dir, "ask.css"), "utf8")).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(|oklch\(/i);
 });

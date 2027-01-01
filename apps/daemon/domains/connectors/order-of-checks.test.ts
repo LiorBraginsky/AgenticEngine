@@ -7,7 +7,7 @@ import { Work, WORK_CALLS_MAX } from "./work.js";
 const SAID = { now: "write Ann", before: [], engine: "" };
 const INPUT = { app: "Chats", name: "Send" };
 const tool = (name: string, over: Record<string, unknown> = {}) => ({ name, title: undefined, description: name, inputSchema: { type: "object" as const }, readOnly: false, destructive: undefined, modelVisible: true, appVisible: false, appUri: undefined, policy: "ask" as const, ...over });
-const TOOLS = [tool("read_window", { readOnly: true, policy: "auto" }), tool("press"), tool("press_final", { destructive: true })];
+const TOOLS = [tool("read_window", { readOnly: true, policy: "auto" }), tool("press", { step: "any" }), tool("press_final", { destructive: true }), tool("do_steps", { runsSteps: true })];
 
 let at: number;
 let work: Work;
@@ -123,5 +123,67 @@ test("nothing runs after a Stop, at whatever moment it comes between the last ch
       await done;
       expect([name, ticks, order.slice(order.indexOf("stop")).includes("run")]).toStrictEqual([name, ticks, false]);
     }
+  }
+});
+
+test("a press or a plan asked for before the model's own Stop neither runs nor brings the permission back", async () => {
+  const plan = { steps: [{ tool: "press" }, { tool: "press" }] };
+  for (const [name, input] of [["press", INPUT], ["do_steps", plan]] as const) {
+    for (const waitsFor of ["the question", "the press before it"]) {
+      order = [];
+      work.allow("t", "mac", "1", waitsFor === "the question");
+      const { turn, call } = await open();
+      const before = waitsFor === "the question" ? [] : [call("press")];
+      const done = call(name, input);
+      await turn.dispatch("stop_control", {});
+      const answer = await done;
+      await Promise.all(before);
+      expect([name, waitsFor, answer.includes("The work was stopped"), work.active, order.includes("press")]).toStrictEqual([name, waitsFor, true, false, false]);
+      expect(pending.size).toBe(0);
+    }
+  }
+});
+
+test("a plan on its way ends with the model's own Stop", async () => {
+  allowed();
+  const { turn, call } = await open();
+  const run = gate.run;
+  gate.run = async (asked, ms) => {
+    await turn.dispatch("stop_control", {});
+    const done = await run(asked, ms);
+    return done.ok ? { ok: true, result: { content: [{ type: "text", text: "Done." }], isError: false, _meta: { engine: { same_page: true } } } } : done;
+  };
+  expect(await call("do_steps", { steps: [{ tool: "press" }, { tool: "press" }] })).toContain("The work was stopped");
+  expect(order.filter((what) => what === "press")).toHaveLength(1);
+  expect(work.active).toBe(false);
+});
+
+test("a Stop during the question whether the work was asked for leaves neither a press nor a card, whatever the answer", async () => {
+  for (const name of ["press", "press_final"]) {
+    for (const yes of [true, false]) {
+      for (const own of [true, false]) {
+        order = [];
+        work.allow("t", "mac", "1", true);
+        const question = Promise.withResolvers<boolean>();
+        const begun = Promise.withResolvers<void>();
+        gate = { ...gate, askedFor: { work: () => (begun.resolve(), question.promise), sending: async () => true } };
+        const { turn, call } = await open();
+        const done = call(name);
+        await begun.promise;
+        if (own) await turn.dispatch("stop_control", {});
+        else work.end();
+        question.resolve(yes);
+        expect([name, yes, own, await done]).toStrictEqual([name, yes, own, expect.stringContaining(own ? "The work was stopped" : "said something new")]);
+        expect([order.includes(name), pending.size, work.active]).toStrictEqual([false, 0, false]);
+      }
+    }
+  }
+});
+
+test("new words during that question leave no card for the older request, whatever the answer", async () => {
+  for (const yes of [true, false]) {
+    gate = { ...gate, askedFor: { work: async () => (work.userSpoke(), yes), sending: async () => true } };
+    expect(await (await open()).call("press")).toContain("said something new");
+    expect([order.includes("press"), pending.size]).toStrictEqual([false, 0]);
   }
 });

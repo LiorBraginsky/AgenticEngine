@@ -10,7 +10,7 @@ import { letterMark } from "./letter-mark/letter-mark.js";
 import { longText } from "./long-text/long-text.js";
 import { notification } from "./notification/notification.js";
 import { showPageTitle } from "./page-title/page-title.js";
-import { pressRow } from "./press-row/press-row.js";
+import { pressRow, pressWith } from "./press-row/press-row.js";
 import { tooltip } from "./tooltip/tooltip.js";
 
 const SECTIONS = [
@@ -60,6 +60,8 @@ function listIn(title: string, density: "compact" | "roomy"): HTMLElement {
   const list = group({ title }, [
     pressRow({ title: "Opens a page", sub: "What is on it", aside: icon("next", 14) }),
     pressRow({ title: "Opens another", aside: icon("next", 14) }),
+    pressWith(pressRow({ title: "A model", sub: "With a button of its own", mark: true, look: "bare" }), [button("Delete", { kind: "danger" })]),
+    pressRow({ title: "A row with what it does now", sub: "Under the name in a narrow window", mark: true, lead: icon("laptop", 18), aside: "Answers you", wraps: true }),
   ]);
   list.dataset["density"] = density;
   return list;
@@ -137,7 +139,7 @@ export function mountDsGallery(root: HTMLElement, theme: Theme): void {
     ]),
     h("div", "", { display: "flex", gap: "8px", justifyContent: "flex-end" }),
   );
-  main.lastElementChild?.append(button("Delete a model", { kind: "danger", onClick: () => { ask({ title: "Delete Studio Ears?", text: "Engine will not hear you until you download it again. This frees 1.6 GB.", yes: "Delete", onYes: () => undefined }); } }), button("Test connection"), button("Get a key", { kind: "primary" }));
+  main.lastElementChild?.append(button("Delete a model", { kind: "danger", onClick: () => { ask({ title: "Delete Studio Ears?", text: "Engine will not hear you until you download it again. This frees 1.6 GB.", yes: "Delete", onYes: () => undefined }); } }), button("Connect", { kind: "connect" }), button("Test connection"), button("Get a key", { kind: "primary" }));
   win.append(nav.el, main);
 
   const glass = dsRoot("glass");

@@ -13,14 +13,18 @@ export const TABS = [
 export type TabId = (typeof TABS)[number]["id"];
 
 const INNER = [
+  { id: "languages", label: "Languages", inside: "voice" },
+  { id: "speaks-first", label: "When Engine speaks first", inside: "voice" },
   { id: "advanced", label: "Advanced", inside: "general" },
   { id: "thinks", label: "Thinks", inside: "models" },
+  { id: "model-tasks", label: "Tasks", inside: "models" },
+  { id: "add-for-tasks", label: "Add a model for tasks", inside: "models", alsoFrom: ["model-tasks"] },
   { id: "get-models", label: "Get more models", inside: "models", alsoFrom: ["thinks", "service"] },
-  { id: "listens", label: "Listens", inside: "models" },
-  { id: "speaks", label: "Speaks", inside: "models" },
-  { id: "get-voice", label: "Get more voice models", inside: "models", alsoFrom: ["listens", "speaks", "service", "voice"] },
-  { id: "connect", label: "Connect a service", inside: "models" },
-  { id: "service", label: "Service", inside: "models", alsoFrom: ["connect", "listens", "speaks"] },
+  { id: "listens", label: "Listens", inside: "models", alsoFrom: ["voice"] },
+  { id: "speaks", label: "Speaks", inside: "models", alsoFrom: ["voice"] },
+  { id: "get-voice", label: "Get more voice models", inside: "models", alsoFrom: ["listens", "speaks", "service", "voice", "languages"] },
+  { id: "connect", label: "Connect a service", inside: "models", alsoFrom: ["voice"] },
+  { id: "service", label: "Service", inside: "models", alsoFrom: ["connect", "listens", "speaks", "voice"] },
   { id: "service-key", label: "Change key", inside: "models", alsoFrom: ["service"] },
   { id: "service-data", label: "What is sent", inside: "models", alsoFrom: ["service", "listens", "speaks"] },
   { id: "limits", label: "Limits for each kind of work", inside: "spending" },

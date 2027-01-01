@@ -86,6 +86,7 @@ export interface FillTones {
   readonly "--ds-key-text": string;
   readonly "--ds-track": string;
   readonly "--ds-seg"?: string;
+  readonly "--ds-ok"?: string;
   readonly "--ds-bad"?: string;
   readonly "--ds-bad-fg"?: string;
   readonly "--ds-bad-ctl"?: string;
@@ -115,9 +116,9 @@ function secondText(intensity: number, dark: boolean): Pick<FillTones, "--ds-tex
   return { "--ds-text-2": color, "--ds-text-3": color };
 }
 
-function brightRed(intensity: number): Pick<FillTones, "--ds-bad" | "--ds-bad-fg" | "--ds-bad-ctl"> {
+function brightSigns(intensity: number): Pick<FillTones, "--ds-ok" | "--ds-bad" | "--ds-bad-fg" | "--ds-bad-ctl"> {
   const lightness = 0.712 + 0.175 * intensity;
-  return { "--ds-bad": oklch(lightness, 0.62 * (1 - lightness), 27), "--ds-bad-fg": oklch(0.2, 0.03, 27), "--ds-bad-ctl": "transparent" };
+  return { "--ds-ok": oklch(lightness, 0.62 * (1 - lightness), 150), "--ds-bad": oklch(lightness, 0.62 * (1 - lightness), 27), "--ds-bad-fg": oklch(0.2, 0.03, 27), "--ds-bad-ctl": "transparent" };
 }
 
 function strength({ dots, intensity }: WindowFill): number {
@@ -148,7 +149,7 @@ function fillTones(fill: WindowFill, solidPanel: boolean, dark: boolean): FillTo
     "--ds-key": dark ? white(0.16) : ink(0.16),
     "--ds-key-text": text,
     "--ds-track": dark ? white(0.13) : ink(0.16),
-    ...(dark ? { "--ds-seg": black(0.18), ...brightRed(i) } : {}),
+    ...(dark ? { "--ds-seg": black(0.18), ...brightSigns(i) } : {}),
   };
 }
 

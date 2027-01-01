@@ -5,6 +5,7 @@ use crate::geometry::{is_blind, Leaf, Rect};
 use crate::window::{Kind, Node};
 
 const ASK_AGAIN_AFTER: Duration = Duration::from_secs(30);
+const SAME_PLACE: f64 = 3.0;
 const MAY_BE_EMPTY: [(&str, &str); 3] = [("AXGroup", "AXApplicationLog"), ("AXList", ""), ("AXList", "AXContentList")];
 
 #[derive(Clone, Debug)]
@@ -44,9 +45,17 @@ pub fn blind(window: &Rect, nodes: &[Node], told: &[Told]) -> Option<Blind> {
     let is_loading = |node: &Node| std::iter::successors(Some(node.n), |n| nodes[*n].parent).any(|n| told[n].is_busy);
     let leaves: Vec<&Node> = nodes.iter().filter(|n| !parents.contains(&n.n)).collect();
     let awake: HashSet<usize> = leaves.iter().filter(|n| has_words(n)).filter_map(|n| page(n)).collect();
+    let root = |n: usize| std::iter::successors(Some(n), |n| nodes[*n].parent).last();
+    let lies_on_read_page = |node: &Node| awake.iter().any(|p| root(*p) == root(node.n) && !is_loading(&nodes[*p]) && nodes[*p].rect.close_to(&node.rect, SAME_PLACE));
     let is_empty = |node: &Node| {
         let Told { kind, children, .. } = &told[node.n];
-        *children == Some(0) && !is_loading(node) && MAY_BE_EMPTY.contains(&(kind.role.as_str(), kind.subrole.as_str())) && page(node).is_some_and(|p| awake.contains(&p))
+        let kind = (kind.role.as_str(), kind.subrole.as_str());
+        *children == Some(0)
+            && !is_loading(node)
+            && match page(node) {
+                Some(p) => MAY_BE_EMPTY.contains(&kind) && awake.contains(&p),
+                None => kind == ("AXGroup", "") && lies_on_read_page(node),
+            }
     };
     let seen: Vec<Leaf> = leaves.iter().map(|n| Leaf { rect: n.rect, says_something: speaks(n) || is_empty(n) }).collect();
     if !is_blind(window, &seen) {
@@ -171,6 +180,41 @@ mod tests {
         assert!(list(None, ("AXTextArea", "")).is_some());
         assert!(list(Some(2), ("AXTextArea", "Message")).is_some());
         assert!(list(Some(3), ("AXTextArea", "Message")).is_some());
+    }
+
+    #[test]
+    fn an_empty_layer_of_the_browser_exactly_on_a_read_page_hides_nothing() {
+        let layered = |change: fn(&mut Vec<(Node, Told)>)| {
+            let mut nodes = Vec::new();
+            let window = part(&mut nodes, None, "AXWindow", "", "Chat", 1000.0, Some(3));
+            part(&mut nodes, Some(window), "AXButton", "", "Back", 20.0, Some(0));
+            let page = part(&mut nodes, Some(window), "AXWebArea", "", "Chat", 860.0, Some(1));
+            part(&mut nodes, Some(page), "AXButton", "", "Send", 40.0, Some(0));
+            part(&mut nodes, Some(window), "AXGroup", "", "", 860.0, Some(0));
+            change(&mut nodes);
+            judged(nodes)
+        };
+        assert_eq!(layered(|_| {}), None);
+        assert_eq!(layered(|n| n[4].0.rect.h = 862.0), None);
+        let unread: [(&str, fn(&mut Vec<(Node, Told)>)); 10] = [
+            ("larger than the page", |n| n[4].0.rect.h = 864.0),
+            ("smaller than the page", |n| n[4].0.rect.h = 800.0),
+            ("beside the page", |n| n[4].0.rect.y = 140.0),
+            ("holds something", |n| n[4].1.children = Some(2)),
+            ("does not tell what it holds", |n| n[4].1.children = None),
+            ("an image", |n| n[4].1.kind.role = "AXImage".into()),
+            ("a group of a special kind", |n| n[4].1.kind.subrole = "AXApplicationLog".into()),
+            ("a page that says nothing", |n| n[3].0.label.clear()),
+            ("a page that is loading", |n| n[2].1.is_busy = true),
+            ("another window", |n| n[4].0.parent = None),
+        ];
+        for (what, change) in unread {
+            assert!(matches!(layered(change), Some(Blind::Part(_))), "{what}");
+        }
+        let canvas = layered(|n| {
+            part(n, Some(2), "AXImage", "", "", 500.0, Some(0));
+        });
+        assert!(matches!(canvas, Some(Blind::Part(silent)) if silent.kind.role == "AXImage"));
     }
 
     #[test]

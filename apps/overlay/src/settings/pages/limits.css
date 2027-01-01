@@ -1,5 +1,5 @@
 .lm-page { display: flex; flex-direction: column; gap: var(--ds-space-7); font-variant-numeric: tabular-nums; }
-.lm-band { display: flex; flex-direction: column; gap: 14px; margin: 0 -32px; padding: 22px 32px; background: color-mix(in oklab, var(--ds-accent) 13%, transparent); }
+.lm-band { display: flex; flex-direction: column; gap: 14px; margin: 0 calc(-1 * var(--ds-bleed, 32px)); padding: 22px var(--ds-bleed, 32px); border-radius: var(--ds-bleed-radius, 0); background: color-mix(in oklab, var(--ds-accent) 13%, transparent); }
 .lm-band-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; }
 .lm-band-text { flex: 1 1 220px; min-width: 0; }
 .lm-total { font: 700 var(--ds-text-title)/1.2 var(--ds-font-display); letter-spacing: -0.01em; }

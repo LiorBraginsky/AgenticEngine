@@ -8,11 +8,12 @@ export { pickList, type PickContent, type PickGroup, type PickList, type PickLis
 export { actionList, type ActionList, type ActionListOptions, type ActionRow } from "./dropdown/action-list.js";
 export { dimLine, type DimLine } from "./dim-line/dim-line.js";
 export { disclosure, type DisclosureOptions } from "./disclosure/disclosure.js";
-export { pressRow, type PressRowOptions } from "./press-row/press-row.js";
+export { pressEnds, pressRow, pressWith, type PressRowOptions } from "./press-row/press-row.js";
 export { barChart, seriesKey, type BarChartOptions, type BarColumn, type BarSeries, type SeriesTone } from "./bar-chart/bar-chart.js";
 export { jobBand, jobRow, type JobRowOptions } from "./job-band/job-band.js";
 export { letterMark } from "./letter-mark/letter-mark.js";
 export { longText, type LongText, type LongTextOptions } from "./long-text/long-text.js";
+export { scrollPage } from "./scroll-page/scroll-page.js";
 export { showPageTitle } from "./page-title/page-title.js";
 export { chip, type ChipOptions } from "./chip/chip.js";
 export { notification, NOTIFICATION_MS, type NotificationOptions } from "./notification/notification.js";

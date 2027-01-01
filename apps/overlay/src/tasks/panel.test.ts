@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import type { TaskAnswerRequest, TaskRow, TaskViewReply } from "@agentic/contracts";
+import type { TaskAnswerRequest, TaskRow, TaskStepLine, TaskViewReply } from "@agentic/contracts";
 import type { AnswerResult, TaskLoad, TasksLoad } from "./api.js";
 import { SETTLE_MS } from "./card.js";
 import { aisOf, asking, card, THREE, idOf, NOW, task } from "./fixtures.test-util.js";
@@ -445,4 +445,48 @@ test("a change of the AI that did not work says so and keeps the first", async (
   await flush();
   expect(document.querySelector(".tk-ai [role=alert]")?.textContent).toBe("That didn’t work. Try again.");
   expect(document.querySelector(".tk-ai .dd-value")?.textContent).toBe("Three");
+});
+
+test("the menu of a running task names an AI that is paused or off for tasks, and neither can take over", async () => {
+  const marked = { ...SETTINGS, settings: { ...SETTINGS.settings, myModels: [{ ref: "aa:one", name: "One", tasks: false }, { ref: "cc:four", name: "Four", paused: true }, { ref: THREE.ref, name: THREE.name, paused: true }] } };
+  await opened([task(1, { model: THREE })], idOf(1), {}, marked);
+  expect(menu().map((o) => [o.querySelector(".dd-label")?.textContent, o.querySelector(".dd-aside")?.textContent, o.getAttribute("aria-disabled")])).toEqual([["One", "Off for tasks", "true"], ["Four", "Paused", "true"], ["Three", "Paused", null]]);
+});
+
+test("words for a finished task whose AI is paused are not sent, and the reason is named", async () => {
+  const paused = { ...SETTINGS, settings: { ...SETTINGS.settings, myModels: [{ ref: THREE.ref, name: THREE.name, paused: true }] } };
+  const { t, panel } = await opened([task(1, { model: THREE, status: "done" })], idOf(1), {}, paused);
+  t.works = false;
+  expect(await panel.enter("also the price")).toBe(false);
+  expect(t.text()).toContain("Not sent. The model of this task is paused. Resume it in Settings, Models.");
+});
+
+const pausedThree = { ...SETTINGS, settings: { ...SETTINGS.settings, myModels: [{ ref: THREE.ref, name: THREE.name, paused: true }] } };
+const firstStep = (status: TaskStepLine["status"]): Partial<TaskViewReply> => ({ steps: [{ n: 1, kind: "user", status, tool: null, target: null, text: "Compare three note apps" }] });
+
+test("Allow on a start card whose AI was paused meanwhile says why nothing starts, and so do words for it", async () => {
+  const waits = task(1, { model: THREE, status: "waiting", card: card({ kind: "start", starts: "task", text: "Compare", folder: null }, ["deny", "once"]) });
+  const { t, panel } = await opened([waits], idOf(1), firstStep("waiting"), pausedThree);
+  t.at += SETTLE_MS;
+  t.answer = { kind: "failed" };
+  document.querySelector<HTMLElement>('[data-answer="once"]')!.click();
+  await flush();
+  expect(t.calls).toHaveLength(1);
+  expect(t.text()).toContain("Not started. The model of this task is paused. Resume it in Settings, Models.");
+  t.works = false;
+  expect(await panel.enter("also the price")).toBe(false);
+  expect(t.text()).toContain("Not sent. The model of this task is paused.");
+});
+
+test("Continue of a task that never began names the AI that rests; one that began only says it didn't work", async () => {
+  const stopped = task(1, { model: THREE, status: "stopped" });
+  const { t } = await opened([stopped], idOf(1), firstStep("waiting"), pausedThree);
+  t.works = false;
+  await t.press("Continue");
+  expect(t.text()).toContain("Not started. The model of this task is paused. Resume it in Settings, Models.");
+  document.body.replaceChildren();
+  const began = (await opened([stopped], idOf(1), firstStep("done"), pausedThree)).t;
+  began.works = false;
+  await began.press("Continue");
+  expect(began.text()).toContain("That didn’t work. Try again.");
 });

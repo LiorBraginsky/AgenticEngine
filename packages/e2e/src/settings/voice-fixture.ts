@@ -1,4 +1,5 @@
 import type { ModelState, VoiceModelsView, VoiceSampleReply, VoiceServiceView, VoiceServiceVoicesReply } from "@agentic/contracts";
+import type { Page } from "playwright-core";
 import type { Engine } from "../harness.js";
 
 const MB = 1_000_000;
@@ -58,3 +59,15 @@ export async function fakeVoice(e: Engine, { services = [], states = {} }: Voice
 }
 
 export const installed = (sizeMb: number): ModelState => ({ state: "installed", bytes: sizeMb * MB });
+
+export async function openVoiceService(s: Page, id: string): Promise<void> {
+  await s.locator('[name="connect-service"]').click();
+  await s.locator(`[name="open speech:${id}"]`).click();
+}
+
+export async function backToVoice(s: Page): Promise<void> {
+  await s.locator("#settings-back").click();
+  await s.locator("#settings-title").getByText("Connect a service").waitFor();
+  await s.locator("#settings-back").click();
+  await s.locator("#settings-title").getByText("Voice and language").waitFor();
+}

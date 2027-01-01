@@ -3,12 +3,14 @@ use tauri::tray::TrayIconBuilder;
 use tauri::{Emitter, Manager, RunEvent, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
+mod dock_icon;
 mod hotkeys;
 mod login_item;
 mod reset;
 mod sidecar;
 mod task_window;
 mod title_bar;
+mod tray;
 
 #[derive(Default)]
 struct VoiceMute(std::sync::atomic::AtomicBool);
@@ -174,11 +176,8 @@ fn apply_tray_status(app: &tauri::AppHandle, status: &str) {
     let Some(tray) = app.tray_by_id("main-tray") else {
         return;
     };
-    let (glyph, tip) = match status {
-        "connected" => ("●", "Engine — connected"),
-        _ => ("○", "Engine — daemon unreachable"),
-    };
-    let _ = tray.set_title(Some(glyph));
+    let (icon, tip) = tray::look(status);
+    let _ = tray.set_icon_templated(Some(icon));
     let _ = tray.set_tooltip(Some(tip));
 }
 
@@ -354,6 +353,11 @@ pub fn run() {
         .manage(hotkeys::Hotkeys::default())
         .manage(sidecar::Sidecar::default())
         .on_window_event(|window, event| {
+            if let WindowEvent::ThemeChanged(theme) = event {
+                if window.label() == "main" {
+                    dock_icon::show(*theme);
+                }
+            }
             if title_bar::has_title_bar(window.label()) {
                 if let WindowEvent::CloseRequested { api, .. } = event {
                     api.prevent_close();
@@ -363,6 +367,10 @@ pub fn run() {
         })
         .setup(|app| {
             sidecar::start(app.handle());
+
+            if let Some(theme) = app.get_webview_window("main").and_then(|main| main.theme().ok()) {
+                dock_icon::show(theme);
+            }
 
             if let Some(orb) = app.get_webview_window("orb") {
                 let _ = orb.set_ignore_cursor_events(true);
@@ -438,8 +446,10 @@ pub fn run() {
             )?;
             let menu = Menu::with_items(app, &[&engine_i, &settings_i, &open_i, &login_i, &mute_i, &quit_i])?;
 
-            let mut tray_builder = TrayIconBuilder::with_id("main-tray")
-                .tooltip("Engine — connecting…")
+            let (tray_icon, tray_tip) = tray::look(tray::CONNECTING);
+            let _tray = TrayIconBuilder::with_id("main-tray")
+                .icon_templated(tray_icon)
+                .tooltip(tray_tip)
                 .menu(&menu)
                 .show_menu_on_left_click(true)
                 .on_menu_event(move |app, event| match event.id.as_ref() {
@@ -461,11 +471,8 @@ pub fn run() {
                     }
                     "quit" => app.exit(0),
                     _ => {}
-                });
-            if let Some(icon) = app.default_window_icon().cloned() {
-                tray_builder = tray_builder.icon(icon);
-            }
-            let _tray = tray_builder.build(app)?;
+                })
+                .build(app)?;
 
             {
                 let handle = app.handle().clone();

@@ -61,8 +61,8 @@ test("the sidebar lists the eight pages in order as a vertical nav", () => {
 });
 
 const CARDS: readonly (readonly [PageId, readonly string[]])[] = [
-  ["general", ["shortcuts"]], ["look", ["pill"]], ["voice", ["voice", "listening", "proactivity"]], ["memory", ["memory"]],
-  ["permissions", ["apps-and-background"]], ["connectors", ["screen"]], ["models", ["services"]], ["advanced", ["models", "endpoints", "assistant"]],
+  ["general", ["shortcuts"]], ["look", ["pill"]], ["voice", ["voice", "listening"]], ["memory", ["memory"]],
+  ["permissions", ["apps-and-background"]], ["connectors", ["screen"]], ["models", ["services"]], ["speaks-first", ["proactivity"]], ["advanced", ["models", "assistant"]],
 ];
 
 test("every form card sits on its own page; nothing in the form is a Save/Revert bar", async () => {
@@ -163,6 +163,24 @@ test("Get more voice models opened from a service goes back to that service, and
   expect([wayBack("service"), wayBack("voice"), wayBack("general")]).toEqual(["Northwind service", "Voice and language voice", "Models models"]);
 });
 
+test("Listens and Speaks go back to the page they were opened from: Voice and language, or Models", () => {
+  const { main, side, keys } = page();
+  const back = document.createElement("button");
+  const show = mountTitle(document.createElement("h1"), back, (id) => tabs.select(id));
+  const tabs = mountTabs(side, main, { keyTarget: keys as unknown as Window, onChange: show });
+  for (const job of ["listens", "speaks"] as const) {
+    for (const [from, label] of [["voice", "Voice and language"], ["models", "Models"]] as const) {
+      tabs.select(from);
+      tabs.select(job);
+      tabs.select("get-voice");
+      back.click();
+      expect([job, back.textContent]).toEqual([job, label]);
+      back.click();
+      expect(tabs.current()).toBe(from);
+    }
+  }
+});
+
 test("a page about one service is named after it, changes with the service, and each Back leads one step up the way it was opened", () => {
   const { main, side, keys } = page();
   const title = document.createElement("h1");
@@ -221,7 +239,7 @@ test("a remembered page opens first; an id from before the pages were regrouped 
 
 test("page ids are unique", () => {
   expect(new Set(PAGE_IDS).size).toBe(PAGE_IDS.length);
-  expect(PAGE_IDS.length).toBe(TABS.length + 15);
+  expect(PAGE_IDS.length).toBe(TABS.length + 19);
 });
 
 test("settings.css shows one page at a time, for every page", () => {
@@ -233,7 +251,8 @@ test("settings.css shows one page at a time, for every page", () => {
 test("each moved setting is drawn on the page the search leads to", async () => {
   const root = await draw();
   const moved = {
-    "microphone-silence": "voice", "speak-first": "voice", "quiet-hours": "voice", "private-place": "voice", "speak-first-now": "voice",
+    "microphone-silence": "voice", "speak-first": "speaks-first", "quiet-hours": "speaks-first", "private-place": "speaks-first", "speak-first-now": "speaks-first",
+    "speaks-first": "voice", languages: "voice", "listens-with": "voice", "speaks-with": "voice", "spoken-languages": "languages", "reply-language": "languages",
     "memory-model": "memory", prepare: "permissions", "connected-apps": "permissions",
     services: "models", connect: "models", "mac-models": "models", "service-list": "connect",
   };
@@ -258,8 +277,8 @@ test("search: every typed word starts a word of the setting, without case or acc
   const ids = (typed: string) => findSettings(typed).map((s) => s.id as string);
   const leads = {
     dark: "theme", hotkey: "open-engine", key: "services", microphone: "listens-with", private: "private-place", sound: "speaks-with", delete: "reset", cost: "usage-models",
-    "SPÉAK  fírst now": "speak-first-now", "model memory": "memory-model", "adv log": "activity-log", "Українська": "speaks-with",
-    "Model per role": "role-models", "Who answers you": "activity-log", "Memory uses": "memory-model", "Add a language": "speaks-with", "Connect a service": "connect",
+    "SPÉAK  fírst now": "speak-first-now", "model memory": "memory-model", "adv log": "activity-log", "Українська": "spoken-languages", "listens with": "listens-with",
+    "Model per role": "role-models", "Who answers you": "activity-log", "Memory uses": "memory-model", "Add a language": "spoken-languages", "Connect a service": "connect",
   };
   for (const [typed, id] of Object.entries(leads)) expect({ typed, ids: ids(typed) }).toEqual({ typed, ids: expect.arrayContaining([id]) as unknown as string[] });
   const oldPages = {

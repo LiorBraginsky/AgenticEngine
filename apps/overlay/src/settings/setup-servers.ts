@@ -1,10 +1,17 @@
 import type { EngineSettings, ProviderEntry, SettingsView } from "./types.js";
 
 type Server = NonNullable<ProviderEntry["endpoint"]>;
-export const SERVER_TAKEN = "Your settings already have a server with this name and another address. Rename it in General → Advanced, then try again.";
+export const SERVER_TAKEN = "Your settings already have a server with this name and another address. Rename it in Models → Services, then try again.";
 
 export function serverOf(choice: string, view: SettingsView): Server | undefined {
   return view.catalog.providers.find((p) => p.keyProvider === choice)?.endpoint;
+}
+
+const SERVER_KEY = "compat:";
+
+export function addressOf(choice: string, view: SettingsView): string | undefined {
+  if (!choice.startsWith(SERVER_KEY)) return undefined;
+  return serverOf(choice, view)?.baseUrl ?? view.settings.endpoints[choice.slice(SERVER_KEY.length)]?.baseUrl;
 }
 
 export function listOf(choice: string, view: SettingsView): { endpoint: string } | { provider: string } | undefined {

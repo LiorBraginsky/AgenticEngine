@@ -11,6 +11,7 @@ export interface ControlRoutesDeps {
   runner: TaskRunner;
   row: (taskId: string) => TaskRow;
   knowsModel: (modelRef: string) => boolean;
+  mayGoOn: (taskId: string, model?: string | null) => boolean;
 }
 
 type Refused = TaskRefusal["error"];
@@ -40,11 +41,13 @@ export function stopRoute({ store, runner, row }: ControlRoutesDeps): Handler {
 export const continueRoute = (deps: ControlRoutesDeps): Handler =>
   change(deps, TaskContinueRequest, (id, { model }) => {
     if (model && !deps.knowsModel(model)) return "unknown_model";
+    if (!deps.mayGoOn(id, model)) return "unknown_model";
     return (model ? deps.runner.useModel(id, model) : deps.runner.resume(id, model)) ? undefined : "wrong_status";
   });
 
 export const messageRoute = (deps: ControlRoutesDeps): Handler =>
   change(deps, TaskMessageRequest, (id, { text }) => {
+    if (!deps.mayGoOn(id)) return "unknown_model";
     deps.runner.message(id, { text, urls: addressesIn(text) });
     return undefined;
   });

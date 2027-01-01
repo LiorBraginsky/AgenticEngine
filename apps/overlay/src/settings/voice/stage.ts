@@ -9,7 +9,8 @@ import { isReady } from "./load.js";
 import { loadFor } from "./load-control.js";
 import { languageName, modelOf } from "./models-text.js";
 
-const ANY = "Speak any language. Switch whenever you like.";
+const MOST_NAMED = 3;
+const ANY = "Speak any language";
 
 export const helperIds = (s: Screen): string[] => s.models.view()?.helpers.map((x) => x.id) ?? [];
 
@@ -22,13 +23,14 @@ function spoken(s: Screen): string {
   const mode = voiceMode(s.voice);
   if (mode === "cloud" && s.voice.cloud?.hear !== undefined) return ANY;
   const languages = tableLanguages(s.voice).filter((l) => modelOf(s, hearsAtLast(s.voice, l))?.languages.includes(l) !== false);
-  return languages.length === 0 ? "" : `Speak ${listed(languages.map(languageName), "or")}.${languages.length > 1 ? " Switch whenever you like." : ""}`;
+  if (languages.length > MOST_NAMED) return "Speak any of your languages";
+  return languages.length === 0 ? "" : `Speak ${listed(languages.map(languageName), "or")}`;
 }
 
 export function stageWords(s: Screen): { title: string; sub: string } {
-  if (!s.voice.enabled) return { title: "Voice is off", sub: "Turn it on to talk with Engine." };
+  if (!s.voice.enabled) return { title: "Voice is off", sub: "Turn it on to talk with Engine" };
   if (readyToTalk(s)) return { title: `Press ${formatAccelerator(s.draft.hotkeys?.voice ?? DEFAULT_HOTKEYS.voice)} and speak`, sub: spoken(s) };
-  return { title: "Almost ready to talk", sub: voiceMode(s.voice) === "easy" ? "Engine needs both models below first." : "Some models below are not downloaded yet." };
+  return { title: "Almost ready to talk", sub: "Engine needs a download first" };
 }
 
 export function stage(s: Screen): HTMLElement {

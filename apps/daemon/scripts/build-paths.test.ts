@@ -19,12 +19,12 @@ test("a Rust program built with the release settings holds no path of the person
     mkdirSync(app);
     const flags = env["CARGO_ENCODED_RUSTFLAGS"]?.split("\x1f") ?? [];
     const p = Bun.spawnSync(["rustc", "--edition=2021", "-O", "-Cstrip=symbols", ...flags, "-o", join(app, "program"), source], { env: { ...process.env, RUSTUP_HOME: toolchain }, stdout: "ignore", stderr: "pipe" });
-    expect(p.stderr.toString()).toBe("");
+    expect({ said: p.stderr.toString(), exit: p.exitCode }).toEqual({ said: "", exit: 0 });
     return filesWithBuildPaths(app, place);
   };
   expect(build("plain", {})).toEqual(["program"]);
   expect(build("clean", withoutBuildPaths({}, place))).toEqual([]);
-});
+}, 60_000);
 
 test("the flags someone already set stay, before ours", () => {
   const place = { home: "/Users/someone", repo: "/work/engine" };

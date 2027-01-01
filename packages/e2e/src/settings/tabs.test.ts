@@ -148,8 +148,8 @@ test("every control in Settings belongs to a setting the search knows, and every
   await s.locator("#installed-models-root .em-others > *").first().waitFor({ state: "attached" });
   expect(await stray()).toEqual([]);
   await show(s, "models");
-  await s.getByRole("button", { name: "Add a model" }).click();
-  await s.locator(".mm-add button").first().waitFor();
+  await show(s, "get-models");
+  await s.locator(".mm-add .ml-row").first().waitFor();
   expect(await stray()).toEqual([]);
 }, T);
 
@@ -284,7 +284,7 @@ test("Advanced opens inside General and leads back; an old saved tab and a link 
   await waitFor("Connect a service", async () => (await at()).join(" in ") === "Connect a service in Models" || undefined);
   await show(s, "look");
   await s.evaluate(`window.__TAURI_INTERNALS__.invoke("plugin:event|emit_to", { target: { kind: "AnyLabel", label: "settings" }, event: "settings://focus", payload: { section: "my-models" } })`);
-  await waitFor("the Models page", async () => (await at())[0] === "Models" || undefined);
+  await waitFor("the page Thinks", async () => (await at()).join(" in ") === "Thinks in Models" || undefined);
   for (const [old, now] of [["appearance", "Look"], ["model", "Models"], ["privacy", "Memory"], ["advanced", "General"], ["about", "General"], ["tasks", "Permissions"], ["usage", "Spending"], ["limits", "Spending"]] as const) {
     await s.evaluate(`localStorage.setItem("settings.tab", ${JSON.stringify(old)})`);
     await s.reload();

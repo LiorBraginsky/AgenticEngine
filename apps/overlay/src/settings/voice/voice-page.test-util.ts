@@ -42,6 +42,7 @@ const pages = new Set<() => void>();
 export function closePages(): void {
   for (const close of pages) close();
   pages.clear();
+  document.querySelector("dialog")?.remove();
 }
 
 export async function openVoice(o: OpenOptions = {}) {

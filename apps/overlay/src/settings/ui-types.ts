@@ -16,11 +16,11 @@ export interface UiState {
 
 export interface VoicePages {
   show(part: "main" | "library", view: SettingsView, draft: EngineSettings, cb: Callbacks): HTMLElement;
-  browse(kind: "stt" | "tts"): void;
+  browse(kind: "stt" | "tts", from?: string): void;
 }
 
 export interface ModelsPages {
-  show(part: "models" | "connect" | "service" | "service-key", view: SettingsView, cb: Callbacks): HTMLElement[];
+  show(part: "models" | "thinks" | "get-models" | "connect" | "service" | "service-key", view: SettingsView, cb: Callbacks): HTMLElement[];
 }
 
 export interface Callbacks {

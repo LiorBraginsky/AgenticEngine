@@ -1,9 +1,9 @@
 import { formatSize } from "../../onboarding/language.js";
 import { background } from "../../lifecycle/background.js";
-import { button, type ButtonOptions } from "../../ui/index.js";
+import { ask, button, type ButtonOptions } from "../../ui/index.js";
 import { h } from "../dom.js";
 import type { VoiceModel } from "../types.js";
-import type { Screen, VoiceUi } from "./live.js";
+import type { Screen } from "./live.js";
 import { loadNote, loadOf, progressText, type Load, type LoadQuery } from "./load.js";
 
 export const MAC_ONLY = "Downloads are available on macOS only.";
@@ -12,18 +12,27 @@ export interface LoadControl extends LoadQuery {
   key: string;
   look: "tile" | "row";
   what: string;
+  here?: string;
 }
 
-export interface LoadScreen extends Pick<Screen, "models" | "island"> {
-  readonly ui: Pick<VoiceUi, "asking">;
-  set(change: Pick<VoiceUi, "asking">, focus?: string): void;
-}
+export type LoadScreen = Pick<Screen, "models" | "island" | "stops" | "isInUse">;
+
+export const IN_USE = "In use. Choose another model before you delete it";
 
 export const loadFor = (s: Pick<Screen, "models">, q: LoadQuery): Load => loadOf(s.models.view(), q, s.models.asked());
 
 export function modelNote(s: Pick<Screen, "models" | "island">, m: Pick<VoiceModel, "id" | "sizeMb">): HTMLElement {
   const read = (): string => loadNote(loadFor(s, { ids: [m.id] })) || (m.sizeMb > 0 ? formatSize(m.sizeMb) : "Built into macOS");
   return s.island(read, () => h("span", { text: read() }));
+}
+
+export function refusalOf(s: Pick<Screen, "models" | "island">, id: string, whose = ""): HTMLElement {
+  const read = (): string => (s.models.failed(id) === "" ? "" : `${whose}${s.models.failed(id)}`);
+  return s.island(read, () => {
+    const p = h("p", { className: "error v-refusal", attrs: { role: "alert", "data-note": "failed" }, text: read() });
+    p.hidden = read() === "";
+    return p;
+  });
 }
 
 const run = (work: Promise<void>): void => background(work, "settings/voice/load-control");
@@ -81,17 +90,16 @@ function parts(s: LoadScreen, c: LoadControl, load: Load): (Node | null)[] {
       return [word(load.detail, "v-state error"), download("Try again", load.ids, load.mb)];
     case "going":
       return [progress(s, c), act({ text: "Stop", look: "quiet", name, about: `Stop downloading ${c.what}`, press: () => run(s.models.stop(load.ids)) })];
-    case "here": {
-      const ask = `ask ${c.key}`;
-      if (s.ui.asking !== c.key) {
-        return [word(loadNote(load)), act({ text: "Delete", look: "danger", name, about: `Delete ${c.what}`, press: () => s.set({ asking: c.key }, name) })];
+    case "here":
+      if (load.ids.some((id) => s.isInUse(id))) {
+        const said = word(c.here ?? (c.look === "row" ? IN_USE : loadNote(load)));
+        said.title = IN_USE;
+        return [said];
       }
-      return [
-        h("span", { className: "v-state", text: `Free up ${formatSize(load.mb)}?`, attrs: { "data-question": "" } }),
-        act({ text: "Delete", look: "danger", name: ask, about: `Delete ${c.what} from this Mac`, press: () => { s.set({ asking: null }, name); run(s.models.remove(load.ids)); } }),
-        act({ text: "Keep", look: "quiet", name, about: `Keep ${c.what}`, press: () => s.set({ asking: null }, name) }),
-      ];
-    }
+      return [word(c.here ?? loadNote(load)), act({
+        text: "Delete", look: "danger", name, about: `Delete ${c.what}`,
+        press: () => void ask({ title: `Delete ${c.what}?`, text: `${s.stops(load.ids)} This frees ${formatSize(load.mb)}.`, yes: "Delete", onYes: () => run(s.models.remove(load.ids)) }),
+      })];
   }
 }
 
@@ -99,7 +107,7 @@ export function loadControl(s: LoadScreen, c: LoadControl): HTMLElement {
   return s.island(
     () => {
       const load = loadFor(s, c);
-      return JSON.stringify([load.at, "ids" in load ? load.ids : [], "detail" in load ? load.detail : "", s.models.view()?.canDownload]);
+      return JSON.stringify([load.at, "ids" in load ? load.ids : [], "detail" in load ? load.detail : "", "ids" in load && load.ids.some((id) => s.isInUse(id)), s.models.view()?.canDownload]);
     },
     () => {
       const load = loadFor(s, c);

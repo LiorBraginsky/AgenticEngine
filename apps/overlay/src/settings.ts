@@ -9,11 +9,12 @@ import { keepFresh } from "./settings/fresh.js";
 import { isTyping, watchBusy } from "./settings/busy.js";
 import { watchRequests } from "./settings/requests.js";
 import { mountFinder } from "./settings/finder.js";
-import { PAGE_IDS, type PageId } from "./settings/page-list.js";
+import { SETTINGS } from "./settings/index-of-settings.js";
+import { PAGE_IDS, type InnerId, type PageId } from "./settings/page-list.js";
 import { PAGES } from "./settings/pages/index.js";
 import type { PageContext, PageHooks } from "./settings/pages/page.js";
 import { connText, pageHost, render } from "./settings/render.js";
-import { createRevealer } from "./settings/reveal.js";
+import { createRevealer, type Place } from "./settings/reveal.js";
 import { mountTabs, mountTitle } from "./settings/tabs.js";
 import type { ConnState } from "./settings/ui-types.js";
 import { button, status } from "./ui/index.js";
@@ -21,6 +22,8 @@ import { button, status } from "./ui/index.js";
 noteBackgroundFailures(() => noteEvent(invoke, "background-failed"));
 
 const byId = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T;
+
+const UP_TO: Readonly<Partial<Record<InnerId, Place>>> = { thinks: { item: "job thinks" } };
 
 async function readToken(): Promise<string> {
   try {
@@ -37,14 +40,19 @@ async function main(): Promise<void> {
   const title = byId("settings-title");
   const hooks = new Map<PageId, PageHooks>();
   const reveal = createRevealer(mainEl, title);
-  const finder = mountFinder({ main: mainEl, onPick: (s) => { tabs.select(s.page); reveal(s.id); } });
+  const finder = mountFinder({ main: mainEl, others: () => [...hooks.values()].flatMap((hook) => hook.finds?.() ?? []), onPick: ({ id, open }) => {
+    const at = SETTINGS.find((s) => s.id === id);
+    if (at === undefined) return open?.();
+    tabs.select(at.page);
+    reveal(at.id);
+  } });
   const back = button("", { kind: "plain", tight: true, className: "st-back", attrs: { id: "settings-back" } });
   byId("settings-head").before(back);
   const showTitle = mountTitle(title, back, (id, from) => {
     const item = tabs.item(from);
     tabs.select(id);
     if (item !== undefined) reveal({ item: item.id });
-    else reveal(id === "service" ? "services" : from);
+    else reveal(UP_TO[from] ?? (id === "service" ? "services" : from));
   });
   const tabs = mountTabs(byId("settings-sidebar"), mainEl, {
     storage: localStorage,

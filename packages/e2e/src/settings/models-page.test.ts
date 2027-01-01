@@ -3,7 +3,8 @@ import type { EngineModelsView, SettingsView, SpeechState, VoiceModelsView } fro
 import type { Locator, Page, Route } from "playwright-core";
 import { CLEANUP_LIMIT_MS, closeBrowser, Engine, waitFor } from "../harness.js";
 import { engineApi } from "../verify/instances.js";
-import { startFull } from "./full-settings.js";
+import { openInner, startFull } from "./full-settings.js";
+import { fakeVoice, installed } from "./voice-fixture.js";
 
 const T = 60_000;
 let engine: Engine | undefined;
@@ -40,9 +41,12 @@ test("the band on top follows one click on another model, and the row of this Ma
   expect([listens[0], listens[2], (await words(s.locator('[data-job="speaks"]')))[0]]).toEqual(["Listens", "On this Mac", "Speaks"]);
   const { catalog } = (await engineApi<SettingsView>(e, "GET", "/settings")).body;
   expect(catalog.voiceModels.find((m) => m.isDefault && m.stage === "stt")?.label).toBe(listens[1]!);
+  await openInner(s, "thinks");
   const other = s.getByRole("radio").nth(1);
   const name = await other.locator(".ml-name").innerText();
   await other.click();
+  await other.getByText("Answers you").waitFor();
+  await s.locator("#settings-back").click();
   await waitFor("the band to follow", async () => (await words(thinks))[1] === name || undefined);
 
   const block = s.locator("#installed-models-root");
@@ -51,12 +55,92 @@ test("the band on top follows one click on another model, and the row of this Ma
   await waitFor("the size on the row", async () => /^Downloaded models take \d+\.\d GB$/.test(await mac.locator(".ds-press-sub").innerText()) || undefined);
   await mac.click();
   await s.locator("#settings-title").getByText("On this Mac").waitFor();
-  expect(await block.locator(".em-row[data-model]").count()).toBe(1);
-  await block.getByRole("button", { name: "Download another" }).click();
-  expect(await block.locator(".em-row[data-model]").count()).toBeGreaterThan(1);
+  expect(await block.locator('[data-kind="think"] .em-row[data-model]').count()).toBe(1);
+  await block.getByRole("button", { name: "Get more" }).first().click();
+  await s.locator("#settings-title").getByText("Get more models").waitFor();
+  expect([await s.locator("#settings-back").innerText(), await s.locator('[data-place="mac"]').getAttribute("aria-pressed")]).toEqual(["On this Mac", "true"]);
+  await s.locator('.mm-add [data-action="engine-download"]').first().waitFor();
+  await s.locator("#settings-back").click();
   expect(await s.locator("#settings-main").evaluate((n) => n.scrollWidth <= n.clientWidth)).toBe(true);
   await s.locator("#settings-back").click();
   await waitFor("the row focused again", async () => (await mac.evaluate((n) => n === n.ownerDocument.activeElement)) || undefined);
+}, T);
+
+test("Delete of a download asks in a window over the page: Escape keeps the model and the place, only a yes frees it", async () => {
+  const e = (engine = await startFull());
+  const s = await modelsPage(e);
+  await s.locator('[data-service="On this Mac"]').click();
+  const removed: unknown[] = [];
+  await e.context.route((u) => u.pathname === "/settings/engine-models/remove", (route) => {
+    removed.push(route.request().postDataJSON());
+    return route.fulfill({ status: 500, body: "" });
+  });
+  const row = s.locator('#installed-models-root [data-kind="think"] .em-row[data-model]');
+  const id = await row.getAttribute("data-model");
+  const press = row.getByRole("button", { name: /^Delete/ });
+  const window = s.getByRole("alertdialog", { name: /^Delete .+\?$/ });
+  await press.click();
+  await window.getByText(/This frees \d+\.\d GB\./).waitFor();
+  expect(await window.getByRole("button", { name: "Cancel" }).evaluate((n) => n === n.ownerDocument.activeElement)).toBe(true);
+  await s.keyboard.press("Escape");
+  await window.waitFor({ state: "detached" });
+  expect([removed, await s.locator("#settings-title").innerText(), await press.evaluate((n) => n === n.ownerDocument.activeElement)]).toEqual([[], "On this Mac", true]);
+  await press.click();
+  await window.getByRole("button", { name: "Delete", exact: true }).click();
+  await waitFor("the request", () => removed.length > 0 || undefined);
+  expect(removed).toEqual([{ model: id }]);
+}, T);
+
+test("search finds services and models by name, and each leads to its own page", async () => {
+  const e = (engine = await startFull());
+  const s = await modelsPage(e);
+  const { catalog } = (await engineApi<SettingsView>(e, "GET", "/settings")).body;
+  const own = (await engineApi<EngineModelsView>(e, "GET", "/settings/engine-models")).body.models;
+  const here = own.find((m) => m.recommended) ?? own[0]!;
+  const elsewhere = own.find((m) => m.id !== here.id)!;
+  const paid = catalog.providers.find((p) => p.connection === "api-key" && p.keyProvider !== undefined && p.name !== undefined && p.endpoint === undefined)!;
+  const ears = catalog.voiceModels.find((m) => m.stage === "stt" && m.sizeMb > 0 && m.isDefault)!;
+  const lead = { [paid.name!]: paid.name!, "House model": "Thinks", [here.name]: "On this Mac", [elsewhere.name]: "Get more models", [ears.label]: "All voice models" };
+  for (const [typed, title] of Object.entries(lead)) {
+    await s.locator('#settings-sidebar .ds-side-item[data-id="look"]').click();
+    await s.getByPlaceholder("Find a setting").fill(typed.toUpperCase());
+    const found = s.getByRole("option").filter({ hasText: typed }).first();
+    await found.click();
+    expect({ typed, title: await s.getByRole("heading", { level: 1 }).innerText() }).toEqual({ typed, title });
+  }
+}, T);
+
+const isFocused = (at: Locator) => async (): Promise<true | undefined> => (await at.evaluate((n) => n === n.ownerDocument.activeElement)) || undefined;
+
+test("Back from every Get more page of this Mac returns to the button that was pressed, also after a look at the other kind", async () => {
+  const e = (engine = await startFull());
+  const s = await modelsPage(e);
+  await s.locator('[data-service="On this Mac"]').click();
+  for (const [kind, title] of [["think", "Get more models"], ["stt", "All voice models"], ["tts", "All voice models"]] as const) {
+    const more = s.locator(`[data-action="more-${kind}"]`);
+    await more.click();
+    await s.getByRole("heading", { name: title, level: 1 }).waitFor();
+    if (kind === "stt") await s.locator("label:visible", { hasText: "Speaking" }).click();
+    await s.locator("#settings-back").click();
+    await waitFor(`Get more, ${kind}, focused`, isFocused(more));
+  }
+}, T);
+
+test("a voice delete that Engine refuses keeps the model, and its row says why, also after the next look at the disk", async () => {
+  const e = (engine = await startFull());
+  const { catalog } = (await engineApi<SettingsView>(e, "GET", "/settings")).body;
+  const ears = catalog.voiceModels.find((m) => m.stage === "stt" && m.sizeMb > 0 && !m.isDefault)!;
+  await fakeVoice(e, { states: { [ears.id]: installed(ears.sizeMb) } });
+  await e.context.route((u) => u.pathname === "/settings/voice-models/remove", (route) => (route.request().method() === "POST" ? route.fulfill({ status: 409, headers: { "access-control-allow-origin": "*" }, json: { error: "busy", detail: "this model is downloading" } }) : route.fallback()));
+  const s = await modelsPage(e);
+  await s.locator('[data-service="On this Mac"]').click();
+  const row = s.locator(`#installed-models-root [data-model="${ears.id}"]`);
+  await row.getByRole("button", { name: /^Delete/ }).click();
+  await s.getByRole("alertdialog").getByRole("button", { name: "Delete", exact: true }).click();
+  await row.getByRole("alert").getByText("this model is downloading").waitFor();
+  await s.waitForResponse((r) => r.url().endsWith("/settings/voice-models") && r.request().method() === "GET");
+  await s.waitForResponse((r) => r.url().endsWith("/settings/voice-models") && r.request().method() === "GET");
+  expect(await row.getByRole("alert").innerText()).toBe("this model is downloading");
 }, T);
 
 test("the page of this Mac, opened before Engine has read what is here, lists the models once it has", async () => {
@@ -69,7 +153,7 @@ test("the page of this Mac, opened before Engine has read what is here, lists th
   const s = await modelsPage(e);
   await s.locator('[data-service="On this Mac"]').click();
   await s.locator("#settings-title").getByText("On this Mac").waitFor();
-  const here = s.locator("#installed-models-root .em-row[data-model]");
+  const here = s.locator('#installed-models-root [data-kind="think"] .em-row[data-model]');
   expect(await here.count()).toBe(0);
   hasRead(undefined);
   await here.first().waitFor();
@@ -124,7 +208,7 @@ test("Connect a service is a page: a service connected there is told to work, st
   });
   await e.context.route((u) => u.pathname === "/settings/remote-models", (route) => route.fulfill({ json: { reachable: true, models: [] } }));
   const s = await modelsPage(e);
-  expect(await s.locator("[data-item]:visible").count()).toBe(1);
+  expect(await s.locator("[data-service]:visible").count()).toBe(1);
   await s.locator("[data-action=connect]").click();
   const first = s.locator("[data-item]:visible").first();
   const id = (await first.getAttribute("data-item"))!;
@@ -215,7 +299,7 @@ test("the link from a key the Keychain denies opens its service; a key that work
 test("list rows: no line above the first one, and the section Memory focuses is tinted", async () => {
   const e = (engine = await startFull());
   const s = await modelsPage(e);
-  await s.getByRole("button", { name: "Add a model" }).click();
+  await openInner(s, "get-models");
   const list = s.locator(".mm-add .ml-list");
   await list.getByRole("checkbox").first().waitFor();
   const lines = await list.evaluate((n) => {
@@ -255,6 +339,7 @@ test("with nothing downloaded and a cloud model, the page offers no local model 
   expect(await s.locator("#installed-models-root").isVisible()).toBe(false);
   expect(await s.locator(".em-row[data-model]:visible").count()).toBe(0);
   expect((await engineApi<VoiceModelsView>(e, "GET", "/settings/voice-models")).body.speech).toBe("off");
+  await s.locator('[data-job="listens"]').getByText("Voice is off").waitFor();
   expect(await words(s.locator('[data-job="listens"]'))).toEqual(["Listens", "Voice is off"]);
   await s.locator('[data-service="On this Mac"]').click();
   await s.locator('[data-action="recheck"]').waitFor();

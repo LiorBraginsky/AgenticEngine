@@ -9,6 +9,7 @@ import { createVoiceModels, type VoiceModelsStore } from "./models-store.js";
 import { createPlayer, type Player } from "./player.js";
 import { createServices, type ServicesStore } from "./services-store.js";
 import type { StageOrb } from "./stage-orb.js";
+import { isInUse, whatStops } from "./what-stops.js";
 
 export interface ConnectForm {
   service: string;
@@ -22,7 +23,6 @@ export interface ConnectForm {
 }
 
 export interface VoiceUi {
-  asking: string | null;
   connecting: ConnectForm | null;
   library: "stt" | "tts";
 }
@@ -45,6 +45,8 @@ export interface Screen {
   fetch(ids: readonly string[]): void;
   flush(): Promise<boolean>;
   openLibrary(): void;
+  stops(ids: readonly string[]): string;
+  isInUse(id: string): boolean;
 }
 
 export type VoicePart = "main" | "library";
@@ -55,7 +57,7 @@ export interface VoiceLiveDeps {
   draw: Readonly<Record<VoicePart, DrawVoice>>;
   fallbacks: { slot(lang: string): HTMLElement; update(view: NonNullable<ReturnType<VoiceModelsStore["view"]>>): void };
   orb: StageOrb;
-  openLibrary(): void;
+  openLibrary(from: string): void;
   flush(): Promise<boolean>;
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (id: unknown) => void;
@@ -63,12 +65,14 @@ export interface VoiceLiveDeps {
 
 export interface VoiceLive {
   show(part: VoicePart, view: SettingsView, draft: EngineSettings, cb: Callbacks): HTMLElement;
-  browse(kind: VoiceUi["library"]): void;
+  browse(kind: VoiceUi["library"], from?: string): void;
   refresh(): void;
   retry(model: string): void;
   hush(): void;
   destroy(): void;
 }
+
+export const GET_VOICE = "get-voice";
 
 type Named = HTMLElement & Partial<HTMLInputElement>;
 
@@ -103,7 +107,7 @@ export function createVoiceLive(deps: VoiceLiveDeps): VoiceLive {
   const islands: Record<VoicePart, Island[]> = { main: [], library: [] };
   const lists: Record<VoicePart, Map<string, PickList>> = { main: new Map(), library: new Map() };
   let last: { view: SettingsView; draft: EngineSettings; cb: Callbacks } | null = null;
-  let ui: VoiceUi = { asking: null, connecting: null, library: "stt" };
+  let ui: VoiceUi = { connecting: null, library: "stt" };
 
   const timers = { ...(deps.setTimer ? { setTimer: deps.setTimer } : {}), ...(deps.clearTimer ? { clearTimer: deps.clearTimer } : {}) };
   const models = createVoiceModels({ api: deps.api, onChange: () => { onModels(); }, ...timers });
@@ -163,7 +167,9 @@ export function createVoiceLive(deps: VoiceLiveDeps): VoiceLive {
       island: (read, draw) => island(part, read, draw),
       list: (options) => list(part, before, options),
       fallbacks: (lang) => deps.fallbacks.slot(lang),
-      openLibrary: deps.openLibrary,
+      openLibrary: () => deps.openLibrary(GET_VOICE),
+      stops: (ids) => whatStops(now.draft.voice, ids),
+      isInUse: (id) => isInUse(now.draft.voice, models.view(), id),
       flush: deps.flush,
       fetch(ids) {
         const view = models.view();
@@ -172,7 +178,6 @@ export function createVoiceLive(deps: VoiceLiveDeps): VoiceLive {
         if (missing.length > 0) background(models.download(missing), "settings/voice");
       },
       edit(change, focus) {
-        ui = { ...ui, asking: null };
         now.cb.edit((d) => change(d.voice));
         focusOn(focus);
       },
@@ -216,10 +221,10 @@ export function createVoiceLive(deps: VoiceLiveDeps): VoiceLive {
       fill(part);
       return hosts[part];
     },
-    browse(kind) {
+    browse(kind, from = GET_VOICE) {
       ui = { ...ui, library: kind };
       paint();
-      deps.openLibrary();
+      deps.openLibrary(from);
     },
     refresh() {
       player.forget();

@@ -1,9 +1,10 @@
 import { afterEach, expect, test } from "bun:test";
+import { answer, asked } from "../../ui/ask/ask.test-util.js";
 import { listOn } from "../../ui/dropdown/dropdown.test-util.js";
 import { DEFAULT_STT, recommendedVoice, VOICE_MODELS } from "@agentic/contracts";
 import type { ModelState } from "../types.js";
 import { voiceName } from "./speaker-rows.js";
-import { closePages, HELPER, openVoice, picks, settle } from "./voice-page.test-util.js";
+import { closePages, HELPER, json, openVoice, picks, settle } from "./voice-page.test-util.js";
 
 afterEach(closePages);
 
@@ -51,7 +52,7 @@ test("Easy asks for what is missing, shows progress with Stop, and is ready when
   const p = await openVoice({ states: { pokka: here(497) } });
   expect(title(p)).toBe("Almost ready to talk");
   expect(p.load("easy-hear")?.dataset["load"]).toBe("missing");
-  expect(p.load("easy-speak")?.textContent).toBe("DownloadedDelete");
+  expect(p.load("easy-speak")?.textContent).toBe("In use. Choose another model before you delete it");
   p.set({ pokka: here(497), [DEFAULT_STT]: { state: "downloading", bytes: 700e6 } });
   await p.click("load easy-hear");
   expect(p.posts).toEqual([{ path: "/settings/voice-models/download", body: { model: DEFAULT_STT } }]);
@@ -74,17 +75,28 @@ test("Easy waits for the small helper files too, and one press asks for all that
   expect(p.posts.map((x) => x.body)).toEqual([{ model: DEFAULT_STT }, { model: HELPER.id }]);
 });
 
-test("Delete asks first with the size, Keep leaves the model, and the second Delete removes it", async () => {
-  const p = await openVoice({ states: ready });
-  await p.click("load easy-hear");
-  expect(p.load("easy-hear")?.textContent).toBe("Free up 1.6 GB?DeleteKeep");
-  expect(document.activeElement?.textContent).toBe("Keep");
-  await p.click("load easy-hear");
-  expect(p.load("easy-hear")?.textContent).toBe("DownloadedDelete");
-  expect(p.posts).toEqual([]);
-  await p.click("load easy-hear");
-  await p.click("ask easy-hear");
-  expect(p.posts).toEqual([{ path: "/settings/voice-models/remove", body: { model: DEFAULT_STT } }]);
+test("Delete asks first, says what stops and how much it frees; Cancel leaves the model and the keyboard where it was", async () => {
+  const p = await openVoice({ states: { ...ready, "kokoro-en": here(345) } });
+  const press = p.named("load unused");
+  press.focus();
+  await p.click("load unused");
+  expect(asked()).toBe("Nothing you chose uses it. This frees 345 MB.");
+  answer("Cancel");
+  await settle();
+  expect([p.load("unused")?.textContent, p.posts, document.activeElement === press]).toEqual(["DownloadedDelete", [], true]);
+  await p.click("load unused");
+  answer("Delete");
+  await settle();
+  expect(p.posts).toEqual([{ path: "/settings/voice-models/remove", body: { model: "kokoro-en" } }]);
+});
+
+test("what the setup in use needs has no Delete in the Voice tab, and a word says why; on Easy an older choice of Manual is not called unused", async () => {
+  const p = await openVoice({ states: { ...ready, "kokoro-en": here(345) }, voice: { mode: "easy", tts: { default: "macos-say", languages: { en: "kokoro-en" } } } });
+  for (const key of ["easy-hear", "easy-speak"]) expect([p.load(key)?.textContent, p.has(`load ${key}`)]).toEqual(["In use. Choose another model before you delete it", false]);
+  expect(p.main().querySelector<HTMLElement>('[data-setting="voice-unused"]')!.hidden).toBe(true);
+  await p.pick("voice-mode", "manual");
+  await p.choose("speak en", "pokka");
+  expect([p.load("speak en")?.textContent, p.has("load speak en"), p.main().textContent?.includes("To delete the one in use, pick another first.")]).toEqual(["Downloaded", false, true]);
 });
 
 test("Easy uses the recommended voice of every added language, whatever Manual says", async () => {
@@ -171,16 +183,15 @@ test("Listen asks for the sample; an answer without one disables the button with
   expect([listen.textContent, listen.getAttribute("aria-disabled")]).toEqual(["No sample yet", "true"]);
 });
 
-test("the last line always says how much the voice models take, in every mode", async () => {
+test("the way to the voice models closes the page in every mode, and tells no size of its own: On this Mac has the one total", async () => {
   for (const mode of ["easy", "manual", "cloud"] as const) {
     const p = await openVoice({ voice: { mode }, view: { usedBytes: 2_500_000_000 } });
-    expect(p.main().querySelector('[data-setting="voice-models"]')?.textContent).toBe("Voice models take 2.5 GB on this Mac.All voice models");
+    expect(p.main().querySelector('[data-setting="voice-models"]')?.textContent).toBe("All voice models");
+    expect(p.main().textContent).not.toContain("models take");
     await p.click("all-voice-models");
     expect(p.opened()).toBe(1);
     closePages();
   }
-  const none = await openVoice();
-  expect(none.main().querySelector('[data-note="disk"]')?.textContent).toBe("No voice models on this Mac yet.");
 });
 
 test("models nothing uses are named in one row, and only a confirmed Delete removes them", async () => {
@@ -193,10 +204,32 @@ test("models nothing uses are named in one row, and only a confirmed Delete remo
   expect(unused(p).textContent).toContain("Nothing you chose uses them.");
   expect(unused(p).textContent).not.toContain("Pokka");
   await p.click("load unused");
-  expect(p.posts).toEqual([]);
-  await p.click("ask unused");
+  expect([p.posts, asked()]).toEqual([[], "Nothing you chose uses them. This frees 3.0 GB."]);
+  answer("Delete");
+  await settle();
   expect(p.posts.map((x) => x.body)).toEqual([{ model: "parakeet-tdt-0.6b-v3" }, { model: "holos-uk" }]);
   expect(p.posts.every((x) => x.path.endsWith("remove"))).toBe(true);
+});
+
+test("of several unused models, the one Engine refused to delete keeps its reason in the row until the next action on it", async () => {
+  let isRefused = true;
+  const states = { ...ready, "holos-uk": here(540), "parakeet-tdt-0.6b-v3": here(2500) };
+  const p = await openVoice({ states, answer: (path, body) => (isRefused && path.endsWith("/remove") && JSON.stringify(body).includes("parakeet") ? json(409, { error: "busy", detail: "The model is still in use." }) : undefined) });
+  const said = (): string[] => [...p.main().querySelectorAll(".error:not([hidden])")].map((x) => `${x.closest("[data-setting]")?.getAttribute("data-setting") ?? ""}: ${x.textContent ?? ""}`);
+  const press = async (): Promise<void> => {
+    await p.click("load unused");
+    answer("Delete");
+    await settle();
+  };
+  p.set({ ...ready, "parakeet-tdt-0.6b-v3": here(2500) });
+  await press();
+  expect(said()).toEqual(["voice-unused: Parakeet TDT 0.6B v3 (multilingual): The model is still in use."]);
+  p.live.refresh();
+  await settle();
+  expect(said()).toEqual(["voice-unused: Parakeet TDT 0.6B v3 (multilingual): The model is still in use."]);
+  isRefused = false;
+  await press();
+  expect(said()).toEqual([]);
 });
 
 test("a model the Engine still counts as used is never named as unused", async () => {

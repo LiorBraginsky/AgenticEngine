@@ -6,7 +6,7 @@ import { NO_PROACTIVITY, PrepWorker, RitualScheduler, ritualsRoutes, RitualTools
 import { billingOf, BrainToolDetector, createRoleModelClient, type ModelClient, ModelLedger, type ModelRef, ModelServer, parseModelRef, roleTarget, SPEECH_ADAPTERS, SpeechServices, subscriptionSignedIn } from "../domains/models/index.js";
 import { ConnectorManager, ConnectorStore, connectorsRoutes, createKeychainConnectorSecrets, ENGINE_EXAMPLES_FLAG, openLinkMacOS, type OpenLinkFn, runEngineExamplesServer, TaskConnectors } from "../domains/connectors/index.js";
 import { aiName, namesOf, applySettingsUnderEnv, envBeforeSettings, type KeyState, type LayerResult, newlyChosenModels, noLongerChosenModels, EngineModelLibrary, localServerLabel, MonthLimitsWatch, relayerSettings, voicePlan, RuleBook, SettingChanges, SettingsStore, VoiceConnections, voiceModelsNeeded, settingsRoutes, uvDownloader, uvLibraries, VoiceModelLibrary } from "../domains/settings/index.js";
-import { createSecretStore, resolveSecret, type ApiKeyName, type SetResult } from "../domains/secrets/index.js";
+import { createSecretStore, keyInEnv, removeKey, resolveSecret, type ApiKeyName, type KeyRemoval, type SetResult } from "../domains/secrets/index.js";
 import { askToAddLanguage, AddLanguageTool, DEFAULT_WORKER_SCRIPT, EndConversationTool, languageChangeKey, type LanguageWindow, ReplyTap, VoiceHub, voiceHubOptionsFromEnv, voiceSample } from "../domains/voice/index.js";
 import { APPROVE_SERVER_FLAG, ClaudeCodeBridge, runApproveServer } from "../domains/bridge/index.js";
 import { type EngineTools, externalAgentSockets, NO_QUESTION_WAITING, wireExternalAgents } from "./features.js";
@@ -52,6 +52,7 @@ export interface DaemonOptions {
   keyStatus?: (name: ApiKeyName) => KeyState;
   speechFetch?: FetchFn;
   setKey?: (name: ApiKeyName, value: string) => Promise<SetResult>;
+  removeKey?: (name: ApiKeyName) => Promise<KeyRemoval>;
   connectors?: { store: ConnectorStore; manager: ConnectorManager };
   openLink?: OpenLinkFn;
   voiceModels?: VoiceModelLibrary;
@@ -300,11 +301,13 @@ export function startDaemon(
     bootLayer,
     appliedSettings: () => appliedSettings,
     env,
-    onKeyStored: () => {
+    onKeysChanged: () => {
       rebuildModels();
       voiceHub.retryCloud();
     },
     setKey: opts.setKey ?? (process.platform === "darwin" ? (n: ApiKeyName, v: string) => secretStore.set(n, v) : undefined),
+    removeKey: opts.removeKey ?? (process.platform === "darwin" ? removeKey : undefined),
+    keyInEnv,
     voiceModels,
     localSample: (model: string, voice: string | undefined) => voiceSample(model, voice),
   };

@@ -62,9 +62,9 @@ impl Hands {
         hold(&line.own, above, &around)
     }
 
-    pub(super) fn press(&self, target: &Target, how: Press) -> Done {
-        let held = self.held(target)?;
-        self.touches(&held);
+    pub(super) fn press(&self, target: &Target, how: Press, this: &mut ThisCall) -> Done {
+        let held = self.held(target, this)?;
+        self.touches(&held, this);
         let line = held.element.lineage();
         let hold = match &line {
             _ if how == Press::Allowed => Hold::Free,
@@ -80,7 +80,7 @@ impl Hands {
             let same = how == Press::Checked && self.looked.take().is_some_and(|(element, seen)| element.is(held.element) && look.as_ref() == Some(&seen));
             if !same {
                 self.looked.replace(look.clone().filter(|_| how == Press::Asked).map(|look| (held.element.clone(), look)));
-                self.look.replace(look.filter(|_| how == Press::Asked));
+                this.look = look.filter(|_| how == Press::Asked);
                 return failed("second_look", "Nothing was pressed. This press may do something that cannot be taken back: use press_final.");
             }
         }
@@ -102,8 +102,8 @@ impl Hands {
         Ok(Did::Acted("Pressed. Look at what changed before you say that it worked.", held.sight.front.pid))
     }
 
-    pub(super) fn scroll(&self, target: &Target, direction: Direction, pages: u32) -> Done {
-        let held = self.held(target)?;
+    pub(super) fn scroll(&self, target: &Target, direction: Direction, pages: u32, this: &ThisCall) -> Done {
+        let held = self.held(target, this)?;
         let rect = self.rect(&held)?;
         let view = held.sight.window().rect().map_or(rect.h, |w| w.h) * PAGE_SHARE;
         let pixels = if direction == Direction::Down { -view } else { view };

@@ -37,6 +37,12 @@ export function listeningSection(draft: EngineSettings, cb: Callbacks): HTMLElem
   return section("listening", "When it listens and speaks", [row("microphone-silence", silence, "Not while Engine works or speaks.")]);
 }
 
+const SPEAK_FIRST = [
+  { title: "When it does not speak", text: "Engine shows a silent card." },
+  { title: "Your tasks", text: "While you talk with Engine, it also tells you how your tasks ended." },
+];
+const PRIVATE_PLACE = [{ title: "Without headphones", text: "Engine speaks first only where you marked the place private." }];
+
 export function proactivitySection(view: SettingsView, draft: EngineSettings, cb: Callbacks): HTMLElement {
   const start = textInput("quiet-start", draft.proactivity.quietHours.start, (v) =>
     cb.edit((d) => { d.proactivity.quietHours.start = v; }, false), "time");
@@ -46,9 +52,9 @@ export function proactivitySection(view: SettingsView, draft: EngineSettings, cb
   end.setAttribute("aria-label", "Quiet hours to");
   const place = yesNo("private-place", draft.proactivity.privatePlace, (on) => cb.edit((d) => { d.proactivity.privatePlace = on; }));
   return section("proactivity", "When Engine speaks first", [
-    permissionRow("speakFirst", "speak-first", "For your rituals and reminders. Otherwise Engine shows a silent card. While you talk with Engine, it also tells you how your tasks ended.", view.catalog.permissionLevels, draft.proactivity.speakFirst, cb),
-    row("quiet-hours", h("span", { className: "row quiet" }, [start, h("span", { className: "hint", text: "to" }), end]), "Engine never starts a conversation in these hours."),
-    row("private-place", place, "Without headphones, Engine speaks first only where you marked the place private."),
+    permissionRow("speakFirst", "speak-first", "For your rituals and reminders", view.catalog.permissionLevels, draft.proactivity.speakFirst, cb, SPEAK_FIRST),
+    row("quiet-hours", h("span", { className: "row quiet" }, [start, h("span", { className: "hint", text: "to" }), end]), "Engine never starts a conversation then"),
+    row("private-place", place, "Needed to speak first without headphones", nameOf("private-place"), PRIVATE_PLACE),
     cb.proactive ? speakFirstNow(cb.proactive) : null,
   ]);
 }

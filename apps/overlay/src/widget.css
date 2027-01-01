@@ -298,6 +298,7 @@ html, body {
 .ob-hero { display: flex; justify-content: center; padding: 18px 0 2px; }
 .ob-title { margin: 0; font: 700 var(--ds-text-title)/1.2 var(--ds-font-display); color: var(--ds-text); }
 .ob-text { margin: 0; font: 400 var(--ds-text-body)/1.45 var(--ds-font); color: var(--ds-text-2); }
+.ob-fine { margin: 6px 2px 0; font: 400 var(--ds-text-caption)/1.4 var(--ds-font); color: var(--ds-text-2); }
 .ob-center { text-align: center; }
 .onboarding-card[data-step="0"] .ob-title { font-size: 22px; }
 .onboarding-card[data-step="0"] .ob-text { font-size: 14px; padding-bottom: 6px; }

@@ -11,11 +11,15 @@ function mount(seeScreen?: boolean) {
     undo: () => undefined, discard: () => undefined, copy: () => undefined,
   });
   document.body.appendChild(el);
-  return { edits, input: el.querySelector<HTMLInputElement>('input[name="see-screen"]')! };
+  return { edits, line: el.querySelector(".field-text > .hint")?.textContent, input: el.querySelector<HTMLInputElement>('input[name="see-screen"]')! };
 }
 
 test("seeing the screen is on until the person turns it off", () => {
   expect([mount().input.checked, mount(true).input.checked, mount(false).input.checked]).toStrictEqual([true, true, false]);
+});
+
+test("the line in sight covers going on about the window, not only the first ask", () => {
+  expect(mount().line).toBe("Reads the window you talk about");
 });
 
 test("the switch changes only seeing", () => {

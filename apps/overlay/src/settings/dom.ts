@@ -90,8 +90,8 @@ export function setting<T extends HTMLElement>(id: SettingId, el: T): T {
   return el;
 }
 
-export function row(id: SettingId, control: HTMLElement, hint?: string, label = nameOf(id)): HTMLElement {
-  return setting(id, field(label, control, hint));
+export function row(id: SettingId, control: HTMLElement, hint?: string, label = nameOf(id), tip?: readonly TooltipPoint[]): HTMLElement {
+  return setting(id, field(label, control, hint, false, tip));
 }
 
 export function yesNo(name: string, checked: boolean, onChange?: (on: boolean) => void): HTMLInputElement {

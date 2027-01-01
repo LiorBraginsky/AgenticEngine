@@ -72,9 +72,11 @@ export class SendCheck {
   }
 
   async hasMoved(call: ApprovedCall, deadlineMs: number): Promise<boolean> {
-    const moved = !(await this.isAsSeen(call, deadlineMs));
-    if (moved && !call.place) this.unsettled.add(keyOf(call));
-    return moved;
+    const { turn, heard } = this.o.work;
+    const at = await this.look(call, deadlineMs);
+    const isAsSeen = !("refused" in at) && printOf(at, call.place) === call.seen && this.o.work.turn === turn && this.o.work.heard === heard;
+    if (!isAsSeen && !call.place) this.unsettled.add(keyOf(call));
+    return !isAsSeen;
   }
 
   ran(call: ApprovedCall, done: ApprovedCallOutcome): void {
@@ -91,12 +93,6 @@ export class SendCheck {
   newRequest(threadId: string, afterNo: boolean): void {
     this.texts.newRequest(threadId, afterNo);
     if (!afterNo) this.unsettled.clear();
-  }
-
-  private async isAsSeen(call: ApprovedCall, deadlineMs: number): Promise<boolean> {
-    const { turn, heard } = this.o.work;
-    const at = await this.look(call, deadlineMs);
-    return !("refused" in at) && printOf(at, call.place) === call.seen && this.o.work.turn === turn && this.o.work.heard === heard;
   }
 
   private async look(call: ApprovedCall, deadlineMs: number): Promise<SeenPlace | { refused: unknown }> {

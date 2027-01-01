@@ -21,6 +21,7 @@ let store: ConnectorStore;
 let gate: ConnectorGate;
 let order: string[];
 let looked: () => { ok: true; result: unknown } | { ok: false; error: "call_failed"; message: string };
+let pressed: typeof looked;
 let starts: () => boolean;
 let asked: boolean;
 
@@ -28,8 +29,9 @@ beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "gate-"));
   [order, asked, starts] = [[], true, () => true];
   looked = () => ({ ok: true, result: { content: [], isError: false, _meta: { engine: { look: LOOK, lines: [ANN], holds: TEXT.text } } } });
+  pressed = () => said("Done.");
   store = new ConnectorStore({ dataDir: dir, secrets: createMemoryConnectorSecrets() });
-  const callChecked = async (_: string, tool: string) => (order.push(tool), tool === "look_final" ? looked() : said("Done."));
+  const callChecked = async (_: string, tool: string) => (order.push(tool), tool === "look_final" ? looked() : pressed());
   gate = new ConnectorGate({ store, catalog: [entry()], now: Date.now, connectors: { callChecked, readyWithin: async () => (order.push("start"), starts()) } });
   gate.whatItDoes = async () => (order.push("what it does"), { does: "sends", line: "Ann" });
   gate.askedFor = { work: async () => true, sending: async (_, { does, to }) => (order.push(`asked: ${does} ${to}`), asked) };
@@ -84,6 +86,8 @@ test("the window is looked at first, then both questions are asked, and a second
 test("what the look calls final takes the button although it was asked for, and nobody's words clear nothing", async () => {
   const id = await added();
   expect(await gate.judge(send(id), 20_000)).toStrictEqual({ card: "send", does: "sends", place: { id: ANN.id, line: "Ann" } });
+  gate.whatItDoes = async () => ({ does: "safe" });
+  expect(await gate.judge(send(id), 20_000)).toStrictEqual({ card: "send", does: "safe", place: undefined });
   gate.whatItDoes = async () => ({ does: "final" });
   expect(await gate.judge(send(id), 20_000, SAID)).toStrictEqual({ card: "final", looked: true });
 });
@@ -149,4 +153,48 @@ test("a permission given on a card begins at once, so a Stop right after it ends
   gate.work.end();
   await running;
   expect(gate.work.covers("t", id, undefined)).toBe(false);
+});
+
+const cleared = async (id: string): Promise<ApprovedCall> => {
+  const judged = await gate.judge(send(id), 20_000, SAID);
+  if (judged.card !== undefined || judged.does !== "sends") throw new Error("not cleared");
+  return send(id, { sends: true, seen: judged.seen, ...(judged.place ? { place: judged.place } : {}) });
+};
+
+test("Stop or speech during the last look before a send stops the send", async () => {
+  const id = await added();
+  const look = looked;
+  for (const stop of [() => gate.work.end(), () => gate.work.userSpoke(), () => gate.work.speechBegan()]) {
+    looked = look;
+    const ready = await cleared(id);
+    looked = () => (stop(), look());
+    expect(await gate.run(ready, 20_000)).toMatchObject({ result: { _meta: { engine: { code: "window_changed" } } } });
+  }
+  expect(order).not.toContain("press_same_place");
+});
+
+test("a refused send is not noted as sent, one that got no answer is", async () => {
+  const id = await added();
+  const type = () => gate.run({ ...send(id), toolName: "type_text", arguments: TEXT }, 20_000);
+  await type();
+  pressed = () => said("Another window.", true);
+  await gate.run(await cleared(id), 20_000);
+  pressed = () => said("Done.");
+  await type();
+  const again = await cleared(id);
+  pressed = () => ({ ok: false, error: "call_failed", message: "no answer" });
+  await gate.run(again, 20_000);
+  pressed = () => said("Done.");
+  await type();
+  expect(await gate.judge(send(id), 20_000, SAID)).toMatchObject({ card: "send", does: "sends" });
+});
+
+test("after a send without a place that failed the check, a no keeps the card and a new request does not", async () => {
+  const id = await added();
+  gate.whatItDoes = async () => ({ does: "sends" });
+  await gate.run(send(id, { sends: true, seen: "another" }), 20_000);
+  gate.newRequest("t", true);
+  expect(await gate.judge(send(id), 20_000, SAID)).toMatchObject({ card: "send" });
+  gate.newRequest("t");
+  expect(await gate.judge(send(id), 20_000, SAID)).toMatchObject({ does: "sends", place: undefined });
 });

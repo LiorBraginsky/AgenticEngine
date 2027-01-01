@@ -103,8 +103,14 @@ test("the menu bar opens Engine with its first item, the same way as the shortcu
   const first = /Menu::with_items\(app, &\[&(\w+),/.exec(rust)?.[1];
   expect(rust).toContain(`let ${first} = MenuItem::with_id(app, "open_engine", "Open Engine", true`);
   expect(rust).toContain('"open_engine" => show_palette(app),');
-  expect(rust.match(/show_palette\(app\)/g)).toHaveLength(2);
+  expect(rust.match(/show_palette\(app\)/g)).toHaveLength(3);
   expect(rust.match(/"panel-shown"/g)).toHaveLength(1);
+});
+
+test("opening Engine while it already runs shows the palette, as the menu bar does", () => {
+  const rust = readFileSync(join(import.meta.dir, "../../src-tauri/src/lib.rs"), "utf8");
+  expect(rust).toContain("RunEvent::Reopen { .. } => reopen(app),");
+  expect(/fn reopen\(app[^]*?\n\}/.exec(rust)?.[0]).toContain("None => show_palette(app),");
 });
 
 test("the windows that look for news while hidden are not put to sleep by macOS", () => {

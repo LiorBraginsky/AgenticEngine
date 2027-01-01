@@ -24,6 +24,7 @@ struct Helper {
     engine: Vec<i32>,
     ignored: Vec<i32>,
     frames: Frames,
+    work: Frames,
     glow: Glow,
     paint: Paint,
     sight: Option<(u64, Sight)>,
@@ -68,6 +69,10 @@ impl Helper {
             Ask::Clear { id } => {
                 self.clear();
                 Answer::done(id, 0)
+            }
+            Ask::WorkFrame { id, rect } => {
+                self.work.show(rect.as_slice(), &color_now(&self.app, self.paint));
+                Answer::done(id, rect.iter().count())
             }
             Ask::Glow { id, glow } => {
                 self.glow.set(glow, &color_now(&self.app, self.paint));
@@ -130,6 +135,7 @@ pub fn run() {
         engine,
         ignored,
         frames: Frames::new(mtm),
+        work: Frames::new(mtm),
         glow: Glow::new(mtm),
         paint: Paint::default(),
         sight: None,

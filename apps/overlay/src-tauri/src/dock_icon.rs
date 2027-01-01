@@ -47,4 +47,23 @@ mod tests {
         assert_eq!(picture(Theme::Dark), include_bytes!("../icons/icon.png"));
         assert!(tile_brightness(&tauri::include_image!("icons/icon.png")) > 192);
     }
+
+    fn straight_top_edge(image: &Image) -> f64 {
+        let width = image.width() as usize;
+        let margin = (image.height() as f64 * 100.0 / 1024.0).ceil() as usize;
+        let row = &image.rgba()[margin * width * 4..(margin + 1) * width * 4];
+        row.chunks(4).filter(|pixel| pixel[3] > 250).count() as f64 / width as f64
+    }
+
+    #[test]
+    fn the_tile_has_the_system_outline_so_macos_does_not_put_it_on_a_grey_plate() {
+        for image in [
+            tauri::include_image!("icons/icon.png"),
+            tauri::include_image!("icons/icon-light.png"),
+            tauri::include_image!("icons/128x128@2x.png"),
+        ] {
+            let edge = straight_top_edge(&image);
+            assert!((0.33..0.40).contains(&edge), "{edge}");
+        }
+    }
 }

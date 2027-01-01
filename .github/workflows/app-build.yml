@@ -8,6 +8,7 @@ on:
       - "apps/overlay/**"
       - "apps/daemon/**"
       - "packages/protocol/**"
+      - "packages/mac-helpers/**"
       - "package.json"
       - "bun.lock"
       - ".github/workflows/app-build.yml"
@@ -16,6 +17,7 @@ on:
       - "apps/overlay/src-tauri/**"
       - "apps/daemon/scripts/build-sidecar*.ts"
       - "apps/daemon/src/lifecycle.ts"
+      - "packages/mac-helpers/**"
       - "apps/overlay/package.json"
       - "package.json"
       - ".github/workflows/app-build.yml"
@@ -51,7 +53,7 @@ jobs:
         run: bun run build:app
       - name: The .app contains the daemon, the ort runtime and the voice worker
         run: |
-          APP=apps/overlay/src-tauri/target/release/bundle/macos/overlay.app
+          APP=apps/overlay/src-tauri/target/release/bundle/macos/Engine.app
           test -x "$APP/Contents/MacOS/overlay"
           test -x "$APP/Contents/MacOS/agentic-daemon"
           test -f "$APP/Contents/Resources/ort-wasm/ort-wasm-simd-threaded.wasm"
@@ -60,7 +62,7 @@ jobs:
           codesign --verify --verbose=2 "$APP/Contents/MacOS/agentic-daemon"
       - name: Smoke test the bundled daemon (listens, mints a token, stops on SIGTERM)
         run: |
-          APP=apps/overlay/src-tauri/target/release/bundle/macos/overlay.app
+          APP=apps/overlay/src-tauri/target/release/bundle/macos/Engine.app
           export AGENTIC_DATA_DIR="$RUNNER_TEMP/agentic-data"
           export EMBEDDING_PROVIDER=none
           export MEMORY_PROVIDER=dumb-tail
@@ -79,17 +81,17 @@ jobs:
           grep "shutting down (SIGTERM)" "$RUNNER_TEMP/daemon.log"
       - name: Engine examples server runs from the compiled daemon
         run: |
-          APP=apps/overlay/src-tauri/target/release/bundle/macos/overlay.app
+          APP=apps/overlay/src-tauri/target/release/bundle/macos/Engine.app
           printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' \
             | "$APP/Contents/MacOS/agentic-daemon" --engine-examples-server \
             | grep -q '"focus_timer"'
       - name: Zip the .app
         run: |
           cd apps/overlay/src-tauri/target/release/bundle/macos
-          ditto -c -k --keepParent overlay.app "$RUNNER_TEMP/overlay-macos-unsigned.zip"
+          ditto -c -k --keepParent Engine.app "$RUNNER_TEMP/Engine-macos-unsigned.zip"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: overlay-macos-unsigned
-          path: ${{ runner.temp }}/overlay-macos-unsigned.zip
+          name: Engine-macos-unsigned
+          path: ${{ runner.temp }}/Engine-macos-unsigned.zip
           retention-days: 7
           if-no-files-found: error

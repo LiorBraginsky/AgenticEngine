@@ -25,7 +25,7 @@ export function openDoor(ran: Ran[] = [], instead: (argv: readonly string[]) => 
 }
 
 export const unused = {
-  rules: () => [],
+  rules: () => "",
   connectors: {
     list: () => Promise.resolve([]),
     find: () => undefined,
@@ -35,6 +35,9 @@ export const unused = {
   },
   planConsent: () => undefined,
   aiName: ({ model }) => model,
+  aiNames: (ref) => ({ name: ref, service: "Fake", local: false }),
+  keyMissing: () => false,
+  myModels: () => [],
   savePlanConsent: () => false,
   serverLabel: () => undefined,
   saveMode: () => false,

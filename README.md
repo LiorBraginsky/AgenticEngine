@@ -19,7 +19,7 @@ Press a shortcut and talk, or type. Engine answers in a small window over whatev
 <td width="33%"><img src="docs/images/memory.webp" width="400" alt="The list of facts Engine remembers, each with Edit and Forget"><br><b>Remembers, in the open.</b><br>There is one ongoing conversation, and the facts Engine keeps are a list you can read, edit and delete. Finding the right memory happens on your Mac. What is found goes to the model you chose.</td>
 </tr></table>
 
-- **Voice, set up your way.** Easy picks free models that run on your Mac. Manual lets you choose one for each language, such as Pokka, which speaks 21 languages, or [Engine Parakeet](https://huggingface.co/libradev/engine-parakeet), a speech recognition model we fine-tuned for nine. Cloud, the newest and least tested option, uses OpenAI, ElevenLabs, Soniox or Deepgram with your own key.
+- **Voice, set up your way.** Easy picks free models that run on your Mac. Manual lets you choose one for each language, such as Pokka, which speaks 21 languages, or [Engine Parakeet](https://huggingface.co/libradev/engine-parakeet), a speech recognition model we fine-tuned for nine. Cloud, the newest and least tested option, uses OpenAI, Grok, Google, ElevenLabs, Soniox or Deepgram with your own key.
 - **Any model.** Anthropic, OpenAI, Google, OpenRouter or any compatible server, with your own key. Or run local: Engine has its own local model server and also finds Ollama and LM Studio.
 - **Connectors.** Any [MCP](https://modelcontextprotocol.io) server plugs in, with a built-in list that includes GitHub, Notion, Linear, Jira and Stripe. Services can show their own cards through MCP Apps.
 - **Rituals.** Check-ins at the times you choose. Engine speaks first only if you let it.
@@ -47,10 +47,10 @@ You need a Mac with Apple silicon, [Bun](https://bun.sh) 1.4, Rust, the Xcode co
 git clone https://github.com/LiorBraginsky/AgenticEngine.git && cd AgenticEngine
 bun install --frozen-lockfile
 bun run build:app
-open apps/overlay/src-tauri/target/release/bundle/macos/overlay.app
+open apps/overlay/src-tauri/target/release/bundle/macos/Engine.app
 ```
 
-The first run asks whether you will mostly talk or type, then for your languages, a model, a look and a colour, and what to remember. Then press `⌘⇧Space` to type, or `⌃⌘O` to talk once voice is on (choose Talk, or turn it on in Settings, Voice). Voice models are a download of several GB. Development, tests and logs: [RUNNING.md](RUNNING.md).
+The first run asks for your languages, which turns voice on, then for a model, a look and a colour, shows the two shortcuts, and asks what to remember. Then press `⌘⇧Space` to type, or `⌃⌘O` to talk. Voice models are a download of several GB. Development, tests and logs: [RUNNING.md](RUNNING.md).
 
 ## What comes next
 Not in Engine yet: seeing the screen and using the Mac for you, a signed app you can simply download, and later a phone and cloud version.

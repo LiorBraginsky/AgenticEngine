@@ -7,7 +7,8 @@ import { decide, type Action } from "./decide.js";
 import { verdict } from "./decide-fixtures.js";
 import { lineDiff } from "./diff.js";
 import { fileTools, WRITE_CHARS_MAX } from "./file-tools.js";
-import { placeOf } from "./places.js";
+import { grantFolder } from "./grants.js";
+import { folderShown, placeOf } from "./places.js";
 import { TaskStore } from "./store.js";
 import { writeStepText } from "./texts.js";
 import type { TaskTool } from "./tool.js";
@@ -31,45 +32,46 @@ beforeEach(() => {
   writeFileSync(at("secret", "s"), "kept");
   db = openDb(at("tasks.sqlite"));
   store = TaskStore.open(db)!;
-  tools = Object.fromEntries(fileTools({ store, home }).map((t) => [t.def.name, t]));
+  grantFolder(db, placeOf(at("demo"), home)!.folders[0]!, 1);
+  tools = Object.fromEntries(fileTools({ store, home, mode: () => "auto" }).map((t) => [t.def.name, t]));
 });
 afterEach(() => {
   db.close();
   rmSync(home, { recursive: true, force: true });
 });
 
-function prepared(name: string, call: object): Action {
-  const result = tools[name]!.prepare(stepOf(call));
+async function prepared(name: string, call: object): Promise<Action> {
+  const result = await tools[name]!.prepare(stepOf(call));
   if ("refused" in result) throw new Error(result.refused);
   return result.action;
 }
 
-function decisionFor(name: string, path: string): string {
+async function decisionFor(name: string, path: string): Promise<string> {
   const grants = [{ ...placeOf(at("demo"), home)!.folders[0]!, internet: false }];
   const around = { home, dataDir: placeOf(at("engine"), home)! };
   const call = name === "write_file" ? { path, content: "x" } : { path };
-  return verdict(decide(prepared(name, call), "auto", { n: 2, steps: [], grants, around }));
+  return verdict(decide(await prepared(name, call), "auto", { n: 2, steps: [], grants, around }));
 }
 
 test("the four tools say what happens to them after a crash", () => {
   expect(Object.values(tools).map((t) => [t.def.name, t.afterCrash])).toStrictEqual([["list_files", "repeat"], ["read_file", "repeat"], ["write_file", "check"], ["read_result", "repeat"]]);
 });
 
-test("a call with unknown, missing or wrong fields is refused by every tool", () => {
+test("a call with unknown, missing or wrong fields is refused by every tool", async () => {
   for (const tool of Object.values(tools)) {
-    for (const bad of ["{", "null", "{}", { path: 1 }, { path: at("demo"), step: 1, extra: true }]) expect(tool.prepare(stepOf(bad))).toHaveProperty("refused");
+    for (const bad of ["{", "null", "{}", { path: 1 }, { path: at("demo"), step: 1, extra: true }]) expect(await tool.prepare(stepOf(bad))).toHaveProperty("refused");
   }
   const both = { path: at("demo", "a.md"), content: "x" };
-  for (const more of [{ find: "one", append: true }, { delete: true }, { find: "" }]) expect(tools.write_file!.prepare(stepOf({ ...both, ...more }))).toHaveProperty("refused");
+  for (const more of [{ find: "one", append: true }, { delete: true }, { find: "" }]) expect(await tools.write_file!.prepare(stepOf({ ...both, ...more }))).toHaveProperty("refused");
 });
 
 describe("a link in an allowed folder that leads out of it", () => {
-  test("is judged as the place it leads to, for reading, listing and writing", () => {
+  test("is judged as the place it leads to, for reading, listing and writing", async () => {
     symlinkSync(at("secret"), at("demo", "out"));
     symlinkSync(at("secret", "s"), at("demo", "s"));
-    expect(decisionFor("read_file", at("demo", "a.md"))).toBe("run");
-    expect(["read_file", "list_files", "write_file"].map((t) => decisionFor(t, at("demo", "out", "s")).split(":")[0])).toStrictEqual(["ask folder", "ask folder", "ask file"]);
-    expect([decisionFor("read_file", at("demo", "s")), decisionFor("list_files", at("demo", "out"))].map((v) => v.split(":")[0])).toStrictEqual(["ask folder", "ask folder"]);
+    expect(await decisionFor("read_file", at("demo", "a.md"))).toBe("run");
+    expect(await Promise.all(["read_file", "list_files", "write_file"].map(async (t) => (await decisionFor(t, at("demo", "out", "s"))).split(":")[0]))).toStrictEqual(["ask folder", "ask folder", "ask file"]);
+    expect([await decisionFor("read_file", at("demo", "s")), await decisionFor("list_files", at("demo", "out"))].map((v) => v.split(":")[0])).toStrictEqual(["ask folder", "ask folder"]);
   });
 
   test("made after the decision gets nothing read, listed, written or deleted", async () => {
@@ -185,40 +187,40 @@ describe("writing", () => {
     }
   });
 
-  test("the card gets the exact change, and says when it is cut", () => {
-    expect(prepared("write_file", { path: at("demo", "a.md"), find: "two", content: "2" })).toMatchObject({ change: "change", diff: { text: " one\n-two\n+2\n three\n ", truncated: false } });
-    expect(prepared("write_file", { path: at("demo", "n"), content: "a\nb" })).toMatchObject({ change: "create", content: { text: "a\nb" }, diff: { text: "+a\n+b" } });
-    expect(prepared("write_file", { path: at("demo", "a.md"), delete: true })).toMatchObject({ change: "delete", diff: { text: "-one\n-two\n-three\n-" } });
-    expect(prepared("write_file", { path: at("demo", "n"), content: "x".repeat(9000) })).toMatchObject({ content: { truncated: true }, diff: { truncated: true } });
+  test("the card gets the exact change, and says when it is cut", async () => {
+    expect(await prepared("write_file", { path: at("demo", "a.md"), find: "two", content: "2" })).toMatchObject({ change: "change", diff: { text: " one\n-two\n+2\n three\n ", truncated: false } });
+    expect(await prepared("write_file", { path: at("demo", "n"), content: "a\nb" })).toMatchObject({ change: "create", content: { text: "a\nb" }, diff: { text: "+a\n+b" } });
+    expect(await prepared("write_file", { path: at("demo", "a.md"), delete: true })).toMatchObject({ change: "delete", diff: { text: "-one\n-two\n-three\n-" } });
+    expect(await prepared("write_file", { path: at("demo", "n"), content: "x".repeat(9000) })).toMatchObject({ content: { truncated: true }, diff: { truncated: true } });
   });
 
-  test("the target is the file's content: any change of it gives another one", () => {
+  test("the target is the file's content: any change of it gives another one", async () => {
     const target = (): unknown => tools.write_file!.prepare(stepOf({ path: at("demo", "a.md"), content: "x" }));
-    const first = target();
-    expect(target()).toStrictEqual(first);
+    const first = await target();
+    expect(await target()).toStrictEqual(first);
     writeFileSync(at("demo", "a.md"), "one\ntwo\nthree!");
-    expect(target()).not.toStrictEqual(first);
+    expect(await target()).not.toStrictEqual(first);
   });
 
   test("after a crash a finished write is recognised, an unfinished or doubtful one is not", async () => {
-    const finished = (call: object): boolean => tools.write_file!.finished!(stepOf({ path: at("demo", "a.md"), ...call }));
+    const finished = (call: object) => tools.write_file!.finished!(stepOf({ path: at("demo", "a.md"), ...call }));
     for (const call of [{ content: "whole" }, { delete: true }]) {
-      expect(finished(call)).toBe(false);
+      expect(await finished(call)).toBe(false);
       await write(call);
-      expect(finished(call)).toBe(true);
+      expect(await finished(call)).toBe(true);
     }
     await write({ content: "2 more" });
-    expect([finished({ content: "2", find: "two" }), finished({ content: "more", append: true }), finished({ content: "2" })]).toStrictEqual([false, false, false]);
+    expect(await Promise.all([finished({ content: "2", find: "two" }), finished({ content: "more", append: true }), finished({ content: "2" })])).toStrictEqual([false, false, false]);
   });
 
   test("a deletion done before a crash is seen again as a done deletion, not as a wrong call", async () => {
     const step = { ...stepOf({ path: at("demo", "a.md"), delete: true }), status: "started" as const };
-    const before = tools.write_file!.prepare(step);
+    const before = await tools.write_file!.prepare(step);
     await use(tools.write_file!, step);
-    const after = tools.write_file!.prepare(step);
+    const after = await tools.write_file!.prepare(step);
     expect(after).toMatchObject({ action: { change: "delete" } });
     expect(after).not.toStrictEqual(before);
-    expect(tools.write_file!.finished!(step)).toBe(true);
+    expect(await tools.write_file!.finished!(step)).toBe(true);
   });
 
   test("a change past the part the card shows still stops the write", async () => {
@@ -271,4 +273,61 @@ test("a diff shows the changed lines with three around them", () => {
   const lines = Array.from({ length: 12 }, (_, i) => `${i}`);
   expect(lineDiff(lines.join("\n"), lines.with(6, "six").join("\n"))).toBe(" 3\n 4\n 5\n-6\n+six\n 7\n 8\n 9");
   expect([lineDiff("", ""), lineDiff("a", ""), lineDiff("a\na", "a"), lineDiff("a", "a")]).toStrictEqual(["", "-a", " a\n-a", " a"]);
+});
+
+test("nothing is opened in a folder of the person's that the system guards, so Engine's card comes before the system's window", () => {
+  mkdirSync(at("Documents"));
+  writeFileSync(at("Documents", "s"), "kept");
+  const child = `
+    import { openSync } from "node:fs";
+    import { openDb } from "@agentic/kernel";
+    import { fileTools } from "./file-tools.ts";
+    import { TaskStore } from "./store.ts";
+    import { stepOf } from "./tool-fixtures.ts";
+    const [home] = process.argv.slice(-1);
+    const store = TaskStore.open(openDb(":memory:"));
+    const tools = Object.fromEntries(fileTools({ store, home, mode: () => "auto" }).map((t) => [t.def.name, t]));
+    try { for (;;) openSync("/dev/null", "r"); } catch (err) { if (err.code !== "EMFILE") throw err; }
+    const path = home + "/Documents/s";
+    const calls = [["list_files", { path: home + "/Documents" }], ["read_file", { path }], ["write_file", { path, content: "x" }], ["write_file", { path, delete: true }], ["write_file", { path: home + "/Documents/new", content: "x" }]];
+    const found = [];
+    for (const [name, call] of calls) { const p = await tools[name].prepare(stepOf(call)); found.push(p.refused ?? p.action.kind + " " + p.action.place.path); }
+    found.push((await tools.write_file.prepare(stepOf({ path, find: "k", content: "x" }))).refused);
+    process.stdout.write(JSON.stringify(found));`;
+  const { stdout, stderr } = Bun.spawnSync(["sh", "-c", 'ulimit -n 256 && exec "$@"', "sh", process.execPath, "-e", child, home], { cwd: import.meta.dir });
+  const file = at("Documents", "s");
+  const expected = [`list ${at("Documents")}`, `read ${file}`, `write ${file}`, `write ${file}`, `write ${at("Documents", "new")}`, "Read the file first, then change it."];
+  expect({ out: stdout.toString(), err: stderr.toString() }).toStrictEqual({ out: JSON.stringify(expected), err: "" });
+});
+
+describe("while the system holds the folder back", () => {
+  const during = async (name: string, call: object, change: () => void): Promise<string> => {
+    const step = stepOf(call);
+    const how = await tools[name]!.prepare(step);
+    if ("refused" in how) throw new Error(how.refused);
+    const running = tools[name]!.run(step, { ...how, maxChars: 1_000, signal: new AbortController().signal });
+    change();
+    return (await running).text;
+  };
+  const calls = [["list_files", { path: "~/demo" }], ["read_file", { path: "~/demo/a.md" }], ["write_file", { path: "~/demo/new.md", content: "x" }]] as const;
+
+  test.each(calls)("%s gives and saves nothing when another folder takes its place", async (name, call) => {
+    const text = await during(name, call, () => {
+      renameSync(at("demo"), at("old"));
+      renameSync(at("secret"), at("demo"));
+      writeFileSync(at("demo", "a.md"), "private");
+    });
+    expect(text).toContain("changed");
+    expect(readdirSync(at("demo")).sort()).toStrictEqual(["a.md", "s"]);
+  });
+
+  test.each(calls)("%s gives and saves nothing when the person takes the permission back", async (name, call) => {
+    expect(await during(name, call, () => db.exec("DELETE FROM grants"))).toContain("changed");
+    expect(readdirSync(at("demo")).sort()).toStrictEqual(["a.md", "sub"]);
+  });
+});
+
+test("a folder is named the way the system's window names it", () => {
+  const paths = ["~/Documents/a/b.md", at("Movies"), "/Volumes/Disk/x/y", "/opt/data/f"];
+  expect(paths.map((p) => folderShown(p, home))).toStrictEqual(["Documents", "Movies", "Disk", "data"]);
 });

@@ -34,11 +34,11 @@ function setup() {
     onTools: () => {},
   };
   const ledger = new ModelLedger(db);
-  const model = (): ModelClient => {
+  const model = (task?: { modelRef: string | null }): ModelClient => {
     const base: ModelClient = {
       ref: { provider: "fake", model: "m" },
       capabilities: { tools: true, streaming: true, promptCaching: false },
-      ...(t.withPlan ? { taskPlan: { name: "Some AI", signInId: () => t.signInId } } : {}),
+      ...(t.withPlan && task?.modelRef !== "v:free" ? { taskPlan: { name: "Some AI", signInId: () => t.signInId } } : {}),
       async *stream() {
         t.sent += 1;
         yield { type: "text", delta: "ready" };
@@ -105,6 +105,17 @@ test("without a consent the task waits, says so once and sends nothing; its card
   expect((await s.row(id)).card).toMatchObject({ n: 1, answers: ["deny", "always"], ask: { kind: "plan", plan: "Some AI" } });
   s.runner.recover();
   expect([s.store.task(id)!.status, s.t.sent, s.t.told]).toStrictEqual(["waiting", 0, ["waiting"]]);
+  expect(s.store.task(id)!.modelRef).toBeNull();
+});
+
+test("a task that waits for the plan goes on with an AI without one; another plan still asks", async () => {
+  const s = setup();
+  const [a, b] = [await s.waiting(), await s.waiting()];
+  s.runner.useModel(a, "v:free");
+  await s.becomes(a, "done");
+  s.runner.useModel(b, "v:plan");
+  expect([s.store.task(b)!.status, s.t.sent, s.t.consent]).toStrictEqual(["waiting", 1, undefined]);
+  expect((await s.row(b)).card).toMatchObject({ ask: { kind: "plan" } });
 });
 
 test("Allow is kept for this sign-in and starts every task that waited for it; later tasks do not ask", async () => {

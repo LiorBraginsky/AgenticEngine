@@ -24,20 +24,22 @@ function div(cls: string, text?: string): HTMLDivElement {
   return d;
 }
 
-export function renderFacts(el: HTMLElement, facts: DistilledFactView[], actions?: FactActions): void {
+export function renderFacts(el: HTMLElement, facts: readonly DistilledFactView[], actions?: FactActions): void {
   if (facts.length === 0) { renderState(el, NO_FACTS); return; }
   const list = div("fact-list");
   for (const f of facts) {
     const row = div("fact-row");
     row.dataset.factId = f.id;
+    const words = div("fact-words");
     const factEl = freeText(div("fact-text", f.fact || ""));
     if (f.authored_by === "human") {
       factEl.appendChild(badge("yours", { tone: "accent", className: "human-badge" }));
     }
-    row.appendChild(factEl);
+    words.appendChild(factEl);
 
-    if (shouldShowExpiry(f)) row.appendChild(div("fact-meta fact-expiry", `expires: ${formatTs(f.expiry)}`));
-    if (shouldShowConfidence(f)) row.appendChild(div("fact-meta fact-confidence", `confidence: ${f.confidence}`));
+    if (shouldShowExpiry(f)) words.appendChild(div("fact-meta fact-expiry", `expires: ${formatTs(f.expiry)}`));
+    if (shouldShowConfidence(f)) words.appendChild(div("fact-meta fact-confidence", `confidence: ${f.confidence}`));
+    row.appendChild(words);
 
     const acts = div("fact-actions");
     if (actions?.onEditFact) {

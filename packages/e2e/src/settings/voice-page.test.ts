@@ -1,11 +1,11 @@
 import { afterAll, afterEach, expect, test } from "bun:test";
-import { DEFAULT_STT, recommendedVoice, type SettingsView } from "@agentic/contracts";
+import { DEFAULT_STT, recommendedVoice, VOICE_MODELS, type SettingsView } from "@agentic/contracts";
 import type { Page } from "playwright-core";
 import { SETTINGS } from "../../../../apps/overlay/src/settings/index-of-settings.js";
 import { CLEANUP_LIMIT_MS, closeBrowser, Engine, waitFor } from "../harness.js";
 import { engineApi } from "../verify/instances.js";
 import { startFull } from "./full-settings.js";
-import { CLOUD_SERVICES, fakeVoice, installed } from "./voice-fixture.js";
+import { backToVoice, CLOUD_SERVICES, fakeVoice, installed, openVoiceService } from "./voice-fixture.js";
 
 const T = 60_000;
 let engine: Engine | undefined;
@@ -31,7 +31,7 @@ async function openVoice(e: Engine): Promise<Page> {
 const saved = async (e: Engine): Promise<SettingsView["settings"]["voice"]> => (await engineApi<SettingsView>(e, "GET", "/settings")).body.settings.voice;
 const control = (s: Page, name: string) => s.locator(`[name="${name}"]`);
 const speaker = (s: Page) => s.locator('[data-language="en"] [name^="menu speaker"]');
-const STRAY = `[...document.querySelectorAll("#settings-main .st-page[data-tab=voice] :is(input, select, button), #settings-main .st-page[data-tab=voice-models] :is(input, select, button)")].map((n) => n.closest("[data-setting]")?.dataset.setting ?? n.outerHTML.slice(0, 120))`;
+const STRAY = `[...document.querySelectorAll("#settings-main .st-page[data-tab=voice] :is(input, select, button), #settings-main .st-page[data-tab=get-voice] :is(input, select, button)")].map((n) => n.closest("[data-setting]")?.dataset.setting ?? n.outerHTML.slice(0, 120))`;
 const CUT = `[...document.querySelectorAll(".v-tile")].filter((t) => [...t.querySelectorAll(".dd-card-state button")].some((b) => b.getBoundingClientRect().right > t.getBoundingClientRect().right - 8)).length`;
 const WIDER = `(() => { const m = document.getElementById("settings-main"); return m.scrollWidth - m.clientWidth; })()`;
 
@@ -54,17 +54,18 @@ test("Easy to Manual: a language added by its own name is saved by the engine an
   expect((await saved(e)).mode).toBe("manual");
 }, T);
 
-test("the orb is drawn on the page, and All voice models leads back to its button", async () => {
+test("the orb is drawn on the page, and Get more voice models leads back to its button", async () => {
   const e = (engine = await startFull());
-  await fakeVoice(e, { states: { [DEFAULT_STT]: installed(1615) } });
+  const other = VOICE_MODELS.find((m) => m.stage === "stt" && m.sizeMb > 0 && !m.isDefault)!;
+  await fakeVoice(e, { states: { [other.id]: installed(1615) } });
   const s = await openVoice(e);
   await s.locator(".v-orb .presence-orb").waitFor();
-  await s.getByText("Voice models take 1.6 GB on this Mac.").first().waitFor();
   await control(s, "all-voice-models").click();
-  await s.getByRole("heading", { name: "All voice models", level: 1 }).waitFor();
-  const row = s.locator(`[data-model="${DEFAULT_STT}"]`);
+  await s.getByRole("heading", { name: "Get more voice models", level: 1 }).waitFor();
+  const row = s.locator(`[data-model="${other.id}"]`);
   await row.getByRole("button", { name: /^Delete/ }).click();
-  await row.getByText("Free up 1.6 GB?").waitFor();
+  await s.getByRole("alertdialog").getByText("This frees 1.6 GB.").waitFor();
+  await s.keyboard.press("Escape");
   await s.locator("#settings-back").click();
   await waitFor("the button focused", async () => (await control(s, "all-voice-models").evaluate((n) => n === n.ownerDocument.activeElement)) || undefined);
 }, T);
@@ -74,18 +75,48 @@ test("Cloud with services: a voice is chosen from the list, the page says where 
   await fakeVoice(e, { services: CLOUD_SERVICES });
   const s = await openVoice(e);
   await s.locator('.v-setup label', { hasText: "Cloud" }).click();
-  await control(s, "service northwind").click();
+  await openVoiceService(s, "northwind");
+  await control(s, "service northwind").filter({ hasText: /^Connect$/ }).click();
   await waitFor("the service saved", async () => (await saved(e)).cloud?.services.includes("northwind") || undefined);
+  await backToVoice(s);
   await control(s, "menu cloud-speak").click();
-  await s.getByText("The text of answers goes to Northwind Voice.").waitFor();
+  await s.locator(".dd-panel[data-open]").getByText("The text of answers goes to Northwind Voice.").waitFor();
   const known: string[] = SETTINGS.map((x) => x.id);
   expect(((await s.evaluate(STRAY)) as string[]).filter((id) => !known.includes(id))).toEqual([]);
   await s.locator('[data-pick="northwind v2"]').click();
   await waitFor("the voice saved", async () => (await saved(e)).cloud?.speak?.name === "Bruno" || undefined);
   expect((await saved(e)).cloud).toEqual({ services: ["northwind"], speak: { service: "northwind", voice: "v2", name: "Bruno" } });
-  await control(s, "service own").click();
+  await openVoiceService(s, "own");
   await control(s, "service-address").waitFor();
   expect(((await s.evaluate(STRAY)) as string[]).filter((id) => !known.includes(id))).toEqual([]);
+}, T);
+
+test("a voice service is found by its name, connected in Models, listens from its own page, and Voice shows the same", async () => {
+  const e = (engine = await startFull());
+  await fakeVoice(e, { services: CLOUD_SERVICES });
+  const s = await e.open("settings", "settings.html");
+  await s.getByText("Engine connected").waitFor();
+  const found = s.getByRole("option").filter({ hasText: "Northwind Voice" });
+  await waitFor("the service found", async () => {
+    await s.getByPlaceholder("Find a setting").fill("");
+    await s.getByPlaceholder("Find a setting").fill("northwind");
+    return (await found.count()) > 0 || undefined;
+  });
+  expect(await found.innerText()).toContain("Models, Connect a service");
+  await found.click();
+  await s.locator("#settings-title").getByText("Northwind Voice").waitFor();
+  await control(s, "service northwind").click();
+  await control(s, "one-key listens").click();
+  await waitFor("it listens", async () => (await saved(e)).cloud?.hear?.service === "northwind" || undefined);
+  await s.locator("#settings-back").click();
+  await s.locator('[name="open speech:northwind"]').getByText("Listens", { exact: true }).waitFor();
+  expect(await s.evaluate("document.activeElement.name")).toBe("open speech:northwind");
+  await s.locator('#settings-sidebar .ds-side-item[data-id="voice"]').click();
+  await s.locator('.st-page[data-tab="voice"] [data-service="northwind"]').click();
+  await control(s, "service northwind").filter({ hasText: "Disconnect" }).click();
+  await waitFor("it is not used", async () => Bun.deepEquals((await saved(e)).cloud, { services: [] }) || undefined);
+  await s.locator("#settings-back").click();
+  await s.getByText("No service is connected yet.").waitFor();
 }, T);
 
 test("the smallest window holds every mode without a sideways scroll", async () => {
@@ -97,7 +128,7 @@ test("the smallest window holds every mode without a sideways scroll", async () 
     await s.locator('.v-setup label', { hasText: mode }).click();
     await waitFor(`${mode} saved`, async () => (await saved(e)).mode === mode.toLowerCase() || undefined);
     expect({ mode, wider: await s.evaluate(WIDER), cut: await s.evaluate(CUT) }).toEqual({ mode, wider: 0, cut: 0 });
-    expect(await s.locator('#settings-main .st-page[data-tab="voice"] [data-setting]').evaluateAll((all) => all.at(-1)?.getAttribute("data-setting"))).toBe("voice-models");
+    expect(await s.locator('#settings-main .st-page[data-tab="voice"] .v-page [data-setting]').evaluateAll((all) => all.at(-1)?.getAttribute("data-setting"))).toBe("voice-models");
   }
 }, T);
 
@@ -131,8 +162,10 @@ test("in the smallest window every list of the page stays inside it and cuts no 
   for (const name of ["menu listen en", "menu speak en", "add-language"]) await look(name);
   await look("the voices of English", speaker(s));
   await s.locator(".v-setup label", { hasText: "Cloud" }).click();
-  await control(s, "service northwind").click();
+  await openVoiceService(s, "northwind");
+  await control(s, "service northwind").filter({ hasText: /^Connect$/ }).click();
   await waitFor("the service saved", async () => (await saved(e)).cloud?.services.includes("northwind") || undefined);
+  await backToVoice(s);
   for (const name of ["menu cloud-hear", "menu cloud-speak"]) await look(name);
 }, T);
 
@@ -153,16 +186,18 @@ test("news while a list is open moves nothing in it: the place, the words and th
   await s.keyboard.press("Escape");
 
   await s.locator(".v-setup label", { hasText: "Cloud" }).click();
-  await control(s, "service northwind").click();
+  await openVoiceService(s, "northwind");
+  await control(s, "service northwind").filter({ hasText: /^Connect$/ }).click();
   await waitFor("the service saved", async () => (await saved(e)).cloud?.services.includes("northwind") || undefined);
+  await backToVoice(s);
   await control(s, "menu cloud-speak").click();
   await s.locator('[data-pick="northwind v3"]').waitFor();
   await s.keyboard.type("abcd");
   await s.keyboard.press("ArrowLeft");
   await s.keyboard.press("ArrowLeft");
-  await e.context.route((u) => u.pathname === "/settings/voice-services", (route) => (route.request().method() === "GET" ? route.fulfill({ headers: { "access-control-allow-origin": "*" }, json: { services: CLOUD_SERVICES.slice(0, 2) } }) : route.fallback()));
+  await e.context.route((u) => u.pathname === "/settings/voice-services", (route) => (route.request().method() === "GET" ? route.fulfill({ headers: { "access-control-allow-origin": "*" }, json: { services: [{ ...CLOUD_SERVICES[0], label: "Renamed" }] } }) : route.fallback()));
   await s.evaluate("window.dispatchEvent(new Event('focus'))");
-  await s.locator('[data-service="own"]').waitFor({ state: "detached" });
+  await s.locator('[data-service="northwind"]').getByText("Renamed").waitFor({ state: "attached" });
   await s.keyboard.type("X");
   expect(await s.evaluate("[document.activeElement.value, document.activeElement.closest('.dd-panel').matches(':popover-open')]")).toEqual(["abXcd", true]);
 }, T);

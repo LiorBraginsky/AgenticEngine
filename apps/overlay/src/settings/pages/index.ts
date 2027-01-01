@@ -5,11 +5,14 @@ import { general } from "./general.js";
 import { limits } from "./limits.js";
 import { look } from "./look.js";
 import { memory } from "./memory.js";
+import { memorySections } from "./memory-sections.js";
 import { models } from "./models.js";
 import type { SettingsPage } from "./page.js";
-import { tasks } from "./tasks.js";
-import { usage } from "./usage.js";
+import { permissions } from "./permissions.js";
+import { connect, service, serviceData, serviceKey } from "./service.js";
+import { spending } from "./spending.js";
+import { getModels, thinks } from "./thinks.js";
 import { voice } from "./voice.js";
-import { voiceModels } from "./voice-models.js";
+import { getVoice, listens, speaks } from "./voice-pages.js";
 
-export const PAGES: Readonly<Record<PageId, SettingsPage>> = { general, look, voice, models, connectors, memory, tasks, usage, limits, advanced, "voice-models": voiceModels };
+export const PAGES: Readonly<Record<PageId, SettingsPage>> = { general, look, voice, memory, permissions, connectors, models, spending, advanced, listens, speaks, "get-voice": getVoice, thinks, "get-models": getModels, connect, service, "service-key": serviceKey, "service-data": serviceData, limits, ...memorySections };

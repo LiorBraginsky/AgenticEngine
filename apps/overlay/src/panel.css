@@ -4,6 +4,7 @@
 @import "./palette/palette.css";
 @import "./conversation/feed.css";
 @import "./memory/memory-view.css";
+@import "./rules/rules.css";
 @import "./palette/memory-view.css";
 @import "./palette/model-switch.css";
 @import "./tasks/parts.css";
@@ -197,6 +198,8 @@ body {
   flex-direction: column;
   justify-content: flex-end;
 }
+#companion .cp-bubble[data-kind="offer"] { padding-inline: var(--ds-space-2); display: flex; flex-direction: column; align-items: center; gap: var(--ds-space-2); }
+#companion .cp-dismiss { position: absolute; right: var(--ds-space-2); bottom: var(--ds-space-2); }
 #companion .cp-bubble[hidden] { display: none; }
 #companion .cp-bubble[data-kind="user"] { color: var(--ds-text-2); }
 #companion .cp-bubble[data-kind="error"] { color: var(--ds-bad); }

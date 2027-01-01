@@ -134,6 +134,17 @@ export class TaskStore {
       .all(taskId) as TaskStep[];
   }
 
+  endedNotAllowed({ id, status }: Pick<Task, "id" | "status">): boolean {
+    if (status !== "done") return false;
+    const last = this.db
+      .query(
+        `SELECT kind, answer FROM task_steps WHERE task_id = ? AND (kind = 'tool' OR (kind = 'user' AND answer IS NOT 'deny'))
+         ORDER BY coalesce(ended_at, created_at) DESC, n DESC LIMIT 1`,
+      )
+      .get(id) as Pick<TaskStep, "kind" | "answer"> | null;
+    return last?.kind === "tool" && last.answer === "deny";
+  }
+
   step(taskId: string, n: number): TaskStep | undefined {
     return (this.db.query(`SELECT ${STEP_COLUMNS} FROM task_steps WHERE task_id = ? AND n = ?`).get(taskId, n) as TaskStep | null) ?? undefined;
   }

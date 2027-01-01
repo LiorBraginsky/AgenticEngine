@@ -180,6 +180,10 @@ test("a Hebrew question is laid out from right to left, an English answer from l
   await waitFor("the answer from left to right", async () => (await direction(".pl-chat .turn-engine")) === "ltr" || undefined);
 }, T);
 
+const placesOf = (e: Engine, label: string): { x: number; y: number }[] =>
+  e.callsOf("plugin:window|set_position").filter((c) => c.from === "main" && c.args.label === label)
+    .map((c) => (c.args.value as { Logical: { x: number; y: number } }).Logical);
+
 describe("a proactive card, from offer to close (main.ts)", () => {
   const SPEAK_FIRST = { settings: { proactivity: { speakFirst: "once" } } };
   const tokens = (e: Engine): unknown[] => sent(e, "show-proactive").map((p) => p["token"]);
@@ -561,6 +565,11 @@ describe("with two monitors, what is called comes to the pointer, and what is op
       await main.locator(".pl-item", { has: main.locator(".pl-item-title", { hasText: /^Memory$/ }) }).click();
       await main.locator(".pl-mem-window").click();
     }, (e) => e.calls.findIndex((c) => c.cmd === "open_window" && c.args.label === "memory")],
+    ["Settings by ⌘, in Memory's Right now", async (main) => {
+      await main.locator(".pl-item", { has: main.locator(".pl-item-title", { hasText: /^Memory$/ }) }).click();
+      await main.locator(".mem-section[data-section='now']").click();
+      await main.keyboard.press("Meta+,");
+    }, settingsAt],
     ["the small Tasks window", async (main) => {
       await main.locator(".pl-item-title", { hasText: "Tasks" }).click();
       await main.locator(".pl-actions-btn").click();
@@ -640,10 +649,6 @@ describe("with two monitors, what is called comes to the pointer, and what is op
     expect(moved).toBeGreaterThan(-1);
     expect(places(e).slice(before).every(onLeft)).toBe(true);
   }, T);
-
-  const placesOf = (e: Engine, label: string): { x: number; y: number }[] =>
-    e.callsOf("plugin:window|set_position").filter((c) => c.from === "main" && c.args.label === label)
-      .map((c) => (c.args.value as { Logical: { x: number; y: number } }).Logical);
 
   async function dragPalette(e: Engine, main: Page, by: { x: number; y: number }, handle = "#query-input"): Promise<void> {
     const box = (await main.locator(handle).boundingBox())!;
@@ -745,20 +750,10 @@ describe("with two monitors, what is called comes to the pointer, and what is op
     expect(await focused()).toBe(true);
   }, T);
 
-  test("Start with Talk brings an orb that is already out to the pointer's monitor", async () => {
+  test("Start opens the palette at the pointer though an orb is out on the other monitor", async () => {
     const { e, main } = await talkingOnRight();
     pointerOn(e, LEFT);
-    const before = places(e).length;
-    await deliver(main, "onboarding-done", { way: "voice" });
-    await waitFor("the orb moved", () => places(e).length > before || undefined);
-    expect(places(e).slice(before).every(onLeft)).toBe(true);
-    await listening(main);
-  }, T);
-
-  test("Start with Type opens the palette at the pointer though an orb is out on the other monitor", async () => {
-    const { e, main } = await talkingOnRight();
-    pointerOn(e, LEFT);
-    await deliver(main, "onboarding-done", { way: "keyboard" });
+    await deliver(main, "onboarding-done", null);
     await waitFor("the palette in the middle of the pointer's monitor", () => places(e).at(-1)?.x === (1440 - 750) / 2 || undefined);
     await waitFor("its window opened", () => e.callsOf("open_window").some((c) => c.args.label === "main") || undefined);
   }, T);
@@ -833,7 +828,8 @@ describe("a turn asked outside the palette (main.ts)", () => {
 describe("onboarding's picks are saved by the main window (main.ts)", () => {
   const CORS = { "access-control-allow-origin": "http://localhost:1420" };
   const notSaved = (e: Engine): number => e.callsOf("note_event").filter((c) => c.args["name"] === "onboarding-picks-not-saved").length;
-  const usageOf = (e: Engine): unknown => (JSON.parse(e.readData("settings.json") ?? "{}") as { usage?: unknown }).usage;
+  interface Stored { usage?: string; hotkeys?: { voice?: string }; voice?: { enabled?: boolean; tts?: { languages?: Record<string, string> } } }
+  const stored = (e: Engine): Stored => JSON.parse(e.readData("settings.json") ?? "{}") as Stored;
 
   async function onSave(main: Page, answer: (route: Route, nth: number) => Promise<void>): Promise<() => number> {
     let saves = 0;
@@ -850,7 +846,7 @@ describe("onboarding's picks are saved by the main window (main.ts)", () => {
     const main = await openMain(e);
     await onSave(main, (route) => route.fulfill({ status: 400, headers: CORS, json: { error: "invalid" } }));
     const applied = e.callsOf("apply_hotkeys").length;
-    await deliver(main, "usage-chosen", { usage: "voice" });
+    await deliver(main, "usage-chosen", { voiceOn: true });
     await waitFor("the failure noted", () => notSaved(e) > 0 || undefined);
     expect(notSaved(e)).toBe(1);
     expect(e.callsOf("apply_hotkeys")).toHaveLength(applied);
@@ -861,10 +857,10 @@ describe("onboarding's picks are saved by the main window (main.ts)", () => {
     const main = await openMain(e);
     await pause(main);
     const saves = await onSave(main, (route, nth) => (nth === 1 ? route.abort() : route.fallback()));
-    await deliver(main, "usage-chosen", { usage: "keyboard", hotkeys: { voice: "Alt+J" } });
+    await deliver(main, "usage-chosen", { hotkeys: { voice: "Alt+J" } });
     await waitFor("the first save to fail", () => saves() === 1 || undefined);
-    await deliver(main, "usage-chosen", { usage: "voice" });
-    await waitFor("the newer pick saved", () => usageOf(e) === "voice" || undefined);
+    await deliver(main, "usage-chosen", { voiceOn: true });
+    await waitFor("the newer pick saved", () => stored(e).voice?.enabled || undefined);
     await settled(main);
     const after = saves();
     for (let i = 0; i < 5; i += 1) {
@@ -872,7 +868,7 @@ describe("onboarding's picks are saved by the main window (main.ts)", () => {
       await settled(main);
     }
     expect(saves()).toBe(after);
-    expect(usageOf(e)).toBe("voice");
+    expect(stored(e).hotkeys?.voice).not.toBe("Alt+J");
     expect(notSaved(e)).toBe(0);
   }, T);
 
@@ -885,7 +881,7 @@ describe("onboarding's picks are saved by the main window (main.ts)", () => {
       asked.push({ model: (route.request().postDataJSON() as { model: string }).model, saved: saved() });
       await route.fulfill({ status: 503, headers: CORS, json: { error: "no downloads in tests" } });
     });
-    await deliver(main, "usage-chosen", { voice: { add: ["uk"], remove: [] } });
+    await deliver(main, "usage-chosen", { voiceOn: true, voice: { add: ["uk"], remove: [] } });
     await waitFor("every model asked for", () => asked.length >= 5 || undefined);
     expect(asked.every((a) => a.saved)).toBe(true);
     expect(asked.map((a) => a.model).sort()).toEqual(["kokoro-en", "pokka", "silero-vad", "smart-turn-v3", "whisper-large-v3-turbo"]);
@@ -900,20 +896,28 @@ describe("onboarding's picks are saved by the main window (main.ts)", () => {
     expect([stopped, saved()]).toEqual([["pokka"], false]);
   }, T);
 
-  test("Talk opens the voice window only after the last pick is saved", async () => {
+  test("Start opens the palette with the orb above it while the picks are still being saved, and the microphone stays closed", async () => {
     const e = await start(FAKE_VOICE);
+    e.handlers.set("plugin:window|get_all_windows", () => [...WINDOWS, "orb"]);
+    e.handlers.set("plugin:window|outer_position", () => ({ x: 345, y: 200 }));
+    e.handlers.set("plugin:window|outer_size", () => ({ width: 750, height: 474 }));
     const main = await openMain(e);
     const release = Promise.withResolvers<void>();
     cleanups.push(() => release.resolve());
     const saves = await onSave(main, async (route) => { await release.promise; await route.fallback(); });
-    const voiceOpened = (): boolean => e.callsOf("set_pill_mode").some((c) => c.args["on"] === true);
-    await deliver(main, "usage-chosen", { usage: "voice" });
-    await deliver(main, "onboarding-done", { way: "voice" });
+    await deliver(main, "usage-chosen", { voiceOn: true, voice: { add: [], remove: [] } });
     await waitFor("the save on its way", () => saves() === 1 || undefined);
-    await settled(main);
-    expect(voiceOpened()).toBe(false);
+    await deliver(main, "onboarding-done", null);
+    await waitFor("the palette opened", () => e.callsOf("open_window").some((c) => c.args["label"] === "main") || undefined);
+    const orb = (): { x: number; y: number } | undefined => placesOf(e, "orb").at(-1);
+    await waitFor("the orb above it", () => (orb()?.x === 345 + 375 - 112 && orb()?.y === 200 - 58 - 112) || undefined);
+    expect(stored(e).voice?.enabled).not.toBe(true);
     release.resolve();
-    await waitFor("the voice window opened", () => voiceOpened() || undefined);
-    expect(usageOf(e)).toBe("voice");
+    await waitFor("voice saved as on", () => stored(e).voice?.enabled || undefined);
+    await settled(main);
+    expect(e.callsOf("set_pill_mode").some((c) => c.args["on"] === true)).toBe(false);
+    const noted = e.callsOf("note_event").map((c) => c.args["name"]);
+    expect(noted).toContain("onboarding-done");
+    expect(noted).not.toContain("mic-opened");
   }, T);
 });

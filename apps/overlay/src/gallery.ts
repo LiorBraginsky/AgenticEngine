@@ -8,14 +8,16 @@ import type { VoiceModelsApi } from "./onboarding/voice-load.js";
 import type { ModelState, VoiceModelsView } from "./settings/types.js";
 import type { SettingsApiDeps } from "./settings/api.js";
 import { renderOnboarding } from "./onboarding/onboarding.js";
-import { parseUsage } from "./onboarding/usage.js";
 import { mountApp } from "./apps/app-host.js";
 import { createPalette } from "./palette/palette.js";
 import type { CaptionEvent } from "./voice/captions.js";
 import { createPillView, WAVE_BARS } from "./voice/pill-view.js";
+import { pillSize } from "./voice/pill-place.js";
 import { createCompanionView } from "./voice/companion-view.js";
 import { ORB_ABOVE, ORB_WINDOW } from "./palette/corner-orb.js";
 import { companionSize } from "./voice/companion.js";
+import { VOICE_DISABLED } from "./voice/auto-enable.js";
+import { createLinger, type OfferSurface } from "./voice/voice-off.js";
 import type { VoiceIndicatorState } from "./voice/voice-controller.js";
 import { mountDsGallery } from "./ui/ds-gallery.js";
 import { mountAvatarGallery } from "./presence/avatar/gallery.js";
@@ -25,6 +27,7 @@ import { paintWindows } from "./appearance/look.js";
 import { getAppearance } from "./appearance/prefs.js";
 import { isDarkTheme } from "./widgets/card-chrome.js";
 import { ShowAppArgs, type AppPayload } from "@agentic/protocol";
+import { stopRow } from "./conversation/go-on.js";
 import { approvalCardArgs, DEFAULT_STT, recommendedVoice, VOICE_HELPERS, VOICE_LIBRARIES, VOICE_MODELS } from "@agentic/contracts";
 import { background } from "./lifecycle/background.js";
 
@@ -61,12 +64,25 @@ const WEATHER_APP: AppPayload = {
   tool_result: {},
 };
 
-const APPROVAL_APP: AppPayload = ShowAppArgs.parse(approvalCardArgs({
-  id: crypto.randomUUID(),
-  connectorName: "Notion",
-  toolName: "create_page",
-  arguments: { title: "Weekly plan", parent: "Work" },
-})).app;
+const approvalApp = (more: Pick<Parameters<typeof approvalCardArgs>[0], "kind" | "card"> = {}): AppPayload =>
+  ShowAppArgs.parse(approvalCardArgs({
+    id: crypto.randomUUID(),
+    connectorName: "Notion",
+    toolName: "create_page",
+    arguments: { title: "Weekly plan", parent: "Work" },
+    ...more,
+  })).app;
+const APPROVAL_APP = approvalApp();
+const CONTROL_CARDS: Record<string, AppPayload> = {
+  "approval-work": approvalApp({ kind: "work", card: { ask: "Let Engine control this Mac?", note: "Until you finish. It still asks before it pays or deletes, and before it sends what you did not ask for." } }),
+  "approval-turn-on": approvalApp({ kind: "turn_on", card: { ask: "Turn on Control this Mac?", note: "Engine will be able to open apps, press and type for you. Turn it off any time in Settings → Connectors." } }),
+  "approval-send": approvalApp({ kind: "send", card: { ask: "Send to “Ann”?", note: "Until this conversation ends, Engine can then send in this chat without asking." } }),
+  "approval-final": approvalApp({ kind: "final", card: { ask: "Press something that cannot be taken back?", note: "" } }),
+};
+
+function showOffer(surface: OfferSurface): void {
+  if (params.get("detail") === VOICE_DISABLED) createLinger({ over: () => {}, turnVoiceOn: () => Promise.resolve(false), downloadSize: () => Promise.resolve({ mb: Number(params.get("mb") ?? 0), checking: false }), startVoice: () => {} }).offer(surface);
+}
 
 const PILL_STATES: readonly VoiceIndicatorState[] = ["loading", "listening", "hearing", "thinking", "speaking", "muted", "error"];
 
@@ -83,6 +99,9 @@ if (params.get("view") === "ds") {
   const raw = params.get("state") ?? "listening";
   const state = PILL_STATES.find((s) => s === raw) ?? "listening";
   pill.setState(state, params.get("detail") ?? undefined);
+  showOffer(pill);
+  const style = params.get("style");
+  if (style === "compact") { pill.el.dataset["style"] = style; frame.style.height = `${pillSize(style).height}px`; }
   const script: Record<string, CaptionEvent[]> = {
     hearing: [{ type: "partial", text: "what's on my plate this", draft: 10 }],
     thinking: [{ type: "user", text: "What's on my plate this afternoon?" }, { type: "activity", text: "Using Calendar…" }],
@@ -116,6 +135,7 @@ if (params.get("view") === "ds") {
     onBubble: (shown) => { frame.style.height = `${companionSize(shown).height}px`; },
   });
   view.setState(state, params.get("detail") ?? undefined);
+  showOffer(view);
   const script: Record<string, CaptionEvent[]> = {
     hearing: [{ type: "partial", text: "what's on my plate this", draft: 10 }],
     thinking: [{ type: "user", text: "What's on my plate this afternoon?" }, { type: "activity", text: "Using Calendar…" }],
@@ -225,6 +245,16 @@ if (params.get("view") === "ds") {
       show(undefined);
       showApp(content, APPROVAL_APP);
       break;
+    case "approval-work":
+    case "approval-turn-on":
+    case "approval-final":
+      show(undefined);
+      showApp(content, CONTROL_CARDS[state]!);
+      break;
+    case "goes-on":
+      show("request-sent", t0 + 1_500, true);
+      content.replaceChildren(stopRow(() => {}));
+      break;
     case "error":
       show(undefined);
       showOffline(content);
@@ -244,10 +274,9 @@ if (params.get("view") === "ds") {
     default: {
       const m = /^onboarding-(\d)$/.exec(state);
       show(undefined);
-      const usage = parseUsage(params.get("usage"));
       renderOnboarding(
         content,
-        { presence: pref, ...(usage ? { usage } : {}), voiceModels: galleryVoiceModels(params.get("dl") ?? "mixed"), thinking: { api: () => Promise.resolve(galleryEngine()) } },
+        { presence: pref, voiceModels: galleryVoiceModels(params.get("dl") ?? "mixed"), thinking: { api: () => Promise.resolve(galleryEngine()) } },
         { onDone: () => {} },
       );
       const steps = m === null ? 0 : Number(m[1]);

@@ -3,6 +3,7 @@ import { block, field, h, setting } from "../dom.js";
 import { nameOf } from "../index-of-settings.js";
 import { cloudOf, canHear, connectedServices, hearWith, serviceLabel, textGoesTo, voiceGoesTo } from "./cloud-choice.js";
 import { neededModels, listed } from "./choices.js";
+import { cloudLanguages } from "./cloud-languages.js";
 import { cloudVoices } from "./cloud-voices.js";
 import type { Screen } from "./live.js";
 import { isReady } from "./load.js";
@@ -61,7 +62,8 @@ function speakRows(s: Screen): HTMLElement[] {
   });
   return [
     setting("speaks-with", field(name, box, now === undefined ? "Answers are spoken on this Mac." : textGoesTo(serviceLabel(s, now.service)))),
-    ...speakerRows(s, ids, "cloud"),
+    ...cloudLanguages(s),
+    ...speakerRows(s, ids, "cloud", now !== undefined),
   ];
 }
 

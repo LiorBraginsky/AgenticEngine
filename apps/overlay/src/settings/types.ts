@@ -1,6 +1,6 @@
-import type { HotkeyId, Role, UsageMode } from "@agentic/contracts";
+import type { HotkeyId, Role } from "@agentic/contracts";
 
-export { SPEECH_SPEEDS, USAGE_MODES, VOICE_LANGUAGES } from "@agentic/contracts";
+export { SPEECH_SPEEDS, VOICE_LANGUAGES } from "@agentic/contracts";
 export type {
   AgentChoice,
   EndpointProfile,
@@ -18,7 +18,6 @@ export type {
   Role,
   SettingsView,
   SpeechSpeed,
-  UsageMode,
   VoiceLanguage,
   VoiceModel,
   VoiceModelsView,
@@ -32,9 +31,5 @@ export const DEFAULT_HOTKEYS: Readonly<Record<HotkeyId, string>> = {
   palette: "CommandOrControl+Shift+Space",
   voice: "CommandOrControl+Control+O",
 };
-
-export const DEFAULT_USAGE: UsageMode = "both";
-export const MAIN_WAYS = ["voice", "keyboard"] as const;
-export type MainWay = (typeof MAIN_WAYS)[number];
 
 export const ROLES: readonly Role[] = ["brain", "memory", "fast"];

@@ -14,8 +14,26 @@ const NOT_SAVED = "Engine did not save this. Change the text and try again.";
 export function disarmForget(btn: HTMLButtonElement): void {
   if (btn.disabled) return;
   delete btn.dataset.armed;
+  delete btn.dataset.question;
   btn.classList.remove("armed");
   btn.textContent = btn.dataset.ask ?? FORGET_LABEL;
+}
+
+export const isArmed = (root: HTMLElement): boolean => root.querySelector(".act-forget.armed") !== null;
+
+export function disarmForgets(root: HTMLElement): void {
+  for (const b of root.querySelectorAll<HTMLButtonElement>(".act-forget.armed")) disarmForget(b);
+}
+
+export function forgetRefused(btn: HTMLButtonElement, words: Element, text: string): void {
+  btn.disabled = false;
+  disarmForget(btn);
+  words.querySelector(".forget-refused")?.remove();
+  const note = document.createElement("div");
+  note.className = "fact-meta forget-refused";
+  note.setAttribute("role", "status");
+  words.append(note);
+  note.textContent = text;
 }
 
 export function buildForgetControl(onConfirm: () => void, labels: ConfirmLabels = FORGET): HTMLButtonElement {
@@ -24,6 +42,7 @@ export function buildForgetControl(onConfirm: () => void, labels: ConfirmLabels 
   btn.addEventListener("click", () => {
     if (btn.dataset.armed !== "1") {
       btn.dataset.armed = "1";
+      btn.dataset.question = "";
       btn.classList.add("armed");
       btn.textContent = labels.confirm;
       return;

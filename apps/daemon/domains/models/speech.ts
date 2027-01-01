@@ -1,4 +1,4 @@
-import type { VoiceSampleReply, VoiceServiceReason, VoiceServiceVoicesReply } from "@agentic/contracts";
+import type { KeyProblem, ServiceTerms, VoiceSampleReply, VoiceServiceReason, VoiceServiceVoicesReply } from "@agentic/contracts";
 import type { FetchFn } from "@agentic/kernel";
 import { forgetResolved, resolveSecret, type ApiKeyName } from "../secrets/index.js";
 import type { ModelRef } from "./types.js";
@@ -6,7 +6,7 @@ import type { ModelRef } from "./types.js";
 export type SpeechFault = VoiceServiceReason;
 
 export class SpeechError extends Error {
-  constructor(readonly code: SpeechFault) {
+  constructor(readonly code: SpeechFault, readonly status?: number) {
     super(code);
     this.name = "SpeechError";
   }
@@ -22,12 +22,15 @@ export type LiveSocket = WebSocket & { terminate(): void };
 const HeaderSocket = WebSocket as unknown as new (url: string, options: { headers: Record<string, string> }) => LiveSocket;
 export type ConnectFn = (url: string, headers: Record<string, string>) => LiveSocket;
 
+export type SpeechRefusal = (status: number, body: string) => KeyProblem | undefined;
+
 export interface SpeechCall {
   fetch: FetchFn;
   connect: ConnectFn;
   key: string | undefined;
   signal?: AbortSignal | undefined;
   custom?: CustomSpeech | undefined;
+  refusal?: SpeechRefusal | undefined;
 }
 
 export type OnPcm = (pcm: Int16Array) => void;
@@ -42,12 +45,16 @@ export interface SpeechAdapter {
   keyPage?: string;
   custom?: true;
   keyOptional?: true;
+  starter?: { id: string; name: string };
+  terms?: ServiceTerms;
+  refusal?: SpeechRefusal;
   secret(custom: CustomSpeech | undefined): ApiKeyName | null;
   hearModel?(custom: CustomSpeech | undefined): string;
-  hear?(pcm: Int16Array, opts: { model: string }, call: SpeechCall): Promise<HeardSpeech>;
+  hear?(pcm: Int16Array, opts: { model: string; languages: readonly string[] }, call: SpeechCall): Promise<HeardSpeech>;
   speakModel?(custom: CustomSpeech | undefined): string;
   speak?(text: string, opts: { model: string; voice: string; lang: string; speed: number }, onPcm: OnPcm, call: SpeechCall): Promise<void>;
   speaks?(lang: string, opts: { model: string; voice: string }): boolean;
+  lists?(lang: string): boolean;
   voices?(q: string, cursor: string | undefined, call: SpeechCall): Promise<SpeechVoices>;
   sample?(voice: string, call: SpeechCall): Promise<SpeechSample>;
 }
@@ -98,15 +105,16 @@ export class SpeechServices {
     this.connect = opts.connect ?? ((url, headers) => new HeaderSocket(url, { headers }));
   }
 
-  hearing(id: string, choice: { model?: string | undefined }, at: SpeechConnection): CloudHearing | undefined {
+  hearing(id: string, choice: { model?: string | undefined; languages?: readonly string[] }, at: SpeechConnection): CloudHearing | undefined {
     const adapter = this.find(id);
     if (!adapter?.hear || !adapter.hearModel) return undefined;
     const model = choice.model ?? adapter.hearModel(at.custom);
+    const { languages = [] } = choice;
     return {
       id: speechName(id),
       label: adapter.label,
       model,
-      hear: (pcm, signal) => this.paid(adapter, model, at, signal, (call) => adapter.hear?.(pcm, { model }, call) ?? failed()),
+      hear: (pcm, signal) => this.paid(adapter, model, at, signal, (call) => adapter.hear?.(pcm, { model, languages }, call) ?? failed()),
     };
   }
 
@@ -161,7 +169,7 @@ export class SpeechServices {
     const key = name === null ? undefined : (this.opts.resolveKey ?? keyInKeychain)(name);
     if (name !== null && key === undefined && !adapter.keyOptional) throw new SpeechError("no_key");
     try {
-      return await run({ fetch: this.fetch, connect: this.connect, key, signal, custom: at.custom });
+      return await run({ fetch: this.fetch, connect: this.connect, key, signal, custom: at.custom, refusal: adapter.refusal });
     } catch (err) {
       const code = faultOf(err);
       if (code === "refused" && name !== null) forgetResolved(name);

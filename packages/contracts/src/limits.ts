@@ -9,6 +9,8 @@ export type SpendGroup = (typeof SPEND_GROUPS)[number];
 
 const GROUP_OF: Readonly<Record<ModelActivity, SpendGroup>> = { task: "task", ritual: "task", conversation: "conversation", memory: "memory" };
 
+export const spendGroup = (activity: ModelActivity): SpendGroup => GROUP_OF[activity];
+
 export interface Spend {
   usd: Record<SpendGroup | "total", number>;
   unknownCalls: number;

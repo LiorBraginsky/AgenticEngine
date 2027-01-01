@@ -1,5 +1,5 @@
 {
-  "productName": "overlay",
+  "productName": "Engine",
   "version": "0.1.0",
   "identifier": "com.agentic.overlay",
   "build": {
@@ -24,6 +24,7 @@
         "resizable": false,
         "center": true,
         "visible": false,
+        "backgroundThrottling": "disabled",
         "shadow": true,
         "windowEffects": {
           "effects": [
@@ -80,6 +81,7 @@
         "focus": false,
         "focusable": false,
         "visible": false,
+        "backgroundThrottling": "disabled",
         "shadow": false
       },
       {

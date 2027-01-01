@@ -1,8 +1,10 @@
-import type { ModelMessage, ModelRequest, ModelToolDef } from "../models/index.js";
+import type { ModelMessage, ModelRequest, ModelResult, ModelToolDef } from "../models/index.js";
 import { inTurns } from "./in-turns.js";
 import type { HistoryBudget, HistoryCut } from "./history-cut.js";
 import { makeShorter, type OfferedConnectors } from "./offered-connectors.js";
 import type { SessionMessage } from "./provider.js";
+import { stepsToAct } from "./empty-claim.js";
+import { isWordless, stepsToAskAgain, stepsToCheckAction, type ModelAnswer } from "./wordless.js";
 
 interface TurnParts {
   systemText: string;
@@ -19,6 +21,9 @@ export class TurnRequest {
   rounds = 0;
   readonly steps: ModelMessage[] = [];
   private readonly history: HistoryCut;
+  askedAgain = false;
+  private claim: string | undefined;
+  private firstReply: ModelAnswer | undefined;
 
   constructor(private readonly parts: TurnParts, budget: HistoryBudget) {
     this.history = budget.open(parts.conversation, this.restChars());
@@ -57,6 +62,39 @@ export class TurnRequest {
   accepted(): void {
     this.history.accepted(this.restChars());
     this.parts.offered.accepted();
+  }
+
+  askAgain(res: ModelAnswer, approvedRan: boolean, notDone: string | undefined): boolean {
+    this.firstReply = undefined;
+    const unchecked = notDone !== undefined && res.stopReason === "end" && res.toolCalls.length === 0;
+    if (this.askedAgain || !(unchecked || isWordless(res))) return false;
+    this.askedAgain = true;
+    this.firstReply = res;
+    this.steps.push(...(unchecked && !isWordless(res) ? stepsToCheckAction(res, notDone) : stepsToAskAgain(res, approvedRan || this.steps.some((m) => m.role === "tool"))));
+    return true;
+  }
+
+  get mayAskToAct(): boolean {
+    return this.claim === undefined;
+  }
+
+  get unrunClaim(): string | undefined {
+    return this.called.length === 0 ? this.claim : undefined;
+  }
+
+  askToAct(res: ModelAnswer): void {
+    this.claim = res.text;
+    this.steps.push(...stepsToAct(res));
+  }
+
+  firstReplyInsteadOf(second: ModelResult, heardPart: boolean): ModelAnswer | undefined {
+    const first = this.firstReply;
+    if (first === undefined || (second.ok && (isWordless(first) || !isWordless(second)))) return undefined;
+    return heardPart && isWordless(first) ? { ...first, text: "" } : first;
+  }
+
+  get called(): string[] {
+    return this.steps.flatMap((m) => (m.role === "assistant" ? (m.toolCalls ?? []).map((c) => c.name) : []));
   }
 
   private turnChars(): number {

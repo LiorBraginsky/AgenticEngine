@@ -1,6 +1,7 @@
 import { pathOf } from "@agentic/contracts";
 import { createMemoryController, type MemoryView } from "../memory/controller.js";
 import type { MemoryApiDeps } from "../memory/memory-api.js";
+import { sectionHosts } from "../memory/section-list.js";
 import type { SectionId } from "../memory/sections.js";
 import type { ConversationFeed } from "../conversation/feed.js";
 import type { FeedMarkers } from "../conversation/feed-markers.js";
@@ -14,6 +15,7 @@ export interface PaletteMemoryDeps {
   api: MemoryApiDeps;
   exit: () => void;
   openWindow?: () => void;
+  openSettings?: () => void;
   markers?: FeedMarkers;
   feed?: ConversationFeed;
   pollMs?: number;
@@ -79,12 +81,8 @@ export function createPaletteMemory(deps: PaletteMemoryDeps): PaletteMemory {
   banner.hidden = true;
   const home = make("div", "mem-body pl-mem-home");
   home.setAttribute("aria-label", "Sections");
-  const now = make("div", "mem-body mem-now");
-  now.setAttribute("aria-label", "Right now");
-  const history = make("div", "mem-body mem-feed");
-  const facts = make("div", "mem-body mem-facts");
-  facts.setAttribute("aria-label", "Facts");
-  element.append(banner, home, now, history, facts);
+  const hosts = sectionHosts();
+  element.append(banner, home, ...Object.values(hosts));
 
   let active = false;
   function openInWindow(): void {
@@ -95,7 +93,7 @@ export function createPaletteMemory(deps: PaletteMemoryDeps): PaletteMemory {
   let memoryKey: ((e: KeyboardEvent) => void) | undefined;
   const controller = createMemoryController({
     api: deps.api,
-    els: { title, back, home, now, history, facts },
+    els: { title, back, home, ...hosts },
     keys: { addEventListener: (_type, listener) => { memoryKey = listener; } },
     onExit: () => deps.exit(),
     onView: (v) => {
@@ -129,6 +127,11 @@ export function createPaletteMemory(deps: PaletteMemoryDeps): PaletteMemory {
   };
   const docKey = (e: KeyboardEvent): void => {
     const mod = e.metaKey || e.ctrlKey;
+    if (deps.openSettings !== undefined && mod && e.key === ",") {
+      e.preventDefault();
+      deps.openSettings();
+      return;
+    }
     if (deps.openWindow !== undefined && mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "o"
       && !(e.target instanceof HTMLElement && e.target.closest("textarea, input") !== null)) {
       e.preventDefault();

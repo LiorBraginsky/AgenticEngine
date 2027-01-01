@@ -1,35 +1,54 @@
 import type { ProactiveStatus } from "../proactive/api.js";
-import type { RetentionWatch } from "./data-retention.js";
-import type { MacRow } from "./mac-row.js";
+import type { PageId } from "./page-list.js";
+import type { ServiceState } from "./remote-models.js";
+import type { PageItem } from "./tabs.js";
 import type { EngineSettings, HotkeyId, SettingsView } from "./types.js";
 
 export type ConnState = "connecting" | "connected" | "unreachable" | "unauthorized" | "no-token";
+
+export interface ToldMore {
+  label: string;
+  text: string;
+  press(draft: EngineSettings): void;
+}
+
+export interface Told {
+  text: string;
+  more?: ToldMore;
+}
 
 export interface UiState {
   conn: ConnState;
   saving: boolean;
   dirty: boolean;
   issues: string[];
-  toast: { kind: "saved" | "undone" | "error"; text: string; discard?: boolean } | null;
-  keyNotes: Record<string, string>;
-  keyEntry?: { name: string; input: HTMLInputElement } | undefined;
+  toast: { kind: "saved" | "undone" | "error"; text: string; discard?: boolean; more?: ToldMore } | null;
   hotkeyNotes: Partial<Record<HotkeyId, string>>;
 }
 
 export interface VoicePages {
-  show(part: "main" | "library", view: SettingsView, draft: EngineSettings, cb: Callbacks): HTMLElement;
+  show(part: "main" | "listens" | "speaks" | "library", view: SettingsView, draft: EngineSettings, cb: Callbacks): HTMLElement;
+  browse(kind: "stt" | "tts", from?: string): void;
+  redraw?(): void;
+  told?(before: EngineSettings, after: EngineSettings): Told | undefined;
+}
+
+export interface ModelsPages {
+  show(part: "models" | "thinks" | "get-models" | "connect" | "service" | "service-key" | "service-data", view: SettingsView, cb: Callbacks): HTMLElement[];
+  stateOf?(provider: string): ServiceState;
 }
 
 export interface Callbacks {
   edit(mutate: (draft: EngineSettings) => void, rerender?: boolean): void;
   undo(): void;
+  more?(): void;
+  goBack?(): void;
   discard(): void;
   copy(text: string): void;
-  storeKey(name: string, provider: string, value: string): void;
   proactive?: ProactiveSettingsCallbacks;
   voice?: VoicePages;
-  retention?: RetentionWatch;
-  mac?: MacRow;
+  open?(page: PageId, item?: PageItem): void;
+  models?: ModelsPages;
 }
 
 export interface ProactiveSettingsApi {

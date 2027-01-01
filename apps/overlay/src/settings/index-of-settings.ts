@@ -1,3 +1,4 @@
+import { titleOf } from "../memory/sections.js";
 import { LANGUAGE_PACKS } from "../onboarding/language.js";
 import type { PageId } from "./page-list.js";
 
@@ -11,9 +12,10 @@ export interface Setting {
 const LANGUAGES = Object.values(LANGUAGE_PACKS).map((l) => `${l.english} ${l.name}`).join(" ");
 
 export const SETTINGS = [
-  { id: "open-engine", name: "Type to Engine", page: "general", words: "open keyboard shortcut hotkey keys palette command window" },
-  { id: "talk-to-engine", name: "Talk to Engine", page: "general", words: "keyboard shortcut hotkey keys voice microphone" },
+  { id: "open-engine", name: "Open the palette", page: "general", words: "type to engine open keyboard shortcut hotkey keys palette command window" },
+  { id: "talk-to-engine", name: "Call the orb", page: "general", words: "talk to engine me speak keyboard shortcut hotkey keys voice microphone" },
   { id: "version", name: "Version", page: "general", words: "about update number" },
+  { id: "logs", name: "Show logs", page: "general", words: "log files folder finder errors problem report bug debug" },
   { id: "advanced", name: "Advanced", page: "general", words: "developer expert more" },
   { id: "reset", name: "Reset Engine", page: "general", words: "delete erase clear remove start over data" },
 
@@ -26,52 +28,74 @@ export const SETTINGS = [
   { id: "inner-panel", name: "Inner panel", page: "look", words: "glass solid transparent depth color colour" },
 
   { id: "voice-on", name: "Voice conversation", page: "voice", words: "turn on off microphone mic talk speak listen" },
-  { id: "voice-setup", name: "Voice setup", page: "voice", words: "easy manual cloud service provider connect key api custom" },
+  { id: "voice-setup", name: "Voice setup", page: "voice", words: "easy manual cloud how engine listens speaks" },
   { id: "reply-language", name: "Reply language", page: "voice", words: "answer translate" },
   { id: "speaking-speed", name: "Speaking speed", page: "voice", words: "slow normal fast faster slower tempo rate speech" },
   { id: "listens-with", name: "Listens with", page: "voice", words: "hears speech recognition microphone transcription dictation model" },
   { id: "speaks-with", name: "Speaks with", page: "voice", words: `voices sound speech languages add a language ${LANGUAGES}` },
   { id: "voice-unused", name: "Not used", page: "voice", words: "unused voice models delete remove free up disk space storage" },
-  { id: "voice-models", name: "All voice models", page: "voice", words: "disk space storage size" },
+  { id: "voice-models", name: "Get more voice models", page: "voice", words: "all download list" },
+  { id: "microphone-silence", name: "Turn the microphone off after silence", page: "voice", words: "mic mute quiet minutes never stop listening automatically limits" },
+  { id: "speak-first", name: "Speak first", page: "voice", words: "proactive reminders rituals notifications interrupt tasks" },
+  { id: "quiet-hours", name: "Quiet hours", page: "voice", words: "do not disturb night silence mute sleep time tasks" },
+  { id: "private-place", name: "This place is private", page: "voice", words: "privacy home office headphones aloud tasks" },
+  { id: "speak-first-now", name: "Can Engine speak first right now?", page: "voice", words: "why quiet muted unmute checks restore never for tasks" },
 
-  { id: "voice-downloads", name: "Download or delete a voice model", page: "voice-models", words: "remove disk space storage voice models credits licence" },
-
-  { id: "answers-now", name: "The model that answers you now", page: "models", words: "current brain ai llm problem" },
-  { id: "my-models", name: "My models", page: "models", words: "switch choose change ai llm brain add a model answers" },
-  { id: "model-tools", name: "Engine's tools for this model", page: "models", words: "allow can use" },
-  { id: "memory-model", name: "Model for memory", page: "models", words: "uses background remember" },
-  { id: "services", name: "Services and keys", page: "models", words: "api keys connected connect a service another provider account sign in subscription plan how engine thinks token password secret keychain change" },
-  { id: "mac-models", name: "On this Mac", page: "models", words: "local models offline private free download remove delete disk space models take storage size gb" },
-
-  { id: "connectors", name: "Your connectors", page: "connectors", words: "connected mcp integrations apps enable disable sign in check delete" },
-  { id: "connector-tools", name: "What each connector may do", page: "connectors", words: "permission allow ask first auto off approve tools" },
-  { id: "add-connector", name: "Add a connector", page: "connectors", words: "mcp server url local catalog import browse new" },
-
+  { id: "now", name: titleOf("now"), page: "memory", words: "current conversation summary keeps in mind" },
+  { id: "history", name: titleOf("history"), page: "memory", words: "conversation chat messages said log past" },
+  { id: "facts", name: titleOf("facts"), page: "memory", words: "what engine knows about me personal private privacy" },
+  { id: "rules", name: titleOf("rules"), page: "memory", words: "always never instructions habits preferences text file prompt" },
   { id: "memory-facts", name: "Remember facts about me", page: "memory", words: "private privacy personal learn" },
   { id: "memory-summaries", name: "Summarise my days", page: "memory", words: "private privacy summary summarize daily diary" },
-  { id: "rules", name: "Rules", page: "memory", words: "always never instructions habits preferences" },
+  { id: "memory-model", name: "Model for memory", page: "memory", words: "uses background remember models ai llm" },
 
-  { id: "task-mode", name: "How much Engine does alone", page: "tasks", words: "how tasks work mode manual auto bypass ask approve permission alone sandbox" },
-  { id: "task-folders", name: "Folders tasks may use", page: "tasks", words: "always allow permission grant files remove revoke internet commands" },
-  { id: "prepare", name: "Prepare things in the background", page: "tasks", words: "proactive triggers ahead" },
-  { id: "speak-first", name: "Speak first", page: "tasks", words: "proactive reminders rituals notifications interrupt" },
-  { id: "quiet-hours", name: "Quiet hours", page: "tasks", words: "do not disturb night silence mute sleep time" },
-  { id: "private-place", name: "This place is private", page: "tasks", words: "privacy home office headphones aloud" },
-  { id: "speak-first-now", name: "Can Engine speak first right now?", page: "tasks", words: "why quiet muted unmute checks restore never for" },
+  { id: "now-lines", name: "Delete what Engine keeps in mind", page: "now", words: "forget remove line open questions decided" },
+  { id: "said", name: "Read what you and Engine said", page: "history", words: "conversation chat messages log past undo" },
+  { id: "known-facts", name: "Find, change or forget a fact", page: "facts", words: "delete remove edit search about me privacy" },
+  { id: "rule-list", name: "Write or change your rules", page: "rules", words: "delete remove edit paste always never instructions habits preferences text file prompt" },
 
-  { id: "usage-period", name: "Period", page: "usage", words: "today week month all time days" },
-  { id: "usage-activity", name: "What it went on", page: "usage", words: "cost price money spend spent bill tokens calls conversation tasks memory" },
-  { id: "usage-models", name: "Cost by model", page: "usage", words: "price money spend spent bill tokens calls cache" },
+  { id: "task-mode", name: "How much Engine does alone", page: "permissions", words: "how tasks work mode manual auto bypass ask approve alone sandbox" },
+  { id: "task-folders", name: "Folders tasks may use", page: "permissions", words: "always allow grant files remove revoke internet commands" },
+  { id: "connected-apps", name: "What connected apps may do", page: "permissions", words: "connectors mcp tools allow ask first off" },
+  { id: "prepare", name: "Prepare things in the background", page: "permissions", words: "proactive triggers ahead tasks" },
 
-  { id: "limit-total", name: "Limit for the month", page: "limits", words: "money budget cost spend everything together" },
+  { id: "see-screen", name: "See the screen", page: "connectors", words: "watch look window read privacy private accessibility mac highlight frame turn off" },
+  { id: "connectors", name: "Your connectors", page: "connectors", words: "connected mcp integrations apps enable disable sign in check delete" },
+  { id: "connector-tools", name: "What each connector may do", page: "connectors", words: "permissions allow ask first auto off approve tools" },
+  { id: "add-connector", name: "Add a connector", page: "connectors", words: "mcp server url local catalog import browse new" },
+
+  { id: "answers-now", name: "What thinks, listens and speaks", page: "models", words: "the model that answers you now current brain ai llm problem" },
+  { id: "services", name: "Services", page: "models", words: "and api keys connected connect a service another provider account sign in subscription plan how engine thinks token password secret keychain change what is sent privacy data terms who reads" },
+  { id: "connect", name: "Connect a service", page: "models", words: "add another new provider account api key voice speech listens speaks" },
+  { id: "mac-models", name: "On this Mac", page: "models", words: "local models thinking listening speaking voice offline private free download remove delete disk space models take storage size gb" },
+
+  { id: "my-models", name: "My models", page: "thinks", words: "switch choose change ai llm brain which model answers you remove from the list" },
+  { id: "model-tools", name: "Engine's tools for this model", page: "thinks", words: "allow can use" },
+  { id: "get-models", name: "Get more models", page: "thinks", words: "add a model download new ai llm" },
+
+  { id: "model-offers", name: "Models you can get", page: "get-models", words: "add a model download free on this mac from your services browse catalogue price" },
+
+  { id: "listen-choice", name: "Which model hears you", page: "listens", words: "listens with choose switch change listening speech recognition microphone transcription" },
+
+  { id: "speak-choice", name: "Which voice speaks to you", page: "speaks", words: "speaks with choose switch change speaking voices sound" },
+
+  { id: "voice-downloads", name: "Download a voice model", page: "get-voice", words: "get more listening speaking languages credits licence license size gb" },
+
+  { id: "service-list", name: "Services you can connect", page: "connect", words: "provider account api key your own server other compatible" },
+
+  { id: "limit-total", name: "Limit for the month", page: "spending", words: "money budget cost spend everything together limits" },
+  { id: "usage-activity", name: "Where it went", page: "spending", words: "what it went on cost price money spend spent bill tokens calls conversation tasks memory usage chart list" },
+  { id: "usage-models", name: "Spending by work, model or service", page: "spending", words: "cost price money spend spent bill tokens calls cache usage" },
+  { id: "usage-period", name: "Period", page: "spending", words: "today 7 days week month year all time usage" },
+  { id: "limits", name: "Limits for each kind of work", page: "spending", words: "money budget cost spend month" },
+
   { id: "limit-task", name: "Limit for tasks", page: "limits", words: "money budget cost spend background month" },
   { id: "limit-conversation", name: "Limit for conversation", page: "limits", words: "money budget cost spend talk month" },
   { id: "limit-memory", name: "Limit for memory", page: "limits", words: "money budget cost spend facts summaries month" },
   { id: "limit-reached", name: "When a limit is reached", page: "limits", words: "stop pause ask tell money budget over" },
-  { id: "microphone-silence", name: "Turn the microphone off after silence", page: "limits", words: "mic mute quiet minutes never stop listening automatically" },
 
   { id: "role-models", name: "A model for each job", page: "advanced", words: "model per role brain memory fast provider endpoint" },
-  { id: "servers", name: "Custom model servers", page: "advanced", words: "add your own endpoint name base url address type tools local" },
+  { id: "servers", name: "Your own model servers", page: "connect", words: "custom add your own endpoint name base url address type tools local" },
   { id: "test-agent", name: "Test agent", page: "advanced", words: "developer who answers mock offline real model default" },
   { id: "activity-log", name: "Activity log", page: "advanced", words: "who answers you history turns which model time" },
 ] as const satisfies readonly Setting[];

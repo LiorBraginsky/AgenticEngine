@@ -42,7 +42,7 @@ cd apps/overlay && bun run tauri dev     # terminal 2
 - The daemon follows `~/.agentic-engine/settings.json` (the Settings window); its default is the
   real model. `LLM_PROVIDER=mock bun run dev` answers with the offline mock instead.
 - API keys live in the Keychain: `bun run --cwd apps/daemon keychain-set [anthropic|openai|google|compat:<name>|speech:<service>|model:<connection>]`.
-- Voice: turn it on in Settings → Voice (or `AGENTIC_VOICE=1 bun run dev`). The first use downloads
+- Voice: turn it on in Settings → Voice and language (or `AGENTIC_VOICE=1 bun run dev`). The first use downloads
   the models (several GB).
 - Hotkeys: ⌘⇧Space opens Engine, ⌃⌘O talks (both editable in Settings).
 - The overlay's dev server is pinned to port 1420: only a dev daemon accepts that origin (`packages/kernel/src/http/origin.ts`).
@@ -54,7 +54,7 @@ cd apps/overlay && bun run tauri dev     # terminal 2
 
 ```bash
 bun run build:app
-open apps/overlay/src-tauri/target/release/bundle/macos/overlay.app
+open apps/overlay/src-tauri/target/release/bundle/macos/Engine.app
 ```
 
 - The `.app` contains the daemon, starts it on launch and stops it on Quit. If a daemon already

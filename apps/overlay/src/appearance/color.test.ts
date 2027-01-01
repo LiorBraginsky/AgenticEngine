@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { defaultColor, WINDOW_KINDS, type ColorDot, type ColorPref, type PanelKind, type WindowFill } from "@agentic/contracts";
 import { angleOf, dotAt, hueOf, panelKind, posOf, PRESETS, tones, type Panel, type Tones } from "./color.js";
-import { lowestContrast } from "./contrast.test-util.js";
+import { lowestContrast, mixed, sheer } from "./contrast.test-util.js";
 
 const READABLE = 4.5;
 const TOKENS_CSS = readFileSync(join(import.meta.dir, "../ui/tokens.css"), "utf8");
@@ -12,6 +12,15 @@ function today(theme: "light" | "dark"): Record<string, string> {
   return Object.fromEntries([...block.matchAll(/(--[\w-]+):\s*([^;]+);/g)].map(([, name, value]) => [name!, value!]));
 }
 const TODAY = { light: today("light"), dark: today("dark") };
+
+const BUTTON_CSS = readFileSync(join(import.meta.dir, "../ui/button/button.css"), "utf8");
+const share = (rule: RegExp): number => Number(rule.exec(BUTTON_CSS)![1]);
+const HOVER = {
+  plain: share(/--ds-btn-wash: color-mix\(in oklab, var\(--ds-text\) (\d+)%/),
+  toned: share(/--ds-btn-wash: color-mix\(in oklab, var\(--ds-btn-tone\) (\d+)%/),
+  words: share(/ color: color-mix\(in oklab, var\(--ds-btn-tone\) (\d+)%, var\(--ds-text\)\)/),
+  main: share(/--ds-btn-wash: color-mix\(in oklab, var\(--ds-accent\) (\d+)%/),
+};
 
 const HUES = Array.from({ length: 24 }, (_, n) => n * 15);
 const spread = (h: number, ...by: number[]): ColorDot[] => [0, ...by].map((step) => ({ h: (h + step) % 360, s: 1 }));
@@ -46,12 +55,19 @@ function unreadable(dots: readonly ColorDot[], intensity: number, panel: Panel, 
     { name: `text on ${name}`, text: token("--ds-text"), layers },
     { name: `second text on ${name}`, text: token("--ds-text-2"), layers },
   ]);
-  if (painted["--ds-bad"] !== undefined) {
-    for (const [name, layers] of Object.entries({ "the fill": fill, "the panel": inner, "a group": [...inner, token("--ds-group")] })) {
-      pairs.push({ name: `red text on ${name}`, text: painted["--ds-bad"], layers });
+  const [go, stop] = dark ? [painted["--ds-ok"]!, painted["--ds-bad"]!] : [TODAY.light["--ds-go"]!, TODAY.light["--ds-stop"]!];
+  for (const [name, layers] of Object.entries({ "the fill": fill, "the panel": inner, "a group": [...inner, token("--ds-group")] })) {
+    pairs.push({ name: `green words on ${name}`, text: go, layers }, { name: `red words on ${name}`, text: stop, layers });
+    pairs.push({ name: `a button under the pointer on ${name}`, text: token("--ds-text"), layers: [...layers, sheer(token("--ds-text"), HOVER.plain)] });
+    for (const [tone, css] of Object.entries({ green: go, red: stop })) {
+      pairs.push({ name: `a ${tone} button under the pointer on ${name}`, text: mixed(css, token("--ds-text"), HOVER.words), layers: [...layers, sheer(css, HOVER.toned)] });
     }
+  }
+  if (painted["--ds-bad"] !== undefined) {
     pairs.push({ name: "text on a red button", text: painted["--ds-bad-fg"]!, layers: [painted["--ds-bad"]] });
   }
+  const accent = token("--ds-accent");
+  pairs.push({ name: "the main button under the pointer", text: token("--ds-accent-fg"), layers: [mixed(accent, token("--ds-text"), HOVER.main)] });
   if (painted["--ds-accent"] !== undefined) pairs.push({ name: "text on the accent", text: token("--ds-accent-fg"), layers: [painted["--ds-accent"]] });
   return pairs.map(({ name, text, layers }) => ({ name, ratio: lowestContrast(text, layers) }))
     .filter(({ ratio }) => ratio < READABLE)

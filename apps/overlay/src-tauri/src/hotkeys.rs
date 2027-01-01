@@ -13,7 +13,6 @@ const MAX_LEN: usize = 64;
 pub struct Wanted {
     pub palette: String,
     pub voice: String,
-    pub voice_enabled: bool,
 }
 
 pub fn wanted_from_json(text: Option<&str>) -> Wanted {
@@ -31,7 +30,6 @@ pub fn wanted_from_json(text: Option<&str>) -> Wanted {
     Wanted {
         palette: pick("palette", DEFAULT_PALETTE),
         voice: pick("voice", DEFAULT_VOICE),
-        voice_enabled: v.get("voice").and_then(|x| x.get("enabled")).and_then(|b| b.as_bool()).unwrap_or(false),
     }
 }
 
@@ -92,10 +90,6 @@ fn problem(accelerator: &str, p: &'static str) -> Option<Problem> {
     Some(Problem { accelerator: accelerator.to_string(), problem: p })
 }
 
-fn plan(voice_enabled: bool) -> (bool, bool) {
-    (true, voice_enabled)
-}
-
 pub fn apply(app: &tauri::AppHandle) -> Status {
     let state = app.state::<Hotkeys>();
     let _serial = state.applying.lock().unwrap_or_else(|p| p.into_inner());
@@ -109,23 +103,19 @@ pub fn apply(app: &tauri::AppHandle) -> Status {
     let mut status = Status::default();
 
     let palette_want = wanted.palette.parse::<Shortcut>().ok().filter(|s| Some(*s) != reserved);
-    let (palette_on, voice_on) = plan(wanted.voice_enabled);
-    let mut voice_want = None;
-    if voice_on {
-        voice_want = wanted.voice.parse::<Shortcut>().ok().filter(|s| Some(*s) != reserved);
-        if voice_want.is_none() {
-            status.voice = problem(&wanted.voice, "invalid");
-        }
+    let mut voice_want = wanted.voice.parse::<Shortcut>().ok().filter(|s| Some(*s) != reserved);
+    if voice_want.is_none() {
+        status.voice = problem(&wanted.voice, "invalid");
     }
-    if palette_on && palette_want.is_none() {
+    if palette_want.is_none() {
         status.palette = problem(&wanted.palette, "invalid");
     }
-    if palette_on && voice_want.is_some() && voice_want == palette_want {
+    if voice_want.is_some() && voice_want == palette_want {
         voice_want = None;
         status.voice = problem(&wanted.voice, "taken");
     }
 
-    let palette_target = if palette_on { palette_want.or(palette_now) } else { None };
+    let palette_target = palette_want.or(palette_now);
     if let Some(p) = palette_now.filter(|p| Some(*p) != palette_target) {
         let _ = gs.unregister(p);
     }
@@ -151,7 +141,7 @@ pub fn apply(app: &tauri::AppHandle) -> Status {
     };
 
     let mut palette = palette_now.filter(|p| Some(*p) == palette_target);
-    if palette.is_none() && palette_on {
+    if palette.is_none() {
         palette = bind_palette(&[palette_target, palette_now, DEFAULT_PALETTE.parse().ok()], &mut status);
     }
 
@@ -172,14 +162,14 @@ pub fn apply(app: &tauri::AppHandle) -> Status {
         }
     }
 
-    crate::sidecar::log_line(&summary(palette.is_some(), voice.is_some(), wanted.voice_enabled, &status));
+    crate::sidecar::log_line(&summary(palette.is_some(), voice.is_some(), &status));
     if let Ok(mut b) = state.bound.lock() {
         *b = Bound { palette, voice };
     }
     status
 }
 
-fn summary(palette_bound: bool, voice_bound: bool, voice_enabled: bool, status: &Status) -> String {
+fn summary(palette_bound: bool, voice_bound: bool, status: &Status) -> String {
     let why = |p: &Option<Problem>| p.as_ref().map(|p| p.problem).unwrap_or("not registered");
     let palette = if palette_bound {
         match &status.palette {
@@ -191,8 +181,6 @@ fn summary(palette_bound: bool, voice_bound: bool, voice_enabled: bool, status: 
     };
     let voice = if voice_bound {
         "bound".to_string()
-    } else if !voice_enabled {
-        "off (voice is off)".to_string()
     } else {
         format!("NOT bound ({})", why(&status.voice))
     };
@@ -214,20 +202,20 @@ mod tests {
     #[test]
     fn summary_says_what_is_bound_and_why_not_without_the_keys() {
         let ok = Status::default();
-        assert_eq!(summary(true, true, true, &ok), "hotkeys: palette bound, voice bound");
-        assert_eq!(summary(true, false, false, &ok), "hotkeys: palette bound, voice off (voice is off)");
+        assert_eq!(summary(true, true, &ok), "hotkeys: palette bound, voice bound");
+        assert_eq!(summary(true, false, &ok), "hotkeys: palette bound, voice NOT bound (not registered)");
         let taken = Status { palette: None, voice: problem("Alt+Shift+J", "taken") };
-        let line = summary(true, false, true, &taken);
+        let line = summary(true, false, &taken);
         assert_eq!(line, "hotkeys: palette bound, voice NOT bound (taken)");
         assert!(!line.contains("Alt"));
         let fallback = Status { palette: problem("Alt+K", "taken"), voice: None };
-        assert_eq!(summary(true, true, true, &fallback), "hotkeys: palette bound to a fallback (wanted one taken), voice bound");
-        assert_eq!(summary(false, false, false, &fallback), "hotkeys: palette NOT bound (taken), voice off (voice is off)");
+        assert_eq!(summary(true, true, &fallback), "hotkeys: palette bound to a fallback (wanted one taken), voice bound");
+        assert_eq!(summary(false, false, &fallback), "hotkeys: palette NOT bound (taken), voice NOT bound (not registered)");
     }
 
     #[test]
     fn defaults_without_a_file_or_a_hotkeys_section() {
-        let d = Wanted { palette: DEFAULT_PALETTE.into(), voice: DEFAULT_VOICE.into(), voice_enabled: false };
+        let d = Wanted { palette: DEFAULT_PALETTE.into(), voice: DEFAULT_VOICE.into() };
         assert_eq!(wanted_from_json(None), d);
         assert_eq!(wanted_from_json(Some("{\"voice\":{}}")), d);
         assert_eq!(wanted_from_json(Some("not json")), d);
@@ -236,36 +224,25 @@ mod tests {
     #[test]
     fn takes_the_saved_hotkeys() {
         let w = wanted_from_json(Some(r#"{"hotkeys":{"palette":"Alt+K","voice":"Control+Alt+J"}}"#));
-        assert_eq!(w, Wanted { palette: "Alt+K".into(), voice: "Control+Alt+J".into(), voice_enabled: false });
+        assert_eq!(w, Wanted { palette: "Alt+K".into(), voice: "Control+Alt+J".into() });
     }
 
     #[test]
     fn reads_a_settings_file_the_daemon_wrote() {
         let w = wanted_from_json(Some(include_str!("../fixtures/settings-daemon-written.json")));
-        assert_eq!(w, Wanted { palette: "Alt+K".into(), voice: "PageUp".into(), voice_enabled: true });
+        assert_eq!(w, Wanted { palette: "Alt+K".into(), voice: "PageUp".into() });
         assert!(w.voice.parse::<Shortcut>().is_ok());
-        assert_eq!(plan(w.voice_enabled), (true, true));
     }
 
     #[test]
-    fn palette_hotkey_always_bound_voice_hotkey_while_voice_is_on() {
-        assert_eq!(plan(true), (true, true));
-        assert_eq!(plan(false), (true, false));
-    }
-
-    #[test]
-    fn main_way_never_changes_which_hotkeys_are_bound() {
+    fn neither_the_voice_switch_nor_the_main_way_changes_the_shortcuts() {
+        let both = Wanted { palette: "Alt+K".into(), voice: "Alt+J".into() };
         for usage in ["keyboard", "voice", "both"] {
-            let w = wanted_from_json(Some(&format!(r#"{{"usage":"{usage}","voice":{{"enabled":true}}}}"#)));
-            assert_eq!(plan(w.voice_enabled), (true, true), "{usage}");
+            for enabled in ["true", "false", "\"yes\""] {
+                let text = format!(r#"{{"usage":"{usage}","voice":{{"enabled":{enabled}}},"hotkeys":{{"palette":"Alt+K","voice":"Alt+J"}}}}"#);
+                assert_eq!(wanted_from_json(Some(&text)), both, "{text}");
+            }
         }
-    }
-
-    #[test]
-    fn reads_voice_enabled_default_off() {
-        assert!(!wanted_from_json(Some("{}")).voice_enabled);
-        assert!(!wanted_from_json(Some(r#"{"voice":{"enabled":"yes"}}"#)).voice_enabled);
-        assert!(wanted_from_json(Some(r#"{"voice":{"enabled":true}}"#)).voice_enabled);
     }
 
     #[test]
@@ -291,7 +268,7 @@ mod tests {
         let text = format!(r#"{{"hotkeys":{{"palette":1,"voice":"{long}"}}}}"#);
         assert_eq!(
             wanted_from_json(Some(&text)),
-            Wanted { palette: DEFAULT_PALETTE.into(), voice: DEFAULT_VOICE.into(), voice_enabled: false }
+            Wanted { palette: DEFAULT_PALETTE.into(), voice: DEFAULT_VOICE.into() }
         );
     }
 

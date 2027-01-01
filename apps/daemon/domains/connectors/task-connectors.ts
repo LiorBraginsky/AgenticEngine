@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { resultText } from "./connector-plane.js";
+import { resultText } from "./results.js";
 import { CALL_TIMEOUT_MS, shortReason, type ConnectorManager, type ConnectorTool } from "./manager.js";
 import { background } from "@agentic/kernel";
 import { qualifyToolName } from "./naming.js";
@@ -65,7 +65,7 @@ export class TaskConnectors {
     return this.store.list().flatMap((rec) => {
       if (!rec.enabled || this.manager.status(rec.id).status !== "ready") return [];
       const all = this.manager.cachedTools(rec.id) ?? [];
-      return all.filter((t) => t.modelVisible && chosenPolicy(rec, t.name) !== "off").map((t) => this.describe(rec, t, all));
+      return all.filter((t) => t.modelVisible && !t.conversationOnly && chosenPolicy(rec, t.name) !== "off").map((t) => this.describe(rec, t, all));
     });
   }
 
@@ -77,7 +77,7 @@ export class TaskConnectors {
     const rec = this.record(connectorKey);
     if (rec?.enabled !== true) return undefined;
     const all = this.manager.cachedTools(rec.id) ?? [];
-    const found = all.find((t) => t.name === tool);
+    const found = all.find((t) => t.name === tool && !t.conversationOnly);
     return found === undefined ? undefined : this.describe(rec, found, all);
   }
 

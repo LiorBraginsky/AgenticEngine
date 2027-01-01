@@ -33,15 +33,14 @@ export interface RunSessionOptions {
   trigger?: SessionStart["trigger"];
 }
 
-export function buildSessionStart(text: string, trigger: SessionStart["trigger"] = "user"): {
+export function buildSessionStart(text: string | undefined, trigger: SessionStart["trigger"] = "user"): {
   msg: SessionStart;
   clientSessionId: string;
 } {
   const clientSessionId = crypto.randomUUID();
   const msg: SessionStart = {
     type: "session_start",
-    trigger,
-    text,
+    ...(text === undefined ? { trigger: "external" as const } : { trigger, text }),
     client_session_id: clientSessionId,
   };
   return { msg, clientSessionId };

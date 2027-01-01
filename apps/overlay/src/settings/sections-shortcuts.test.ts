@@ -1,5 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { shortcutsSection, RECORDING_TEXT } from "./sections-shortcuts.js";
+import { SETTINGS } from "./index-of-settings.js";
+import { findSettings } from "./search.js";
 import { sampleView } from "./fixtures.test-util.js";
 import type { EngineSettings } from "./types.js";
 import type { Callbacks, UiState } from "./ui-types.js";
@@ -8,11 +10,11 @@ let host: HTMLElement | null = null;
 afterEach(() => { host?.remove(); host = null; });
 
 function mount(draft: EngineSettings, notes: UiState["hotkeyNotes"] = {}) {
-  const ui: UiState = { conn: "connected", saving: false, dirty: false, issues: [], toast: null, keyNotes: {}, hotkeyNotes: notes };
+  const ui: UiState = { conn: "connected", saving: false, dirty: false, issues: [], toast: null, hotkeyNotes: notes };
   const edits: EngineSettings[] = [];
   const cb: Callbacks = {
     edit: (m) => { const d = structuredClone(draft); m(d); edits.push(d); },
-    undo: () => undefined, discard: () => undefined, copy: () => undefined, storeKey: () => undefined,
+    undo: () => undefined, discard: () => undefined, copy: () => undefined,
   };
   host = document.createElement("div");
   document.body.appendChild(host);
@@ -26,6 +28,20 @@ test("shows both shortcuts with Mac symbols", () => {
   const m = mount(sampleView().settings);
   expect(m.button("palette").textContent).toBe("⌘⇧Space");
   expect(m.button("voice").textContent).toBe("⌥⇧Space");
+});
+
+test("each shortcut has the name it has in the first run and in the search; Voice only has no orb to call", () => {
+  const names = (draft: EngineSettings): (string | null)[] => [...mount(draft).host.querySelectorAll(".hotkey-name")].map((n) => n.textContent);
+  const { settings } = sampleView();
+  expect(names(settings)).toEqual(["Open the palette", "Call the orb"]);
+  expect(SETTINGS.filter((s) => s.id === "open-engine" || s.id === "talk-to-engine").map((s) => s.name)).toEqual(["Open the palette", "Call the orb"]);
+  host?.remove();
+  expect(names({ ...settings, presence: { ...settings.presence, mode: "voice-only" } })).toEqual(["Open the palette", "Talk to me"]);
+});
+
+test("the old names still find both shortcuts in the search", () => {
+  expect(findSettings("type to engine").map((s) => s.id)).toEqual(["open-engine"]);
+  expect(findSettings("talk to engine").map((s) => s.id)).toEqual(["talk-to-engine"]);
 });
 
 test("click, then press keys: the new shortcut goes into the draft", () => {
@@ -115,11 +131,11 @@ test("review: with shortcuts swapped by an older version, no reset puts both sho
   expect(m.host.querySelector("[data-hotkey-reset=voice]")).not.toBeNull();
 });
 
-test("with voice off, the voice shortcut says it is off (the shell does not take its keys from other apps)", () => {
+test("with voice off, the voice shortcut says so, next to a button for it", () => {
   const draft = { ...sampleView().settings, usage: "both" as const };
   draft.voice = { ...draft.voice, enabled: false };
   const m = mount(draft);
-  expect(m.host.querySelector("[data-hotkey-off=voice] .hint")?.textContent).toBe("Off while voice is off.");
+  expect(m.host.querySelector("[data-hotkey-off=voice] .hint")?.textContent).toBe("Voice is off.");
   expect(m.host.querySelector("[data-hotkey-off=palette]")).toBeNull();
 });
 
@@ -138,7 +154,7 @@ test("with voice off, the Talk row's button turns voice on; recording a Talk sho
   expect(r.edits.at(-1)?.voice.enabled).toBe(false);
   const after = mount(r.edits.at(-1)!);
   expect(after.button("voice").textContent).toBe("⌘P");
-  expect(after.host.querySelector("[data-hotkey-off=voice] .hint")?.textContent).toBe("Off while voice is off.");
+  expect(after.host.querySelector("[data-hotkey-off=voice] .hint")?.textContent).toBe("Voice is off.");
   expect(after.host.querySelector("[data-voice-on=voice]")).not.toBeNull();
   const w = mount(draft);
   w.button("palette").click();

@@ -6,7 +6,7 @@ export type TaskStatus = (typeof TASK_STATUSES)[number];
 export const TASK_FAILURES = ["key", "credit", "model", "context", "crashing", "connection"] as const;
 export type TaskFailure = (typeof TASK_FAILURES)[number];
 
-export const TASK_PAUSES = ["offline", "busy", "away", "limit"] as const;
+export const TASK_PAUSES = ["offline", "busy", "away", "limit", "files"] as const;
 export type TaskPause = (typeof TASK_PAUSES)[number];
 
 export const TASK_MODES = ["manual", "auto", "bypass"] as const;
@@ -54,10 +54,15 @@ export type TaskCard = z.infer<typeof TaskCard>;
 const TaskDoing = z.object({ tool: z.string(), target: z.string().nullable() });
 const TaskCost = z.object({ usd: z.number().nonnegative().nullable(), unknownCalls: z.number().int().nonnegative() });
 
+export const TaskModel = z.object({ ref: z.string().min(1), name: z.string(), service: z.string().nullable(), local: z.boolean() });
+export type TaskModel = z.infer<typeof TaskModel>;
+
 export const TaskRow = z.object({
   id: z.uuid(),
   title: z.string(),
   status: z.enum(TASK_STATUSES),
+  notAllowed: z.literal(true).optional(),
+  model: TaskModel.optional(),
   reason: z.enum(TASK_FAILURES).nullable(),
   retryAt: z.number().nullable(),
   pausedBy: z.enum(TASK_PAUSES).nullable().optional(),

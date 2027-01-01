@@ -1,3 +1,4 @@
+import { WORK_INTERRUPTED_TEXT } from "./unsaid.js";
 import { afterEach, expect, spyOn, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -8,7 +9,7 @@ import type { ModelClient, ModelEvent, ModelRequest } from "../models/index.js";
 import type { ProviderInput } from "./provider.js";
 import type { ApprovalGatePort, ConnectorToolPort, ConnectorToolSet } from "../connectors/index.js";
 import { CONNECTOR_CALLS_MAX_PER_TURN, CONNECTOR_TURN_BUDGET_MS } from "../connectors/index.js";
-import { PendingApprovals } from "../connectors/index.js";
+import { PendingApprovals, Work } from "../connectors/index.js";
 import { MEMORY_ACTIONS_MAX_PER_TURN, MEMORY_SEARCH_MAX_PER_TURN, MemoryActionPort } from "../memory/index.js";
 import { MemoryStore } from "../memory/index.js";
 import { WriteGate } from "../memory/index.js";
@@ -19,6 +20,12 @@ const DONE = (stop: "end" | "tool_use"): ModelEvent => ({ type: "done", stopReas
 const CALL = (id: string, name: string, input: unknown): ModelEvent => ({ type: "tool_call", call: { id, name, input } });
 const TEXT = (t: string): ModelEvent => ({ type: "text", delta: t });
 
+function cardAnswer(req: ModelRequest): ModelEvent[] | undefined {
+  if (!req.system?.startsWith("Engine showed the user a card")) return undefined;
+  const said = (JSON.parse(String((req.messages[0] as { content: string }).content)) as { user_said: string }).user_said;
+  return [TEXT(/^(так|yes)$/i.test(said) ? "yes" : /^no$/i.test(said) ? "No." : "unclear"), DONE("end")];
+}
+
 function scriptedModel(rounds: ModelEvent[][], tools = true) {
   const requests: ModelRequest[] = [];
   let i = 0;
@@ -26,6 +33,8 @@ function scriptedModel(rounds: ModelEvent[][], tools = true) {
     ref: { provider: "fake", model: "m" },
     capabilities: { tools, streaming: true, promptCaching: false },
     async *stream(req) {
+      const words = cardAnswer(req);
+      if (words !== undefined) return yield* words;
       requests.push(structuredClone(req));
       for (const e of rounds[Math.min(i++, rounds.length - 1)]!) yield e;
     },
@@ -185,15 +194,15 @@ test("(B) connector calls of one round run concurrently; memory calls stay seque
   }
 });
 
-test("a spoken approval run is charged to the turn's connector budget: later calls get only what is left, and its outcome reaches the model in the user message, marked untrusted", async () => {
+test("a spoken approval run lets the turn work longer than an ordinary one, and its outcome reaches the model in the user message, marked untrusted", async () => {
   let t = 1_000_000;
   const now = spyOn(Date, "now").mockImplementation(() => t);
   try {
     const timeouts: number[] = [];
     const gate: ApprovalGatePort = {
-      pending: new PendingApprovals(),
+      pending: new PendingApprovals(), work: new Work(), takeAnswered: () => undefined,
       run: async () => {
-        t += 15_000;
+        t += CONNECTOR_TURN_BUDGET_MS;
         return { ok: true, result: { content: [{ type: "text", text: "deleted" }] } };
       },
     };
@@ -217,7 +226,7 @@ test("a spoken approval run is charged to the turn's connector budget: later cal
     const r = await provider.advance(undefined, { ...START, text: "так" }, { threadId: "th" });
     expect(r.ok).toBe(true);
     expect(gate.pending.size).toBe(0);
-    expect(timeouts).toEqual([CONNECTOR_TURN_BUDGET_MS - 15_000]);
+    expect(timeouts).toEqual([30_000]);
     expect(requests[2]!.system ?? "").not.toContain("engine_note");
     const asked = requests[2]!.messages.at(-1)!;
     expect(asked.role).toBe("user");
@@ -234,7 +243,7 @@ test("a spoken approval run is charged to the turn's connector budget: later cal
 
 test("the untrusted outcome of a spoken approval is in that turn's model input only, never in the stored history or a later turn", async () => {
   const gate: ApprovalGatePort = {
-    pending: new PendingApprovals(),
+    pending: new PendingApprovals(), work: new Work(), takeAnswered: () => undefined,
     run: async () => ({ ok: true, result: { content: [{ type: "text", text: "marker-outcome" }] } }),
   };
   const port: ConnectorToolPort = { ...fakePort().port, approvals: gate };
@@ -257,7 +266,7 @@ test("the untrusted outcome of a spoken approval is in that turn's model input o
 });
 
 test("a failed turn drops the approval it asked for; a successful one makes it answerable", async () => {
-  const gate: ApprovalGatePort = { pending: new PendingApprovals(), run: async () => ({ ok: true, result: { content: [] } }) };
+  const gate: ApprovalGatePort = { pending: new PendingApprovals(), work: new Work(), takeAnswered: () => undefined, run: async () => ({ ok: true, result: { content: [] } }) };
   const port: ConnectorToolPort = { ...fakePort().port, approvals: gate };
   const failing = scriptedModel([[CALL("a1", "wx__delete", {}), DONE("tool_use")], [{ type: "error", kind: "unavailable", detail: "down" }]]);
   const err = spyOn(console, "error").mockImplementation(() => {});
@@ -276,7 +285,7 @@ test("a failed turn drops the approval it asked for; a successful one makes it a
 });
 
 test("a 'yes' said after words that rest on outside text does not approve an older card, and the card still waits", async () => {
-  const gate: ApprovalGatePort = { pending: new PendingApprovals(), run: async () => ({ ok: true, result: { content: [] } }) };
+  const gate: ApprovalGatePort = { pending: new PendingApprovals(), work: new Work(), takeAnswered: () => undefined, run: async () => ({ ok: true, result: { content: [] } }) };
   const run = spyOn(gate, "run");
   const approval = gate.pending.create({ threadId: "th", connectorId: "mail", connectorName: "Mail", toolName: "send", arguments: {} });
   gate.pending.markShown(approval.id);
@@ -289,7 +298,7 @@ test("a 'yes' said after words that rest on outside text does not approve an old
 });
 
 test("a button's question that reads like a yes does not approve a card, and neither does a yes said after it", async () => {
-  const gate: ApprovalGatePort = { pending: new PendingApprovals(), run: async () => ({ ok: true, result: { content: [] } }) };
+  const gate: ApprovalGatePort = { pending: new PendingApprovals(), work: new Work(), takeAnswered: () => undefined, run: async () => ({ ok: true, result: { content: [] } }) };
   const run = spyOn(gate, "run");
   const approval = gate.pending.create({ threadId: "th", connectorId: "mail", connectorName: "Mail", toolName: "send", arguments: {} });
   gate.pending.markShown(approval.id);
@@ -304,7 +313,7 @@ test("a button's question that reads like a yes does not approve a card, and nei
 test("a spoken 'yes' to a shown approval card, then the user goes on: nothing runs and the card still waits", async () => {
   let runs = 0;
   const gate: ApprovalGatePort = {
-    pending: new PendingApprovals(),
+    pending: new PendingApprovals(), work: new Work(), takeAnswered: () => undefined,
     run: async () => {
       runs++;
       return { ok: true, result: { content: [] } };
@@ -331,6 +340,127 @@ test("a spoken 'yes' to a shown approval card, then the user goes on: nothing ru
   expect(runs).toBe(1);
 });
 
+type Answered = NonNullable<ReturnType<ApprovalGatePort["takeAnswered"]>>;
+function atWork(rounds: ModelEvent[][], answered?: Answered["kind"], wentOut = false) {
+  const plan = { name: "do_steps", inputSchema: { type: "object" }, readOnly: false, modelVisible: true, runsSteps: true as const, policy: "ask" as const };
+  const final = { name: "press_final", step: "last" as const, inputSchema: { type: "object" }, readOnly: false, destructive: true as const, modelVisible: true, policy: "ask" as const };
+  const tool = { step: "any" as const, name: "press", inputSchema: { type: "object" }, readOnly: false, modelVisible: true, policy: "ask" as const };
+  const sets: ConnectorToolSet[] = [{ connectorId: "mac", connectorName: "Control this Mac", wholeWork: { ask: "Let Engine control this Mac?", note: "" }, tools: [tool, final, plan] }];
+  const work = new Work();
+  work.allow("th", "mac", undefined);
+  const approval = new PendingApprovals().create({ threadId: "th", connectorId: "mac", connectorName: "Control this Mac", toolName: "press_final", arguments: {} });
+  const done: Answered | undefined = answered && { kind: answered, approval, note: "{}" };
+  const gate: ApprovalGatePort = { pending: new PendingApprovals(), work, takeAnswered: () => done, judge: async () => ({ does: "sends", place: undefined, seen: "" }), run: async () => ({ ok: true, result: { content: [{ type: "text", text: "Pressed." }], isError: false, _meta: { engine: { same_page: false, went_out: wentOut } } } }) };
+  const { client, requests } = scriptedModel(rounds);
+  const said: string[] = [];
+  const answer = createLlmAgentProvider({ id: "llm", model: client, connectorToolPort: { ...fakePort(sets).port, approvals: gate } })
+    .advance(undefined, answered ? { type: "session_start", trigger: "external", client_session_id: "c" } : START, { threadId: "th", onReplyText: (ev) => said.push(ev.type === "delta" ? ev.text : ev.type) })
+    .finally(() => work.end());
+  return { said, requests, answer };
+}
+const PRESS = (id: string): ModelEvent => CALL(id, "mac__press", {});
+
+test("while Engine works in the user's apps only the words before the first step and the result are said, not the ones between steps", async () => {
+  const { said, requests, answer } = atWork([
+    [TEXT("I will do it."), PRESS("1"), DONE("tool_use")],
+    [TEXT("Now I press "), TEXT("the next one."), PRESS("2"), DONE("tool_use")],
+    [TEXT("It is "), TEXT("done."), DONE("end")],
+  ]);
+  const r = await answer;
+  expect(said).toEqual(["I will do it.", "round_end", "round_end", "It is done.", "round_end", "done"]);
+  expect(r.ok && r.finalText).toBe("It is done.");
+  expect(JSON.stringify(requests[1]!.messages.at(-1))).toContain("call the next tool without a word");
+  expect(JSON.stringify(requests[1]!.messages.at(-1))).toContain("tell in a few words the result");
+  expect(requests[0]!.tools!.find((t) => t.name === "mac__press")!.description).toStartWith("[Control this Mac] Call it at once, without a word before it.");
+});
+
+test("when a plan's message is seen sent, the words given for the end are said and the model is not asked again", async () => {
+  const PLAN = (id: string): ModelEvent => CALL(id, "mac__do_steps", { steps: [{ tool: "press_final" }], then_say: "It is sent." });
+  const ready = atWork([[TEXT("I write it."), PLAN("1"), DONE("tool_use")]], undefined, true);
+  const r = await ready.answer;
+  expect(ready.said).toEqual(["I write it.", "round_end", "It is sent.", "round_end", "done"]);
+  expect(r.ok && r.finalText).toBe("It is sent.");
+  expect(ready.requests).toHaveLength(1);
+  const unseen = atWork([[PLAN("1"), DONE("tool_use")], [TEXT("Look at the window."), DONE("end")]]);
+  expect((await unseen.answer)).toMatchObject({ ok: true, finalText: "Look at the window." });
+  const more = atWork([[PLAN("1"), CALL("2", "elsewhere", {}), DONE("tool_use")], [CALL("3", "elsewhere", {}), DONE("tool_use")], [TEXT("Both done."), DONE("end")]], undefined, true);
+  expect((await more.answer)).toMatchObject({ ok: true, finalText: "Both done." });
+});
+
+test("when nothing is said after the last step, the model is asked once more for the result, without tools", async () => {
+  const { said, requests, answer } = atWork([[TEXT("Now I press Send."), PRESS("1"), DONE("tool_use")], [DONE("end")], [TEXT("It is sent."), DONE("end")]]);
+  const r = await answer;
+  expect(said).toEqual(["Now I press Send.", "round_end", "It is sent.", "round_end", "done"]);
+  expect(r.ok && r.finalText).toBe("It is sent.");
+  expect(requests.map((q) => q.toolChoice)).toStrictEqual([undefined, undefined, "none"]);
+});
+
+for (const nothing of ["0", "\n"]) {
+  test(`a last reply of ${JSON.stringify(nothing)} is not said: the model is asked once more, and told that its tools have run`, async () => {
+    const { said, requests, answer } = atWork([[PRESS("1"), DONE("tool_use")], [TEXT(nothing), DONE("end")], [TEXT("It is sent."), DONE("end")]]);
+    const r = await answer;
+    expect(said).toEqual(["round_end", "It is sent.", "round_end", "done"]);
+    expect(r.ok && r.finalText).toBe("It is sent.");
+    expect(JSON.stringify(requests[2]!.messages.at(-1))).toContain("do not repeat a call");
+  });
+}
+
+test("when nothing is ever said about the work, the person is told to check the window, not to try again", async () => {
+  const { answer } = atWork([[PRESS("1"), DONE("tool_use")], [DONE("end")], [DONE("end")]]);
+  const r = await answer;
+  expect(r.ok && r.finalText).toBe(WORK_INTERRUPTED_TEXT);
+});
+
+test("the result said together with the last step is not lost when nothing comes after it", async () => {
+  const { said, answer } = atWork([
+    [PRESS("1"), DONE("tool_use")],
+    [TEXT("It is done."), PRESS("2"), DONE("tool_use")],
+    [DONE("end")],
+  ]);
+  const r = await answer;
+  expect(said).toEqual(["round_end", "round_end", "It is done.", "round_end", "done"]);
+  expect(r.ok && r.finalText).toBe("It is done.");
+});
+
+const OUT: ModelEvent = { type: "error", kind: "unavailable", detail: "late" };
+
+for (const [when, rounds] of [
+  ["in the middle of the work", [[PRESS("1"), DONE("tool_use")], [TEXT("The order is placed."), PRESS("2"), DONE("tool_use")], [OUT]]],
+  ["when the result is asked for once more", [[PRESS("1"), DONE("tool_use")], [DONE("end")], [OUT]]],
+] satisfies [string, ModelEvent[][]][]) {
+  test(`a model that fails ${when} does not lose what was done: the person is told aloud and the turn is kept`, async () => {
+    const { said, answer } = atWork(rounds);
+    const r = await answer;
+    expect(r.ok && r.finalText).toBe(WORK_INTERRUPTED_TEXT);
+    expect(said.slice(-3)).toStrictEqual([WORK_INTERRUPTED_TEXT, "round_end", "done"]);
+    expect(JSON.stringify(r.nextState?.messages)).toContain("press");
+  });
+}
+
+for (const kind of ["ran", "failed"] as const) {
+  test(`a model that fails right after an allowed press that ${kind} does not lose that it was allowed`, async () => {
+    const r = await atWork([[OUT]], kind).answer;
+    expect(r.ok && r.finalText).toBe(WORK_INTERRUPTED_TEXT);
+    expect(JSON.stringify(r.nextState?.messages)).toContain("press_final");
+  });
+}
+
+test("a model that fails before the first step is a plain failure", async () => {
+  expect((await atWork([[OUT]]).answer).ok).toBe(false);
+});
+
+test("a task the user asks to hear about while a card waits is answered on its own, not as an answer to the card", async () => {
+  const gate: ApprovalGatePort = { pending: new PendingApprovals(), work: new Work(), takeAnswered: () => undefined, run: async () => ({ ok: true, result: { content: [] } }) };
+  const approval = gate.pending.create({ threadId: "th", connectorId: "mail", connectorName: "Mail", toolName: "send", arguments: {} });
+  gate.pending.markShown(approval.id);
+  const { client, requests } = scriptedModel([[TEXT("It found two trips."), DONE("end")]]);
+  const provider = createLlmAgentProvider({ id: "llm", model: client, connectorToolPort: { ...fakePort().port, approvals: gate } });
+  const r = await provider.advance(undefined, { type: "session_start", trigger: "external", text: "Find a trip", client_session_id: "c" }, { threadId: "th" });
+  expect(r.ok && r.finalText).toBe("It found two trips.");
+  expect(requests[0]!.messages.at(-1)).toStrictEqual({ role: "user", content: "Find a trip" });
+  expect(gate.pending.forThread("th").map((a) => a.id)).toStrictEqual([approval.id]);
+});
+
 test("before the phrase is kept, only a connector tool marked as reading and allowed to run by itself starts; unmarked, destructive and asking ones wait", async () => {
   const tool = (name: string, more: Partial<ConnectorToolSet["tools"][number]>): ConnectorToolSet["tools"][number] => ({ name, inputSchema: { type: "object" }, readOnly: true, modelVisible: true, policy: "auto", ...more });
   const sets: ConnectorToolSet[] = [
@@ -343,7 +473,7 @@ test("before the phrase is kept, only a connector tool marked as reading and all
     const { client } = scriptedModel([[CALL("t", `wx__${name}`, {}), DONE("tool_use")], [TEXT("Ok."), DONE("end")]]);
     let decide: (kept: boolean) => void = () => undefined;
     const window = new Promise<boolean>((r) => (decide = r));
-    const connectors: ConnectorToolPort = { ...port, approvals: { pending, run: async () => ({ ok: true, result: { content: [] } }) } };
+    const connectors: ConnectorToolPort = { ...port, approvals: { pending, work: new Work(), takeAnswered: () => undefined, run: async () => ({ ok: true, result: { content: [] } }) } };
     const done = createLlmAgentProvider({ id: "llm", model: client, connectorToolPort: connectors }).advance(undefined, START, { threadId: "th", turnKept: () => window });
     for (let i = 0; i < 50; i++) await Promise.resolve();
     expect([name, calls]).toStrictEqual([name, starts ? ["get"] : []]);

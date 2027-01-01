@@ -18,12 +18,15 @@ import { OFFLINE_TITLE, type StatusVariant } from "./widgets/status.js";
 const OFFLINE_CARD_MS = 12_000;
 import { createPalette } from "./palette/palette.js";
 import { createDaemonFeed } from "./conversation/daemon-feed.js";
+import { controlsNow, stopWork, untilFree } from "./conversation/go-on.js";
 import { forgetFact } from "./memory/memory-write.js";
 import { joinMarkers } from "./conversation/feed-markers.js";
 import { ritualMarkers } from "./rituals/feed-markers.js";
 import { mountVoice, type MountedVoice } from "./voice/mount.js";
 import { engineVoiceOn } from "./voice/auto-enable.js";
 import { mountQuickVoice, type QuickVoice } from "./voice/quick-voice-mount.js";
+import { turnVoiceOn } from "./voice/voice-off.js";
+import { downloadSize, downloadWords } from "./voice/voice-missing.js";
 import { initialPresence, presenceView, reducePresence, type PresenceEvent } from "./presence/state.js";
 import { isContent, isPassing, type RenderMode } from "./widgets/dismiss-policy.js";
 import { answerInline, outcomeInline, shownInPill } from "./palette/routing.js";
@@ -33,11 +36,10 @@ import { EV_PRESENCE, EV_PRESENCE_LEVEL, EV_PRESENCE_PREF, parsePresenceEvent, p
 import { createLevelDriver, createLevelRoute, rafClock } from "./presence/level.js";
 import { PresenceSync, readEnginePresence, writeEnginePresence } from "./presence/engine-sync.js";
 import { EV_CONVERSATION_RESET } from "./widgets/conversation.js";
-import { EV_CANCEL, EV_OPEN_MODELS, EV_RESULT, EV_SHOW, EV_SHOW_APP, EV_SHOW_LOADER, EV_SHOW_STATUS, EV_SHOW_TEXT, EV_TEXT_DISMISS, modelsSection, type ModelsSection, WIDGET_LABEL } from "./widgets/events.js";
+import { EV_CANCEL, EV_CARD_ALLOWED, EV_OPEN_MODELS, EV_RESULT, EV_SHOW, EV_SHOW_APP, EV_SHOW_LOADER, EV_SHOW_STATUS, EV_SHOW_TEXT, EV_TEXT_DISMISS, modelsSection, type ModelsSection, WIDGET_LABEL } from "./widgets/events.js";
 import { createWidgetWindow } from "./widgets/window.js";
 import { EV_ONBOARDING_DONE } from "./onboarding/onboarding.js";
 import { watchOnboardingOpen } from "./onboarding/open-state.js";
-import { openMainWay, parseMainWay } from "./onboarding/usage.js";
 import { saveChosenUsage } from "./onboarding/usage-saver.js";
 import { createSerial, goOnThisMonth } from "./settings/api.js";
 import { applyTheme, icon } from "./ui/ds.js";
@@ -90,7 +92,7 @@ const palette = createPalette(getElement<HTMLElement>("palette-host"), {
   memoryActions: { undo: async (factId) => ["ok", "stale"].includes((await forgetFact(memoryApi, factId)).kind), openLink: (url) => background(openLink(memoryApi, url), "main") },
   markers: joinMarkers(ritualMarkers(() => ritualsApi.view()), tasksSide.markers),
   memory: (exit) => createPaletteMemory({ api: memoryApi, exit, hostKey: (e) => hostKey(e), markers: ritualMarkers(() => ritualsApi.view()),
-    openWindow: () => openOutside("memory") }),
+    openWindow: () => openOutside("memory"), openSettings: () => openOutside("settings") }),
   onAsk: (text) => background(submitText(text), "main"),
   onCommand: (id) => {
     switch (id) {
@@ -107,6 +109,7 @@ const palette = createPalette(getElement<HTMLElement>("palette-host"), {
   onCopy: (text) => { navigator.clipboard.writeText(text).catch(() => {}); },
   talkingToClaudeCode: () => voiceRef.current?.target === "claude_code",
   busy: () => inFlight,
+  control: { active: () => controlsNow(memoryApi), stop: () => stopWork(memoryApi) },
 });
 const input = palette.input;
 let orbHandle: WebviewWindow | null = null;
@@ -142,7 +145,7 @@ function paintPalettePresence(): void {
 function palettePresenceEvent(event: PresenceEvent): void {
   palettePresence = reducePresence(palettePresence, event, Date.now());
   paintPalettePresence();
-  if (palettePresence.state === "thinking") paletteTick ??= setInterval(paintPalettePresence, 1000);
+  if (palettePresence.state === "thinking") paletteTick ??= setInterval(() => { paintPalettePresence(); if (paletteVisible) palette.lookAtControl(); }, 1000);
   else if (paletteTick !== undefined) { clearInterval(paletteTick); paletteTick = undefined; }
 }
 
@@ -173,6 +176,8 @@ background(listen("panel-hidden", () => {
   if (voiceRef.current?.active === true) voiceRef.current.stop();
   markPaletteHidden();
   quick?.paletteHidden();
+  const unseen = () => inFlight && !paletteVisible && lastRenderKind === undefined;
+  if (unseen()) background(controlsNow(memoryApi).then((on) => { if (on && unseen()) showLoader(undefined, true); }), "main");
 }), "main");
 const POP_TO_ROOT_MS = 90_000;
 
@@ -190,7 +195,7 @@ const presenceSync = new PresenceSync({
   },
 });
 
-const usageStored = saveChosenUsage(settingsApi, settingsWrite);
+saveChosenUsage(settingsApi, settingsWrite);
 background(listen<unknown>(EV_PRESENCE_PREF, (event) => {
   const p = parsePresencePref(event.payload);
   const fromEngine = (event.payload as { source?: unknown } | null)?.source === "engine";
@@ -288,6 +293,16 @@ setInterval(() => {
 }, RITUALS_POLL_MS);
 
 let inFlight = false;
+function turnSettled(): void {
+  inFlight = false;
+  activeCtx = undefined;
+  pickerSettled = false;
+}
+function showLoader(prompt: string | undefined, goesOn: boolean): void {
+  lastRenderKind = "loader";
+  emitTo(WIDGET_LABEL, EV_SHOW_LOADER, { prompt, goesOn }).catch(() => {});
+  widgetWindow.show().catch(() => {});
+}
 
 const hideScheduler = new HideScheduler();
 const closeScheduler = createHeldClose({ held: () => palette.asking() });
@@ -303,6 +318,7 @@ function closeAfterReply(): void {
 let sessionToken = 0;
 
 function hostKey(e: KeyboardEvent): boolean {
+  if (e.key === "Escape" && inFlight) background(stopWork(memoryApi), "main");
   if (e.key === "Escape" && voiceRef.current?.active === true) {
     voiceRef.current.stop();
     e.preventDefault();
@@ -318,13 +334,13 @@ input.addEventListener("keydown", (e: KeyboardEvent) => {
 document.addEventListener("pointerdown", () => closeScheduler.cancelPending());
 
 function submitText(
-  raw: string,
+  raw: string | undefined,
   onSent?: (clientSessionId: string) => void,
   spoken = false, trigger: "user" | "external" = "user",
 ): Promise<string | undefined> {
   if (inFlight) return Promise.resolve(undefined);
-  const text = raw.trim();
-  if (!text) return Promise.resolve(undefined);
+  const text = raw?.trim();
+  if (text === "") return Promise.resolve(undefined);
 
   if (lastRenderKind !== undefined) {
     widgetWindow.hide().catch(() => {});
@@ -345,7 +361,7 @@ function submitText(
       pillVisible: quick?.isPill === true && voiceRef.current?.active === true,
       widgetKind: lastRenderKind,
     });
-  if (viaPalette) palette.requestStarted(text, spoken); else palette.turnStartedElsewhere();
+  if (viaPalette) palette.requestStarted(text, spoken || text === undefined); else palette.turnStartedElsewhere();
 
   let shown: string | undefined;
   let recorded = false;
@@ -382,9 +398,7 @@ function submitText(
       palettePresenceEvent({ type: "request-sent" });
       if (viaPalette) return;
       if (inPill()) return;
-      lastRenderKind = "loader";
-      emitTo(WIDGET_LABEL, EV_SHOW_LOADER, { prompt: text }).catch(() => {});
-      widgetWindow.show().catch(() => {});
+      showLoader(text, text === undefined);
     },
   })
     .then((result) => {
@@ -398,9 +412,7 @@ function submitText(
         palette.failed(endStatus?.message ?? "No answer this time. Try again.", fixIn && (() => openOutside("settings", fixIn)));
       }
       if (outcomeInline(route())) {
-        inFlight = false;
-        activeCtx = undefined;
-        pickerSettled = false;
+        turnSettled();
         return;
       }
       if (
@@ -412,17 +424,13 @@ function submitText(
         widgetWindow.show().catch(() => {});
         hideScheduler.scheduleHide(endStatus.ms, () => { widgetWindow.hide().catch(() => {}); });
         hidePanel().catch(() => {});
-        inFlight = false;
-        activeCtx = undefined;
-        pickerSettled = false;
+        turnSettled();
         return;
       }
 
       if (isContent(lastRenderKind)) {
         hidePanel().catch(() => {});
-        inFlight = false;
-        activeCtx = undefined;
-        pickerSettled = false;
+        turnSettled();
       } else if (lastRenderKind === "picker") {
         const myToken = sessionToken;
         hideScheduler.scheduleHide(1200, () => {
@@ -430,9 +438,7 @@ function submitText(
           hidePanel().catch(() => {});
           widgetWindow.hide().catch(() => {});
           input.value = "";
-          inFlight = false;
-          activeCtx = undefined;
-          pickerSettled = false;
+          turnSettled();
           lastRenderKind = undefined;
         });
       } else {
@@ -442,9 +448,7 @@ function submitText(
           emitTo(WIDGET_LABEL, EV_PRESENCE, { type: "content-shown" }).catch(() => {});
           lastRenderKind = undefined;
         }
-        inFlight = false;
-        activeCtx = undefined;
-        pickerSettled = false;
+        turnSettled();
       }
     })
     .catch((err: unknown) => {
@@ -477,9 +481,7 @@ function submitText(
           hideScheduler.scheduleHide(isOffline ? OFFLINE_CARD_MS : 2000, () => { widgetWindow.hide().catch(() => {}); });
         }
       }
-      inFlight = false;
-      activeCtx = undefined;
-      pickerSettled = false;
+      turnSettled();
     })
     .then(() => { background(ruleNotes.check(), "main"); return shown; });
 }
@@ -500,6 +502,7 @@ window.addEventListener("blur", () => {
   hidePanel().catch(() => {});
 });
 
+background(listen(EV_CARD_ALLOWED, () => background(untilFree(() => inFlight).then((free) => (free ? submitText(undefined, undefined, voiceRef.current?.active === true) : undefined)), "main")), "main");
 const voiceButton = document.createElement("button");
 voiceButton.id = "voice-toggle";
 voiceButton.type = "button";
@@ -519,14 +522,11 @@ voiceRef.current = mountVoice({
   label: voiceLabel,
   token: authToken,
   askBrain: async (text, onSent, asked) => {
-    const deadline = Date.now() + 35_000;
-    while (inFlight && Date.now() < deadline) await new Promise((r) => setTimeout(r, 100));
-    if (inFlight) return undefined;
-    return submitText(text, onSent, true, asked === true ? "external" : "user");
+    return (await untilFree(() => inFlight)) ? submitText(text, onSent, true, asked === true ? "external" : "user") : undefined;
   },
   onStateChange: (state, detail, active) => quick?.voiceState(state, detail, active),
   onCaption: (ev) => quick?.caption(ev),
-  onLevel: pushPaletteLevel, voiceOn: () => engineVoiceOn(settingsApi), onFallback: (model) => background(ruleNotes.voiceFallback(model), "main"),
+  onLevel: pushPaletteLevel, voiceOn: () => engineVoiceOn(settingsApi), downloadWords: () => downloadWords(settingsApi), onFallback: (model) => background(ruleNotes.voiceFallback(model), "main"),
 });
 let appearance: AppearancePref = getAppearance(localStorage);
 let appearanceGen = 0;
@@ -545,7 +545,7 @@ background(listen<unknown>(EV_APPEARANCE_PREF, (event) => {
 }), "main");
 const pillWrites = createSerial();
 quick = mountQuickVoice({
-  voice: () => voiceRef.current,
+  voice: () => voiceRef.current, turnVoiceOn: () => settingsWrite(() => turnVoiceOn(settingsApi)), downloadSize: () => downloadSize(settingsApi),
   pref: presencePref,
   orb: cornerOrb,
   onCollapsed: () => {
@@ -591,9 +591,7 @@ async function openPaletteForCard(): Promise<boolean> {
   cornerOrb.show();
   return true;
 }
-background(listen<unknown>(EV_ONBOARDING_DONE, (event) => {
-  const way = parseMainWay((event.payload as { way?: unknown } | null)?.way);
-  if (way === undefined) return;
-  noteEvent(invoke, way === "voice" ? "onboarding-done-talk" : "onboarding-done-type");
-  openMainWay(way, usageStored(), { voice: () => quick?.open(), keyboard: () => background(openPaletteForCard(), "main") });
+background(listen(EV_ONBOARDING_DONE, () => {
+  noteEvent(invoke, "onboarding-done");
+  background(openPaletteForCard(), "main");
 }), "main");

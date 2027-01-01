@@ -146,6 +146,7 @@ describe("offer", () => {
     const q = new Proactivity({ settings, signals: { read: async () => { reads++; return allClear(); } }, voice, now: () => time.now, setTimer: time.set, clearTimer: time.clear });
     settings.value.proactivity.speakFirst = "never";
     expect(await q.offer(offer())).toEqual({ delivered: "card", reason: "level" });
+    expect(q.list(null, 0).items[0]?.why).toContain("Speak first is off (Settings → Voice and language)");
     expect(reads).toBe(0);
     await q.status();
     expect(reads).toBe(1);

@@ -1,0 +1,367 @@
+import { button, pressRow, status } from "../ui/index.js";
+import type { SettingsApiDeps } from "./api.js";
+import { CUSTOM_ENDPOINT } from "./custom-server.js";
+import { dataLine, dataOf } from "./data-line.js";
+import { accountOf, dataConditionOf, dataNotice, termsNote, TROUBLE_NAMES, typedNotice } from "./data-notice.js";
+import type { RetentionWatch } from "./data-retention.js";
+import { block, field, h, keeper, refill, setting } from "./dom.js";
+import { isKeylessServer, KEY_PROBLEMS, keyItem, LOCAL, macServers, NEW_SERVER, sentItem, serverNameOf, serverPageId, serviceAt, serviceItem, serviceMark, usesLocal } from "./model-service.js";
+import { newServerForm } from "./new-server-form.js";
+import { myModels } from "./my-models.js";
+import type { OneKey } from "./one-key-row.js";
+import type { PageId } from "./page-list.js";
+import type { PageItem } from "./tabs.js";
+import { mountProviderSetup, optionFor, type ProviderSetup, type SetupWay } from "./provider-setup.js";
+import { parseRef } from "./refs.js";
+import type { KeyTrouble } from "./remote-models.js";
+import { createServerCard } from "./server-card.js";
+import { answersAfter, answersInstead, beforeKey, isVoicePage, planUse, serviceIn, whatItGets } from "./service-offer.js";
+import type { EngineSettings, KeyStatus, SettingsView } from "./types.js";
+import type { Callbacks } from "./ui-types.js";
+import { createVoiceServicePage } from "./voice-service-page.js";
+
+export type ServicePart = "service" | "service-key" | "service-data";
+
+const TERMINAL = "Keys are stored in the macOS Keychain, never in files. Run the command in Terminal to add one, then restart the engine.";
+const ROW_MARK = 22;
+const SWITCHES: readonly string[] = ["local", "custom", "sign-in", "remote"];
+
+export interface ServicePageDeps {
+  api: SettingsApiDeps;
+  oneKey: Pick<OneKey, "draw" | "known" | "hasServices" | "reload">;
+  retention: RetentionWatch;
+  macModels: HTMLElement;
+  open(page: PageId, item?: PageItem): void;
+  rename(page: PageId, item: PageItem): void;
+  onKeys(keys: KeyStatus[]): void;
+  onSaved(): void;
+  draft(): EngineSettings | null;
+  flush(): Promise<boolean>;
+}
+
+export interface ServicePage {
+  show(part: ServicePart, view: SettingsView, cb: Pick<Callbacks, "copy" | "edit" | "voice">): HTMLElement;
+  open(part: ServicePart, item?: PageItem): void;
+  leave(part: ServicePart): void;
+  refresh(): void;
+  saved(settings: EngineSettings): void;
+  current(): string | undefined;
+}
+
+interface At {
+  part: ServicePart;
+  id: string;
+}
+
+interface Done {
+  id: string;
+  choice: string;
+  isChange: boolean;
+  isUnchecked: boolean;
+  trouble: KeyTrouble["kind"] | undefined;
+}
+
+export function createServicePage({ api, oneKey, retention, macModels, open: openPage, rename, onKeys, onSaved, draft, flush }: ServicePageDeps): ServicePage {
+  const bodies: Readonly<Record<ServicePart, HTMLElement>> = { service: h("div", { className: "st-page" }), "service-key": h("div", { className: "st-page" }), "service-data": h("div", { className: "st-page" }) };
+  const form = h("section", { className: "card sp-form" });
+  const once = keeper();
+  let onStep = (): void => undefined;
+  let view: SettingsView | undefined;
+  let cb: Pick<Callbacks, "copy" | "edit" | "voice"> | undefined;
+  let at: At | undefined;
+  let isWaiting = false;
+  let isSettingUpMac = false;
+  let done: Done | undefined;
+  let visit = 0;
+  const renamed = new Map<string, string>();
+
+  const troubleOf = (provider: string): KeyTrouble["kind"] | undefined => retention.stateOf(provider).trouble?.kind;
+  const isRunning = (): boolean => setup.busy() || setup.screen() === "working";
+  const keyFor = (v: SettingsView, id: string): KeyStatus | undefined => v.status.keys.find((k) => k.provider === id);
+  const hasKey = (v: SettingsView, id: string): boolean => (keyFor(v, id)?.state ?? "missing") !== "missing";
+  const isKeyless = (v: SettingsView, id: string): boolean => id !== CUSTOM_ENDPOINT && isKeylessServer(v, id);
+  const isVoice = (v: SettingsView, id: string): boolean => isVoicePage(oneKey.known(v), id);
+  const hasForm = (v: SettingsView, { part, id }: At): boolean =>
+    part === "service-data" || isVoice(v, id) || id === NEW_SERVER || isKeyless(v, id) ? false : id === LOCAL ? isSettingUpMac : id === CUSTOM_ENDPOINT || (v.keyEntry === true && (part === "service-key" || !hasKey(v, id)));
+
+  function start(): void {
+    if (view === undefined || at === undefined) return;
+    if (isRunning()) {
+      isWaiting = true;
+      return draw();
+    }
+    isWaiting = false;
+    setup.reset();
+    isSettingUpMac = at.id === LOCAL && !usesLocal(view);
+    draw();
+    (isVoice(view, at.id) || at.id === NEW_SERVER ? bodies[at.part] : form).querySelector("input")?.focus();
+  }
+
+  function onScreen(): void {
+    if (isWaiting && !isRunning()) start();
+    else draw();
+  }
+
+  function onDone(choice: string): void {
+    onSaved();
+    if (view === undefined || at === undefined) return;
+    const { id, part } = at;
+    const isHere = id === choice || optionFor(view, id)?.ways?.some((w) => w.choice === choice) === true;
+    if (!isHere || !hasKey(view, id)) return;
+    const isChange = part === "service-key";
+    done = { id, choice, isChange, isUnchecked: setup.unchecked() === choice, trouble: setup.troubleOf(choice) };
+    if (isChange) openPage("service", serviceItem(view, id));
+    else draw();
+    bodies.service.querySelector<HTMLElement>('[data-note="connected"]')?.focus();
+  }
+
+  function doneText(v: SettingsView, now: Done): string {
+    const { id, choice, isChange, isUnchecked } = now;
+    const saved = isUnchecked ? `The key is saved, but Engine could not check it with ${serviceAt(v, id).name} just now.` : isChange ? "✓ New key saved." : "✓ Connected.";
+    if (isChange) return saved;
+    if (troubleOf(choice) !== undefined) now.trouble = undefined;
+    const known = (provider: string): KeyTrouble["kind"] | undefined => troubleOf(provider) ?? (provider === choice ? now.trouble : undefined);
+    return `${saved} ${answersAfter(v, choice, { isUnchecked, troubleOf: known })}`.trim();
+  }
+
+  function doneNote(v: SettingsView, id: string): HTMLElement | null {
+    if (done?.id !== id) return null;
+    const { choice, isChange, isUnchecked } = done;
+    const note = once("done", [id, choice, isChange, isUnchecked], () => h("p", { className: isUnchecked ? "warn" : "vm-ok", attrs: { role: "status", tabindex: "-1", "data-note": "connected" } }));
+    const text = doneText(v, done);
+    if (note.textContent !== text) {
+      note.style.minHeight = `${note.getBoundingClientRect().height}px`;
+      note.textContent = text;
+    }
+    return note;
+  }
+
+  const planBlock = (way: SetupWay, name: string): HTMLElement => once("plan", [way, name], () => {
+    const press = way.inUse || way.disabled ? h("span", { className: "hint", text: way.inUse ? "In use" : "Soon" }) : button("Sign in", { onClick: () => setup.open(way.choice), attrs: { name: "sign-in" } });
+    return setting("services", block("Or use your plan", [h("div", { className: "field" }, [
+      h("span", { className: "field-text" }, [h("span", { className: "field-label", text: `Sign in with ${name}` }), h("span", { className: "hint", text: "No key needed" })]), press,
+    ])]));
+  });
+
+  function before(v: SettingsView, id: string): HTMLElement {
+    const { lines } = beforeKey(oneKey.known(v), id, troubleOf);
+    return once("before", [id, lines], () => h("div", { className: "sp-changes hint", attrs: { "data-note": "changes" } }, lines.map((text) => h("p", { text }))));
+  }
+
+  function dataRow(v: SettingsView, id: string): HTMLElement | null {
+    const of = dataOf(oneKey.known(v), id, retention.stateOf(id), oneKey.hasServices());
+    if (of === undefined) return null;
+    return once("data", [id, of], () => setting("services", dataLine({ ...of, id, api, onSent: () => openPage("service-data", sentItem(v, id, serviceIn(oneKey.known(v), id))) })));
+  }
+
+  const said = (title: string, text: Node): HTMLElement =>
+    h("div", { className: "field" }, [h("div", { className: "field-text" }, [h("span", { className: "field-label", text: title }), text])]);
+
+  function sentParts(v: SettingsView, id: string): HTMLElement[] {
+    const { facts, terms } = whatItGets(oneKey.known(v), id, troubleOf);
+    const plan = planUse(v, id);
+    const [condition, state] = [plan === "alone" ? undefined : dataConditionOf(v, id), retention.stateOf(id)];
+    const ofKey = (label: string): string => (plan === "with key" && label === serviceAt(v, id).name ? " with your key" : "");
+    return [once("sent", [id, facts, terms, condition, state, plan, hasKey(v, id)], () => {
+      const rule = dataNotice({ condition, account: undefined }, api);
+      rule.show(state, !hasKey(v, id));
+      const note = (of: (typeof terms)[number]): HTMLElement => {
+        const el = termsNote(of, api);
+        el.classList.add("hint");
+        return el;
+      };
+      return setting("services", h("div", { attrs: { "data-sent": id } }, [
+        ...facts.map((f) => said(f.title, h("span", { className: "hint", text: f.text }))),
+        condition === undefined ? null : said("Your setting", rule.line),
+        ...terms.map((t) => said(`Data terms of ${t.label}${ofKey(t.label)}`, note(t))),
+      ]));
+    })];
+  }
+
+  function plan(v: SettingsView, id: string): HTMLElement | null {
+    const way = optionFor(v, id)?.ways?.find((w) => w.choice !== id);
+    return way === undefined ? null : planBlock(way, serviceAt(v, id).name);
+  }
+
+  const command = (v: SettingsView, key: KeyStatus): HTMLElement => once("command", key, () => {
+    const copy = button("Copy", { onClick: () => cb?.copy(key.setCommand), attrs: { name: "copy-command", "aria-label": `Copy the command for ${serviceAt(v, key.provider).name}` } });
+    return setting("services", h("section", { className: "card sp-form" }, [h("p", { className: "hint", text: TERMINAL }), h("div", { className: "key-fix" }, [h("code", { text: key.setCommand }), copy]), key.state === "missing" ? typedNotice(v, key.provider, api) : null]));
+  });
+
+  function formParts(v: SettingsView, now: At): (HTMLElement | null)[] {
+    const { id, part } = now;
+    const screen = setup.screen();
+    const key = keyFor(v, id);
+    const isFirst = part === "service" && (screen === "key" || screen === "choose");
+    const says = answersInstead(v);
+    return [
+      id === LOCAL ? macModels : null,
+      SWITCHES.includes(screen) ? once("switches", says, () => h("p", { className: "hint", attrs: { "data-note": "changes" }, text: says })) : null,
+      hasForm(v, now) || screen !== "choose" ? setting(id === LOCAL ? "mac-models" : "services", form) : key === undefined ? null : command(v, key),
+      isFirst && (hasForm(v, now) || screen === "key") ? before(v, id) : null,
+      isFirst ? plan(v, id) : null,
+      isFirst && !hasKey(v, id) ? oneKey.draw(v, id, cb?.voice?.browse) : null,
+    ];
+  }
+
+  function keyRow(v: SettingsView, key: KeyStatus): HTMLElement {
+    const trouble = key.state === "present" ? retention.stateOf(key.provider).trouble : undefined;
+    const problem = KEY_PROBLEMS[key.state] ?? (trouble === undefined ? undefined : TROUBLE_NAMES[trouble.kind]);
+    const said = problem === undefined ? h("span", { className: "hint", text: "In the macOS Keychain" }) : status(problem, "warn");
+    const press = v.keyEntry !== true ? null : button("Change key", { onClick: () => openPage("service-key", keyItem(v, key.provider)), attrs: { name: "change-key", "data-action": "change-key", "data-item": key.provider } });
+    return h("div", { className: "field", attrs: { "data-key": key.name } }, [h("span", { className: "field-text" }, [h("span", { className: "field-label", text: "API key" }), said]), press]);
+  }
+
+  function accountLine(v: SettingsView, id: string): HTMLElement | null {
+    const notice = dataNotice({ condition: undefined, account: accountOf(v, id) }, api);
+    notice.show(retention.stateOf(id), false);
+    return notice.line.hidden ? null : notice.line;
+  }
+
+  function keyBlock(v: SettingsView, id: string): HTMLElement | null {
+    const key = keyFor(v, id);
+    if (key === undefined) return null;
+    return once("key", [id, key, v.keyEntry, retention.stateOf(id), accountOf(v, id)], () => setting("services", block("Key", [keyRow(v, key), accountLine(v, id)])));
+  }
+
+  function connectedParts(v: SettingsView, id: string): (HTMLElement | null)[] {
+    const key = keyFor(v, id);
+    const needsCommand = key !== undefined && key.state !== "present" && v.keyEntry !== true;
+    return [oneKey.draw(v, id, cb?.voice?.browse), keyBlock(v, id), needsCommand ? command(v, key) : null, plan(v, id)];
+  }
+
+  const serverCard = createServerCard({
+    edit: (mutate, rerender) => cb?.edit(mutate, rerender),
+    providers: () => view?.catalog.providers ?? [],
+    onRename(from, to) {
+      renamed.set(from, to);
+      renamed.set(to, from);
+    },
+    onRemove: () => openPage("models"),
+  });
+
+  const settingsWith = (v: SettingsView, name: string): EngineSettings | undefined => [draft(), v.settings].find((s) => s !== null && Object.hasOwn(s.endpoints, name)) ?? undefined;
+
+  function followRename(v: SettingsView, now: At): void {
+    const name = serverNameOf(v, now.id);
+    const other = name === undefined ? undefined : renamed.get(name);
+    const names = draft()?.endpoints ?? {};
+    if (name === undefined || other === undefined || Object.hasOwn(names, name) || !Object.hasOwn(names, other)) return;
+    now.id = serverPageId(v, other);
+    if (!isRunning()) setup.reset();
+    rename("service", serviceItem(v, now.id));
+  }
+
+  const pickRow = (): HTMLElement => once("pick", "", () => setting("services", block("Its model", [
+    field("Model", button("Open Advanced", { onClick: () => openPage("advanced"), attrs: { name: "pick-model" } }), "Picked there for each job"),
+  ])));
+
+  const needsPick = (v: SettingsView, id: string, name: string): boolean =>
+    id !== CUSTOM_ENDPOINT && !macServers(v).some((s) => s.id === id) && (isKeyless(v, id) || (hasKey(v, id) && !myModels(v).some((m) => parseRef(m.ref)?.endpoint === name)));
+
+  function serverParts(v: SettingsView, id: string): (HTMLElement | null)[] {
+    const name = serverNameOf(v, id);
+    if (name === undefined) return [];
+    const settings = settingsWith(v, name);
+    if (settings !== undefined) return [serverCard(name, settings), needsPick(v, id, name) ? pickRow() : null];
+    return id === CUSTOM_ENDPOINT ? [] : [once("gone", id, () => h("p", { className: "hint", attrs: { role: "status" }, text: `${name} is no longer in your settings.` }))];
+  }
+
+  function serversOnMac(v: SettingsView): HTMLElement | null {
+    const all = macServers(v);
+    return all.length === 0 ? null : once("mac-servers", all, () => setting("mac-models", block("Where Engine finds them", all.map(({ id, name, address }) => pressRow({
+      title: name, sub: address, look: "door", lead: serviceMark({ name, local: true }, ROW_MARK), onClick: () => openPage("service", serviceItem(v, id)), attrs: { name: `open ${id}`, "data-item": id },
+    })))));
+  }
+
+  const newServer = (): HTMLElement => once("new-server", visit, () => newServerForm({
+    api,
+    onAdded(name, next) {
+      view = next;
+      onSaved();
+      if (at?.id === NEW_SERVER) openPage("service", serviceItem(next, serverPageId(next, name)));
+    },
+  }));
+
+  function partsOfPage(v: SettingsView, now: At): (HTMLElement | null)[] {
+    if (now.part !== "service") return servicePartsOf(v, now);
+    if (now.id === NEW_SERVER) return [newServer()];
+    if (isKeyless(v, now.id)) return serverParts(v, now.id);
+    return [...servicePartsOf(v, now), ...serverParts(v, now.id), now.id === LOCAL ? serversOnMac(v) : null];
+  }
+
+  function servicePartsOf(v: SettingsView, now: At): (HTMLElement | null)[] {
+    const { id, part } = now;
+    const screen = setup.screen();
+    const isEditing = hasForm(v, now) || (screen !== "choose" && screen !== "done");
+    if (part === "service-data") return sentParts(v, id);
+    if (isVoice(v, id)) return voicePage.parts(v, part, id, dataRow(v, id), cb?.voice?.browse);
+    if (id === LOCAL && !isSettingUpMac) return [macModels];
+    if (part === "service-key") return formParts(v, now);
+    if (isEditing) return [dataRow(v, id), ...formParts(v, now)];
+    return [doneNote(v, id), dataRow(v, id), ...(hasKey(v, id) ? connectedParts(v, id) : formParts(v, now))];
+  }
+
+  const isUntouched = (): boolean => setup.screen() === "key" && form.querySelector('[data-note="key"]') === null && form.querySelector("input")?.value === "";
+
+  function draw(): void {
+    if (view === undefined || at === undefined) return;
+    if (at.part === "service") followRename(view, at);
+    if (at.part === "service" && isUntouched() && hasKey(view, at.id)) return setup.reset();
+    if (setup.screen() === "choose" && hasForm(view, at)) {
+      setup.see(view);
+      setup.open(at.id);
+    }
+    refill(bodies[at.part], partsOfPage(view, at).filter((n) => n !== null));
+  }
+
+  const setup: ProviderSetup = mountProviderSetup(form, {
+    api,
+    onScreen: () => onStep(),
+    onView: (next) => { view = next; onKeys(next.status.keys); },
+    onKeyChanged: (provider) => { retention.keyChanged(provider); onSaved(); },
+    onDone: ({ choice }) => onDone(choice),
+    offersDownloads: () => false,
+  });
+  onStep = onScreen;
+
+  const voicePage = createVoiceServicePage({
+    api, oneKey, flush, open: openPage, draw,
+    edit: (change) => cb?.edit((draft) => change(draft.voice)),
+    isHere: (part, id) => at?.part === part && at.id === id,
+  });
+
+  return {
+    show(part, next, callbacks) {
+      const isFirst = view === undefined;
+      view = next;
+      cb = callbacks;
+      if (!isRunning()) setup.see(next);
+      if (isFirst) start();
+      else if (at?.part === part) draw();
+      return bodies[part];
+    },
+    open(part, item) {
+      if (item === undefined || (at?.part === part && at.id === item.id)) return;
+      if (done?.id !== item.id) done = undefined;
+      at = { part, id: item.id };
+      visit += 1;
+      voicePage.open(item.id);
+      start();
+    },
+    leave(part) {
+      if (at?.part !== part) return;
+      voicePage.leave(part);
+      at = undefined;
+      if (!isRunning()) setup.reset();
+      bodies[part].replaceChildren();
+    },
+    refresh: draw,
+    saved(settings) {
+      if (view === undefined) return;
+      view = { ...view, settings };
+      draw();
+    },
+    current: () => at?.id,
+  };
+}

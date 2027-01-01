@@ -50,6 +50,7 @@ import {
   ModelCatalogReply,
   type EngineSettings,
   type KeyRequest,
+  type OpenPlaceRequest,
   type LocalModelsQuery,
   type RemoteModelsQuery,
   type LocalModelsReply,
@@ -82,7 +83,7 @@ import {
   type TaskModeRequest,
 } from "./tasks.js";
 import { RulesReply, type RuleAnswerRequest, type RuleEditRequest } from "./rules.js";
-import { UsageReply, type UsageQuery } from "./usage.js";
+import { UsageDaysReply, UsageReply, type UsageQuery } from "./usage.js";
 
 export * from "./appearance.js";
 export * from "./connectors.js";
@@ -155,11 +156,12 @@ export interface RouteTypes {
   "settings.engine-models-remove": { request: VoiceModelRequest; reply: EngineModelsView };
   "settings.engine-models-add": { request: ModelCatalogAddRequest; reply: EngineModelsView };
   "settings.model-catalog": { request: ModelCatalogQuery; reply: ModelCatalogView };
-  "settings.usage": { request: UsageQuery; reply: UsageReply };
+  "settings.usage": { request: UsageQuery; reply: UsageDaysReply | UsageReply };
   "settings.turns": { request: undefined; reply: TurnsView };
   "settings.rules": { request: undefined; reply: RulesReply };
   "settings.rules-answer": { request: RuleAnswerRequest; reply: RulesReply };
   "settings.rules-edit": { request: RuleEditRequest; reply: RulesReply };
+  "settings.open": { request: OpenPlaceRequest; reply: undefined };
 
   "proactive.list": { request: OutboxQuery; reply: Outbox };
   "proactive.status": { request: undefined; reply: ProactiveStatus };
@@ -244,11 +246,12 @@ export const ROUTE_IO = Object.freeze({
   "settings.engine-models-remove": settings({ "2xx": EngineModelsReply }, "json"),
   "settings.engine-models-add": settings({ "2xx": EngineModelsReply }, "json"),
   "settings.model-catalog": settings({ "2xx": ModelCatalogReply }, "query"),
-  "settings.usage": settings({ 200: UsageReply }, "query"),
+  "settings.usage": settings({ 200: z.union([UsageDaysReply, UsageReply]) }, "query"),
   "settings.turns": settings({ "2xx": unchecked }),
   "settings.rules": settings({ 200: RulesReply }),
   "settings.rules-answer": settings({ 200: RulesReply }, "json"),
   "settings.rules-edit": settings({ 200: RulesReply }, "json"),
+  "settings.open": settings({ 204: null }, "json"),
 
   "proactive.list": proactive({ "2xx": Outbox }, "query"),
   "proactive.status": proactive({ "2xx": ProactiveStatus }, "none"),

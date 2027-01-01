@@ -9,7 +9,7 @@ interface PressOptions {
 }
 
 interface BoxLook {
-  kind?: "normal" | "primary" | "danger";
+  kind?: "normal" | "primary" | "danger" | "connect";
   size?: "regular" | "small";
 }
 

@@ -105,9 +105,8 @@ test("a pill drag stored by the real daemon keeps the chosen colour", async () =
 
 test("onboarding's write keeps a presence change that lands in between", async () => {
   const w = apiWithWriteInBetween(() => writeEnginePresence(api(), { mode: "voice-only", character: "bit" }));
-  expect(await writeEngineUsage(w.api, { usage: "voice" })).toBe("ok");
+  expect(await writeEngineUsage(w.api, { voiceOn: true })).toBe("ok");
   expect(w.statuses).toEqual([412, 200]);
-  expect(stored().usage).toBe("voice");
   expect(stored().voice.enabled).toBe(true);
   expect(stored().presence).toEqual({ mode: "voice-only", character: "bit" });
 });

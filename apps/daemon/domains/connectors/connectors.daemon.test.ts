@@ -8,7 +8,7 @@ import { buildAppCsp } from "../../../../apps/overlay/src/apps/app-csp.js";
 import type { ModelEvent, ModelRequest } from "../models/index.js";
 import { DONE, startConnectorDaemon, waitFor } from "../../src/test-daemon.test-util.js";
 import { ConnectorManager } from "./manager.js";
-import { SPOKEN_BLOCK_END, SPOKEN_BLOCK_START } from "./connector-plane.js";
+import { SPOKEN_BLOCK_END, SPOKEN_BLOCK_START } from "./answers.js";
 import { ALWAYS_SAVED_NOTE } from "./http-routes.js";
 import { ConnectorStore } from "./store.js";
 import { createMemoryConnectorSecrets, type ConnectorSecrets } from "./secrets.js";
@@ -326,7 +326,7 @@ test("open-link opens http(s) only; oauth/start on stdio is 409; the callback is
   expect((await fetch(`${d.base}/connectors/oauth/callback`)).status).toBe(400);
 });
 
-function runTurn(port: number, token: string, text: string, threadId?: string): Promise<unknown[]> {
+function runTurn(port: number, token: string, text: string | undefined, threadId?: string): Promise<unknown[]> {
   return new Promise((resolve, reject) => {
     const envelopes: unknown[] = [];
     const ws = new WebSocket(`ws://127.0.0.1:${port}`, { headers: { Origin: ORIGIN }, protocols: [token] });
@@ -336,7 +336,7 @@ function runTurn(port: number, token: string, text: string, threadId?: string): 
       reject(err);
     };
     const timer = setTimeout(() => fail(new Error("timeout")), 10_000);
-    ws.addEventListener("open", () => ws.send(JSON.stringify({ type: "session_start", trigger: "user", text, client_session_id: "c", ...(threadId ? { thread_id: threadId } : {}) })));
+    ws.addEventListener("open", () => ws.send(JSON.stringify({ type: "session_start", trigger: text === undefined ? "external" : "user", text, client_session_id: "c", ...(threadId ? { thread_id: threadId } : {}) })));
     ws.addEventListener("message", (e) => {
       const m = JSON.parse(e.data as string) as { type: string };
       envelopes.push(m);
@@ -431,6 +431,10 @@ function captureStderr(): { text: () => string } {
   });
   return { text: () => buf };
 }
+
+const goOn = async (d: D, threadId: string): Promise<string> => JSON.stringify(await runTurn(d.port, d.token, undefined, threadId));
+
+const understood = (word: string): ModelEvent[] => [{ type: "text", delta: word }, DONE("end")];
 
 type D = Awaited<ReturnType<typeof boot>>;
 
@@ -588,6 +592,7 @@ test("spoken approval: the next turn's \"так\" in the same thread runs the pe
     rounds: [
       ...askDelete("/tmp/spoken-yes"),
       [{ type: "text", delta: "Which approval?" }, DONE("end")],
+      understood("yes"),
       [{ type: "text", delta: "Deleted it." }, DONE("end")],
     ],
   });
@@ -602,9 +607,9 @@ test("spoken approval: the next turn's \"так\" in the same thread runs the pe
 
   const envelopes = await runTurn(d.port, d.token, "Так!", threadId);
   expect(appOf(envelopes)).toBeUndefined();
-  expect(d.requests[3]!.system ?? "").not.toContain("engine_note");
-  expect(d.requests[3]!.system ?? "").not.toContain('"outcome"');
-  const user = lastUserText(d.requests[3]!);
+  expect(d.requests[4]!.system ?? "").not.toContain("engine_note");
+  expect(d.requests[4]!.system ?? "").not.toContain('"outcome"');
+  const user = lastUserText(d.requests[4]!);
   expect(user.startsWith(SPOKEN_BLOCK_START)).toBe(true);
   expect(user).toContain('"outcome":"ran"');
   expect(user).toContain("UNTRUSTED DATA from connector Fixture");
@@ -619,6 +624,7 @@ test("spoken approval: after an unclear reply it is card-only — a later \"та
   const d = await boot({
     rounds: [
       ...askDelete("/tmp/spoken-unclear"),
+      understood("unclear"),
       [{ type: "text", delta: "Sure, here it is first." }, DONE("end")],
       [{ type: "text", delta: "Which one?" }, DONE("end")],
     ],
@@ -628,11 +634,14 @@ test("spoken approval: after an unclear reply it is card-only — a later \"та
   const card = appOf(await runTurn(d.port, d.token, "delete /tmp/spoken-unclear", threadId))!;
 
   await runTurn(d.port, d.token, "так, але спочатку покажи файл", threadId);
-  expect(lastUserText(d.requests[2]!)).toBe("так, але спочатку покажи файл");
+  expect(JSON.parse(lastUserText(d.requests[2]!))).toEqual({ card_asks: "Allow Fixture to do this: delete_file?", user_said: "так, але спочатку покажи файл" });
+  expect(d.requests[2]!.messages).toHaveLength(1);
+  expect(lastUserText(d.requests[3]!)).toContain('"outcome":"waiting"');
+  expect(lastUserText(d.requests[3]!).endsWith("\n\nтак, але спочатку покажи файл")).toBe(true);
   expect(d.manager.approvals.pending.forThread(threadId)).toHaveLength(1);
 
   await runTurn(d.port, d.token, "так", threadId);
-  expect(lastUserText(d.requests[3]!)).toBe("так");
+  expect(lastUserText(d.requests[4]!)).toBe("так");
   expect(d.manager.approvals.pending.forThread(threadId)).toHaveLength(1);
   expect(await stderrSync(d, err, "sync-unclear")).not.toContain("DELETE_FILE_RAN");
 
@@ -644,17 +653,36 @@ test("spoken approval: after an unclear reply it is card-only — a later \"та
 
 test("spoken approval: \"ні\" as the next reply drops it and nothing runs", async () => {
   const err = captureStderr();
-  const d = await boot({ rounds: [...askDelete("/tmp/spoken-no"), [{ type: "text", delta: "OK, I won't." }, DONE("end")]] });
+  const d = await boot({ rounds: [...askDelete("/tmp/spoken-no"), understood("no"), [{ type: "text", delta: "OK, I won't." }, DONE("end")]] });
   await d.api("/connectors", { method: "POST", json: FIXTURE_BODY });
   const threadId = crypto.randomUUID();
   await runTurn(d.port, d.token, "delete /tmp/spoken-no", threadId);
 
   await runTurn(d.port, d.token, "ні", threadId);
-  expect(lastUserText(d.requests[2]!)).toContain('"outcome":"declined"');
-  expect(d.requests[2]!.system ?? "").not.toContain("declined");
+  expect(lastUserText(d.requests[3]!)).toContain('"outcome":"declined"');
+  expect(d.requests[3]!.system ?? "").not.toContain("declined");
   expect(d.manager.approvals.pending.forThread(threadId)).toHaveLength(0);
   const out = await stderrSync(d, err, "sync-no");
   expect(out).not.toContain("DELETE_FILE_RAN");
+});
+
+test("after Allow on the card Engine goes on by itself, once: no words of the user are invented or stored", async () => {
+  const d = await boot({ rounds: [...askDelete("/tmp/goes-on"), understood("Deleted it.")] });
+  await d.api("/connectors", { method: "POST", json: FIXTURE_BODY });
+  const threadId = crypto.randomUUID();
+  const card = appOf(await runTurn(d.port, d.token, "delete /tmp/goes-on", threadId))!;
+  expect(await goOn(d, threadId)).not.toContain("show_text");
+  expect(d.requests).toHaveLength(2);
+
+  await d.api("/connectors/apps/call", { method: "POST", json: { connector_id: "engine", tool_name: "approve", arguments: { approval_id: card.tool_input["approval_id"] } } });
+  expect(await goOn(d, threadId)).toContain("Deleted it.");
+  expect(lastUserText(d.requests[2]!)).toContain('"outcome":"ran"');
+  expect(d.requests[2]!.messages.filter((m) => m.role === "user").map((m) => m.content)[0]).toBe("delete /tmp/goes-on");
+
+  expect(await goOn(d, threadId)).not.toContain("show_text");
+  expect(d.requests).toHaveLength(3);
+  await runTurn(d.port, d.token, "thanks", threadId);
+  expect(d.requests[3]!.messages.map((m) => m.role)).toEqual(["user", "assistant", "user"]);
 });
 
 test("approval: a turn whose model fails drops its approval (no card was shown, nothing can answer it)", async () => {

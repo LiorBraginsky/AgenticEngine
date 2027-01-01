@@ -2,6 +2,7 @@
   --ds-text-caption:  13px;
   --ds-text-small:    13px;
   --ds-text-body:     15px;
+  --ds-text-reading:  15px;
   --ds-text-group:    17px;
   --ds-text-title:    28px;
   --ds-text-ctl:      14px;
@@ -17,7 +18,7 @@
   --ds-side-item-gap: 11px;
   --ds-side-icon:     18px;
   --ds-btn-gap:       6px;
-  --ds-btn-pad:       14px;
+  --ds-btn-pad:       16px;
   --ds-btn-plain-pad: 14px;
   --ds-field-pad:     10px;
   --ds-btn-hover:     var(--ds-sel);
@@ -33,6 +34,10 @@
   --ds-press-dot:     5px;
   --ds-press-tick:    var(--ds-text-caption);
   --ds-press-on:      transparent;
+  --ds-list-fill:     transparent;
+  --ds-list-edge:     0 -1px var(--ds-line);
+  --ds-list-radius:   0;
+  --ds-list-inset:    0px;
   --ds-switch-w:      42px;
   --ds-switch-h:      26px;
   --ds-switch-inset:  3px;

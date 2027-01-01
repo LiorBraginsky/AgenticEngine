@@ -2,7 +2,8 @@ import { afterEach, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ensureDir, isDirectory, moveFile, pathEntry, pathExists, readText, realPath, removeFolder, writeFileAtomic } from "./files.js";
+import { usualPath } from "./real-path.js";
+import { changedAt, ensureDir, isDirectory, moveFile, pathEntry, pathExists, readText, readTextStart, realPath, removeFolder, writeFileAtomic } from "./files.js";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -63,6 +64,16 @@ test("readText reads UTF-8 and throws the file system's error for a missing file
     code = (err as { code?: unknown }).code;
   }
   expect(code).toBe("ENOENT");
+});
+
+test("the start of a file is read up to the limit; a pipe that nobody writes to gives nothing; what is missing has no time", async () => {
+  const d = tempDir();
+  const path = join(d, "t");
+  writeFileSync(path, "one two");
+  Bun.spawnSync(["mkfifo", join(d, "pipe")]);
+  expect(await Promise.all([readTextStart(path, 3), readTextStart(path, 99), readTextStart(join(d, "pipe"), 9)])).toStrictEqual(["one", "one two", ""]);
+  expect(await readTextStart(join(d, "none"), 9).catch((err: unknown) => (err as { code?: unknown }).code)).toBe("ENOENT");
+  expect([changedAt(path), changedAt(join(d, "none"))]).toStrictEqual([statSync(path).mtimeMs, undefined]);
 });
 
 test("pathExists and isDirectory: file, folder, missing, broken link", () => {
@@ -139,4 +150,26 @@ test.if(process.getuid?.() !== 0)("removing a folder also takes folders that wer
   chmodSync(join(root, "gone", "closed"), 0);
   removeFolder(join(root, "gone"));
   expect(readdirSync(root)).toEqual([]);
+});
+
+test("a path is checked without opening anything", () => {
+  const d = realPath(tempDir())!;
+  mkdirSync(join(d, "folder"));
+  symlinkSync(join(d, "folder"), join(d, "link"));
+  const child = `
+    import { openSync } from "node:fs";
+    import { pathEntry, realPath } from ${JSON.stringify(join(import.meta.dir, "files.ts"))};
+    const [path] = process.argv.slice(-1);
+    try { for (;;) openSync("/dev/null", "r"); } catch (err) { if (err.code !== "EMFILE") throw err; }
+    process.stdout.write(JSON.stringify([realPath(path), pathEntry(path).kind]));`;
+  const { stdout, stderr } = Bun.spawnSync(["sh", "-c", 'ulimit -n 256 && exec "$@"', "sh", process.execPath, "-e", child, join(d, "link")]);
+  expect({ out: stdout.toString(), err: stderr.toString() }).toStrictEqual({ out: JSON.stringify([join(d, "folder"), "link"]), err: "" });
+});
+
+test("a path written through the data volume becomes the usual one only when both are the same thing", () => {
+  const d = realPath(tempDir())!;
+  symlinkSync("/", join(d, "volume"));
+  mkdirSync(join(d, "other", "only-here"), { recursive: true });
+  expect(usualPath(join(d, "volume") + d, join(d, "volume"))).toBe(d);
+  for (const path of [join(d, "other", "only-here"), join(d, "none", "x"), d]) expect(usualPath(path, join(d, path.includes("none") ? "none" : "other"))).toBe(path);
 });

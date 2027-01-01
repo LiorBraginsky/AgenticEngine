@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { TASK_FAILURES, type TaskAnswer, type TaskAsk, type TaskMode, type TaskRow } from "@agentic/contracts";
-import { card, FILE_ASK, NOW, task } from "./fixtures.test-util.js";
-import { agoText, answerButtons, cardWords, costText, lineOf, lineText, nameText } from "./words.js";
+import { card, FILE_ASK, THREE, NOW, task } from "./fixtures.test-util.js";
+import { agoText, answerButtons, cardWords, costText, helpText, lineOf, lineText, nameText } from "./words.js";
 
 const labels = (ask: TaskAsk, answers: TaskAnswer[]): string[] => answerButtons(ask, answers).map((b) => b.label);
 const words = (ask: TaskAsk, answers: TaskAnswer[] = ["deny", "once"], mode: TaskMode = "auto") => cardWords(ask, answers, mode);
@@ -17,6 +17,7 @@ describe("the line under a task", () => {
     [{ pausedBy: "away", awayFrom: "Notion", retryAt: NOW }, "Paused: can’t reach Notion · about $0.14 so far"],
     [{ pausedBy: "away", retryAt: NOW }, "Paused: can’t reach this task’s AI · about $0.14 so far"],
     [{ pausedBy: "busy", retryAt: NOW }, "Paused: the AI is busy · about $0.14 so far"],
+    [{ pausedBy: "files", awayFrom: "Documents" }, "Paused: waiting for macOS to open Documents · about $0.14 so far"],
     [{ retryAt: NOW }, "Paused: trying again soon · about $0.14 so far"],
     [{ doing: { tool: "web_search", target: "train times" } }, "Searching for train times · about $0.14 so far"],
     [{ doing: { tool: "read_page", target: "example.com" } }, "Reading example.com · about $0.14 so far"],
@@ -24,6 +25,7 @@ describe("the line under a task", () => {
     [{ doing: { tool: "create_page", target: null } }, "Using Create page · about $0.14 so far"],
     [{ cost: { usd: 0, unknownCalls: 0 } }, "Working"],
     [{ status: "done", cost: { usd: 0.03, unknownCalls: 0 } }, "Ready · about $0.03"],
+    [{ status: "done", notAllowed: true, cost: { usd: 0.03, unknownCalls: 0 } }, "Not allowed · about $0.03"],
     [{ status: "stopped" }, "Stopped · about $0.14"],
   ];
   for (const [over, line] of rows) test(line, () => expect(lineOf(task(1, over))).toBe(line));
@@ -138,4 +140,20 @@ describe("card words", () => {
     const ask: TaskAsk = { kind: "command", argv: ["bun", "dev"], folder: "/Users/dana/demo", cwd: "/Users/dana/demo", internet: false };
     expect([words(ask).notes, words({ ...ask, keepRunning: true }).notes]).toStrictEqual([[], ["It keeps running until the task ends or you stop it."]]);
   });
+});
+
+test("a start card names the AI, and says why it asks when that AI is outside this Mac", () => {
+  const ask: TaskAsk = { kind: "start", starts: "task", text: "Go", folder: "/work" };
+  const shown = cardWords(ask, ["deny", "once"], "auto", { ref: "a:b", name: "Three", service: "Cedar", local: false });
+  expect(shown.lines).toEqual(["With Three from Cedar", "In /work"]);
+  expect(shown.notes[0]).toContain("outside this Mac");
+  expect(cardWords(ask, ["deny", "once"], "auto", { ref: "a:c", name: "Gemma", service: null, local: true }).notes[0]).toContain("This came up after");
+});
+
+test("a failure names the service of the task's AI", () => {
+  const failed = (reason: TaskRow["reason"], model = THREE) => task(1, { status: "failed", reason, model });
+  expect(lineOf(failed("key"))).toBe("Didn't finish: Cedar refused the key");
+  expect(lineOf(failed("credit"))).toBe("Didn't finish: your Cedar account needs credit");
+  expect(helpText(failed("connection"))).toBe("Cedar is not connected. Connect it in Settings, or try another AI.");
+  expect(helpText(failed("key", { ...THREE, service: null }))).toContain("Your AI key was refused.");
 });

@@ -1,9 +1,10 @@
 import { afterAll, afterEach, expect, test } from "bun:test";
 import type { EngineModelsView, SettingsView, SpeechState, VoiceModelsView } from "@agentic/contracts";
-import type { Page, Route } from "playwright-core";
+import type { Locator, Page, Route } from "playwright-core";
 import { CLEANUP_LIMIT_MS, closeBrowser, Engine, waitFor } from "../harness.js";
 import { engineApi } from "../verify/instances.js";
-import { startFull } from "./full-settings.js";
+import { openInner, startFull } from "./full-settings.js";
+import { fakeVoice, installed } from "./voice-fixture.js";
 
 const T = 60_000;
 let engine: Engine | undefined;
@@ -28,86 +29,427 @@ async function modelsPage(e: Engine): Promise<Page> {
   return s;
 }
 
-test("the band on top follows one click on another model, and Manage on the row of this Mac opens its models", async () => {
+const words = (row: Locator): Promise<string[]> => row.locator(".ds-job-label, .ds-job-name, .ds-status").allInnerTexts();
+
+test("the band on top follows one click on another model, and the row of this Mac opens a page with its models", async () => {
   const e = (engine = await startFull());
   const s = await modelsPage(e);
-  const band = s.locator("#answers-now-root [role=status] p");
-  expect(await band.allInnerTexts()).toEqual(["House model", "Answers you now. studio, with your API key."]);
-  await s.locator(".an-voice p").first().waitFor();
-  const voice = await s.locator(".an-voice p").allInnerTexts();
-  expect([voice[0], voice[2]]).toEqual(["Listens on this Mac", "Speaks on this Mac"]);
+  const thinks = s.locator('[data-job="thinks"]');
+  expect(await words(thinks)).toEqual(["Thinks", "House model", "studio"]);
+  await s.locator('[data-job="speaks"]').getByText("On this Mac").waitFor();
+  const listens = await words(s.locator('[data-job="listens"]'));
+  expect([listens[0], listens[2], (await words(s.locator('[data-job="speaks"]')))[0]]).toEqual(["Listens", "On this Mac", "Speaks"]);
   const { catalog } = (await engineApi<SettingsView>(e, "GET", "/settings")).body;
-  expect(catalog.voiceModels.find((m) => m.isDefault && m.stage === "stt")?.label).toBe(voice[1]!);
+  expect(catalog.voiceModels.find((m) => m.isDefault && m.stage === "stt")?.label).toBe(listens[1]!);
+  await openInner(s, "thinks");
   const other = s.getByRole("radio").nth(1);
   const name = await other.locator(".ml-name").innerText();
   await other.click();
-  await waitFor("the band to follow", async () => (await band.allInnerTexts()).join(" ").startsWith(`${name} Answers you now.`) || undefined);
+  await other.getByText("Answers you").waitFor();
+  await s.locator("#settings-back").click();
+  await waitFor("the band to follow", async () => (await words(thinks))[1] === name || undefined);
 
   const block = s.locator("#installed-models-root");
   expect(await block.isVisible()).toBe(false);
   const mac = s.locator('[data-service="On this Mac"]');
-  await waitFor("the size on the row", async () => /^Downloaded models take \d+\.\d GB$/.test(await mac.locator(".hint").innerText()) || undefined);
-  await mac.getByRole("button", { name: "Manage" }).click();
-  await waitFor("the list focused", async () => (await block.evaluate((n) => n.contains(n.ownerDocument.activeElement))) || undefined);
-  expect(await block.locator(".em-row[data-model]").count()).toBe(1);
-  await block.getByRole("button", { name: "Download another" }).click();
-  expect(await block.locator(".em-row[data-model]").count()).toBeGreaterThan(1);
+  await waitFor("the size on the row", async () => /^Downloaded models take \d+\.\d GB$/.test(await mac.locator(".ds-press-sub").innerText()) || undefined);
+  await mac.click();
+  await s.locator("#settings-title").getByText("On this Mac").waitFor();
+  expect(await block.locator('[data-kind="think"] .em-row[data-model]').count()).toBe(1);
+  await block.getByRole("button", { name: "Get more" }).first().click();
+  await s.locator("#settings-title").getByText("Get more models").waitFor();
+  expect([await s.locator("#settings-back").innerText(), await s.locator('[data-place="mac"]').getAttribute("aria-pressed")]).toEqual(["On this Mac", "true"]);
+  await s.locator('.mm-add [data-action="engine-download"]').first().waitFor();
+  await s.locator("#settings-back").click();
   expect(await s.locator("#settings-main").evaluate((n) => n.scrollWidth <= n.clientWidth)).toBe(true);
+  await s.locator("#settings-back").click();
+  await waitFor("the row focused again", async () => (await mac.evaluate((n) => n === n.ownerDocument.activeElement)) || undefined);
 }, T);
 
-test("Change key opens in its row, saves through the key route and the page never keeps the key; Connect a service opens below", async () => {
+test("Delete of a download asks in a window over the page: Escape keeps the model and the place, only a yes frees it", async () => {
+  const e = (engine = await startFull());
+  const s = await modelsPage(e);
+  await s.locator('[data-service="On this Mac"]').click();
+  const removed: unknown[] = [];
+  await e.context.route((u) => u.pathname === "/settings/engine-models/remove", (route) => {
+    removed.push(route.request().postDataJSON());
+    return route.fulfill({ status: 500, body: "" });
+  });
+  const row = s.locator('#installed-models-root [data-kind="think"] .em-row[data-model]');
+  const id = await row.getAttribute("data-model");
+  const press = row.getByRole("button", { name: /^Delete/ });
+  const window = s.getByRole("alertdialog", { name: /^Delete .+\?$/ });
+  await press.click();
+  await window.getByText(/This frees \d+\.\d GB\./).waitFor();
+  expect(await window.getByRole("button", { name: "Cancel" }).evaluate((n) => n === n.ownerDocument.activeElement)).toBe(true);
+  await s.keyboard.press("Escape");
+  await window.waitFor({ state: "detached" });
+  expect([removed, await s.locator("#settings-title").innerText(), await press.evaluate((n) => n === n.ownerDocument.activeElement)]).toEqual([[], "On this Mac", true]);
+  await press.click();
+  await window.getByRole("button", { name: "Delete", exact: true }).click();
+  await waitFor("the request", () => removed.length > 0 || undefined);
+  expect(removed).toEqual([{ model: id }]);
+}, T);
+
+const isFocused = (at: Locator) => async (): Promise<true | undefined> => (await at.evaluate((n) => n === n.ownerDocument.activeElement)) || undefined;
+
+test("Back from every Get more page of this Mac returns to the button that was pressed, also after a look at the other kind", async () => {
+  const e = (engine = await startFull());
+  const s = await modelsPage(e);
+  await s.locator('[data-service="On this Mac"]').click();
+  for (const [kind, title] of [["think", "Get more models"], ["stt", "Get more voice models"], ["tts", "Get more voice models"]] as const) {
+    const more = s.locator(`[data-action="more-${kind}"]`);
+    await more.click();
+    await s.getByRole("heading", { name: title, level: 1 }).waitFor();
+    if (kind === "stt") await s.locator("label:visible", { hasText: "Speaking" }).click();
+    await s.locator("#settings-back").click();
+    await waitFor(`Get more, ${kind}, focused`, isFocused(more));
+  }
+}, T);
+
+test("a voice delete that Engine refuses keeps the model, and its row says why, also after the next look at the disk", async () => {
+  const e = (engine = await startFull());
+  const { catalog } = (await engineApi<SettingsView>(e, "GET", "/settings")).body;
+  const ears = catalog.voiceModels.find((m) => m.stage === "stt" && m.sizeMb > 0 && !m.isDefault)!;
+  await fakeVoice(e, { states: { [ears.id]: installed(ears.sizeMb) } });
+  await e.context.route((u) => u.pathname === "/settings/voice-models/remove", (route) => (route.request().method() === "POST" ? route.fulfill({ status: 409, headers: { "access-control-allow-origin": "*" }, json: { error: "busy", detail: "this model is downloading" } }) : route.fallback()));
+  const s = await modelsPage(e);
+  await s.locator('[data-service="On this Mac"]').click();
+  const row = s.locator(`#installed-models-root [data-model="${ears.id}"]`);
+  await row.getByRole("button", { name: /^Delete/ }).click();
+  await s.getByRole("alertdialog").getByRole("button", { name: "Delete", exact: true }).click();
+  await row.getByRole("alert").getByText("this model is downloading").waitFor();
+  await s.waitForResponse((r) => r.url().endsWith("/settings/voice-models") && r.request().method() === "GET");
+  await s.waitForResponse((r) => r.url().endsWith("/settings/voice-models") && r.request().method() === "GET");
+  expect(await row.getByRole("alert").innerText()).toBe("this model is downloading");
+}, T);
+
+test("a chosen voice service that lost its key stays on Listens, and leads to its own page and back", async () => {
+  const e = (engine = await startFull());
+  const { settings, catalog } = (await engineApi<SettingsView>(e, "GET", "/settings")).body;
+  const paid = catalog.providers.find((p) => p.connection === "api-key" && p.keyProvider !== undefined)!;
+  await fakeVoice(e, { services: [{ id: "northwind", label: "Northwind", hears: true, speaks: true, listsVoices: true, key: "missing", connected: true, keyProvider: paid.keyProvider! }] });
+  await engineApi(e, "PUT", "/settings", { ...settings, voice: { ...settings.voice, mode: "cloud", cloud: { services: ["northwind"], hear: { service: "northwind" } } } });
+  const s = await modelsPage(e);
+  await openInner(s, "listens");
+  const chosen = s.locator('[data-item="service northwind"]:visible');
+  await chosen.getByText("Chosen. Its key is missing").waitFor();
+  expect(await chosen.getAttribute("aria-pressed")).toBe("true");
+  const fix = s.locator('[name="fix northwind"]:visible');
+  await fix.click();
+  await waitFor("the way back to Listens", async () => (await s.locator("#settings-back").innerText()) === "Listens" || undefined);
+  expect(await s.locator('.st-page[data-tab="service"]').isVisible()).toBe(true);
+  await s.locator("#settings-back").click();
+  await waitFor("the button it came from focused", isFocused(fix));
+}, T);
+
+test("a service chosen on Listens offers its voice in the same notice, and one Undo puts both jobs back", async () => {
+  const e = (engine = await startFull({ voice: { enabled: true, mode: "easy", tts: { default: "macos-say", languages: {} } } }));
+  await fakeVoice(e, { services: [{ id: "northwind", label: "Northwind", hears: true, speaks: true, listsVoices: true, key: "present", connected: false, starter: { id: "v1", name: "Ada", languages: ["en"] } }] });
+  const s = await modelsPage(e);
+  await openInner(s, "listens");
+  const voice = async () => (await engineApi<SettingsView>(e, "GET", "/settings")).body.settings.voice;
+  const before = await voice();
+  await s.locator('[data-item="service northwind"]:visible').click();
+  await s.getByText("Northwind listens now.").waitFor();
+  await s.getByRole("button", { name: "Use its voice too" }).press("Enter");
+  await s.getByText("Northwind listens and speaks now.").waitFor();
+  expect((await voice()).cloud).toMatchObject({ hear: { service: "northwind" }, speak: { service: "northwind", voice: "v1" } });
+  await waitFor("Undo focused", isFocused(s.getByRole("button", { name: "Undo" })));
+  await s.keyboard.press("Enter");
+  await s.getByText("Undone").waitFor();
+  await waitFor("the chosen service focused again", isFocused(s.locator('[data-item="service northwind"]:visible')));
+  expect(await voice()).toEqual(before);
+}, T);
+
+test("a server renamed with the keyboard leaves the keyboard where it was, renames the page, and Back leads to its row", async () => {
+  const e = (engine = await startFull());
+  const { settings } = (await engineApi<SettingsView>(e, "GET", "/settings")).body;
+  await engineApi(e, "PUT", "/settings", { ...settings, endpoints: { studio: { baseUrl: "http://127.0.0.1:1234/v1", profile: "generic" } } });
+  const s = await modelsPage(e);
+  await s.locator('[name="open compat:studio"]').click();
+  await s.locator('[name="endpoint-name-studio"]').fill("My Shed");
+  await s.keyboard.press("Tab");
+  await waitFor("Remove focused", isFocused(s.locator('[name="endpoint-remove-my-shed"]')));
+  expect(await s.locator("#settings-title").innerText()).toEndWith("my-shed");
+  const name = s.locator('[name="endpoint-name-my-shed"]');
+  await name.fill("barn");
+  await s.keyboard.press("Enter");
+  await waitFor("its name focused", isFocused(s.locator('[name="endpoint-name-barn"]')));
+  await s.locator('[name="endpoint-name-barn"]').fill("attic");
+  await s.locator("#settings-back").click();
+  await waitFor("its row focused", isFocused(s.locator('[name="open compat:attic"]')));
+}, T);
+
+test("a switch on the page of a service saves at once, keeps the focus, is still on after Back, and Undo restores what was there", async () => {
+  const e = (engine = await startFull({ voice: { enabled: true, mode: "easy", tts: { default: "macos-say", languages: {} } } }));
+  const { catalog } = (await engineApi<SettingsView>(e, "GET", "/settings")).body;
+  const paid = catalog.providers.find((p) => p.connection === "api-key" && p.suggestedModels.length > 1)!.keyProvider!;
+  await fakeVoice(e, { services: [{ id: "northwind", label: "Northwind", keyProvider: paid, hears: true, speaks: false, listsVoices: false, key: "present", connected: false }] });
+  const s = await modelsPage(e);
+  await s.setViewportSize({ width: 640, height: 480 });
+  const saved = async () => (await engineApi<SettingsView>(e, "GET", "/settings")).body.settings;
+  const before = await saved();
+  const service = s.locator(`[name="open ${paid}"]`);
+  await service.click();
+  const listens = s.locator('[name="one-key listens"]');
+  await listens.focus();
+  await s.keyboard.press("Space");
+  await s.getByText(/listens now\.$/).waitFor();
+  expect((await saved()).voice).toMatchObject({ mode: "cloud", cloud: { hear: { service: "northwind" } } });
+  expect([await listens.isChecked(), await isFocused(listens)()]).toEqual([true, true]);
+  expect(await s.locator("#settings-main").evaluate((n) => n.scrollWidth <= n.clientWidth)).toBe(true);
+  await s.locator("#settings-back").click();
+  await service.click();
+  await listens.waitFor();
+  expect(await listens.isChecked()).toBe(true);
+  await s.locator('[name="one-key-back"]').press("Enter");
+  await s.getByText("Undone.").waitFor();
+  expect([await saved(), await listens.isChecked()]).toEqual([before, false]);
+  await waitFor("the switch focused", isFocused(listens));
+}, T);
+
+const overlap = (one: Locator, other: Locator) => async (): Promise<boolean> => {
+  const [a, b] = [await one.boundingBox(), await other.boundingBox()];
+  if (a === null || b === null) throw new Error("not in the page");
+  return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+};
+
+test.each([[640, 480], [960, 640]])("at %i x %i the notice after a press covers neither the switch that was pressed nor the download it brought", async (width, height) => {
+  const e = (engine = await startFull({ voice: { enabled: true, mode: "easy", tts: { default: "macos-say", languages: {} } } }));
+  const { catalog } = (await engineApi<SettingsView>(e, "GET", "/settings")).body;
+  const paid = catalog.providers.find((p) => p.connection === "api-key" && p.suggestedModels.length > 1)!.keyProvider!;
+  await fakeVoice(e, { services: [{ id: "northwind", label: "Northwind", keyProvider: paid, hears: true, speaks: true, listsVoices: false, key: "present", connected: false, starter: { id: "v1", name: "Ada", languages: ["en"] } }] });
+  const s = await modelsPage(e);
+  await s.setViewportSize({ width, height });
+  await s.locator(`[name="open ${paid}"]`).click();
+  const notice = s.locator(".sp-said");
+  for (const [part, said] of [["thinks", "thinks"], ["listens", "listens"], ["speaks", "speaks"], ["listens", "listens"], ["speaks", "speaks"]] as const) {
+    const flip = s.locator(`[name="one-key ${part}"]`);
+    await flip.evaluate((n) => { n.closest(".sp-row")!.scrollIntoView({ block: "end" }); });
+    await flip.click();
+    await notice.getByText(new RegExp(` ${said}( and remembers)? now`)).waitFor();
+    await waitFor("the switch free", async () => (await flip.getAttribute("aria-busy")) === null || undefined);
+    await notice.locator("button").waitFor();
+    expect([part, await overlap(notice, flip)()]).toEqual([part, false]);
+    for (const button of await s.locator("[data-missing] button").all()) expect([part, await overlap(notice, button)()]).toEqual([part, false]);
+  }
+}, T);
+
+interface Frames { requestAnimationFrame(next: () => void): void }
+interface Watched { seen: Set<string>; stop: boolean }
+
+test.each([[640, 480], [840, 560], [960, 640]])("at %i x %i nothing under the pointer moves when a switch is pressed, taken back or refused", async (width, height) => {
+  const e = (engine = await startFull({ voice: { enabled: true, mode: "easy", tts: { default: "macos-say", languages: { uk: "macos-say" } } } }));
+  const { catalog } = (await engineApi<SettingsView>(e, "GET", "/settings")).body;
+  const paid = catalog.providers.find((p) => p.connection === "api-key" && p.suggestedModels.length > 1)!.keyProvider!;
+  await fakeVoice(e, { services: [{ id: "northwind", label: "Northwind", keyProvider: paid, hears: true, speaks: true, listsVoices: false, key: "present", connected: false, starter: { id: "v1", name: "Ada", languages: ["en"] } }] });
+  let isRefusing = false;
+  await e.context.route((u) => u.pathname === "/settings", (route) => (isRefusing && route.request().method() === "PUT" ? route.fulfill({ status: 400, headers: { "access-control-allow-origin": "*" }, json: { issues: ["voice.cloud: this service did not accept the change, so nothing was saved"] } }) : route.fallback()));
+  const s = await modelsPage(e);
+  await s.setViewportSize({ width, height });
+  await s.locator(`[name="open ${paid}"]`).click();
+  const places = async (act: () => Promise<void>): Promise<string[]> => {
+    const watched = await s.locator("[data-one-key]").evaluateHandle((box) => {
+      const page = globalThis as unknown as Frames;
+      const w: Watched = { seen: new Set(), stop: false };
+      const look = (): void => {
+        w.seen.add([...box.querySelectorAll('[role="switch"]')].map((n) => `${(n.getAttribute("name") ?? "").replace("one-key ", "")} ${Math.round(n.getBoundingClientRect().top)}`).join(", "));
+        if (!w.stop) page.requestAnimationFrame(look);
+      };
+      look();
+      return w;
+    });
+    await act();
+    return watched.evaluate(async (w) => {
+      const page = globalThis as unknown as Frames;
+      await new Promise<void>((resolve) => { page.requestAnimationFrame(() => { page.requestAnimationFrame(() => { resolve(); }); }); });
+      w.stop = true;
+      return [...w.seen];
+    });
+  };
+  const press = async (part: string, said: string): Promise<void> => {
+    const { x, y, width: w, height: h } = (await s.locator(`[name="one-key ${part}"]`).boundingBox())!;
+    await s.mouse.click(x + w / 2, y + h / 2);
+    await s.locator("[data-one-key]").getByText(said).first().waitFor();
+    await waitFor("the switch free", async () => (await s.locator("[data-one-key] [aria-busy]").count()) === 0 || undefined);
+  };
+  await s.locator('[name="one-key listens"]').waitFor();
+  for (const part of ["thinks", "listens", "speaks", "listens", "speaks"]) {
+    await s.locator(`[name="one-key ${part}"]`).evaluate((n) => { n.closest(".sp-row")!.scrollIntoView({ block: "end" }); });
+    const [, ...moved] = await places(() => press(part, ` ${part} now.`));
+    expect([part, ...moved]).toEqual([part]);
+  }
+  await s.locator('[name="one-key-back"]').focus();
+  const [, ...afterUndo] = await places(async () => { await s.keyboard.press("Enter"); await s.getByText("Undone.").waitFor(); });
+  expect(afterUndo).toEqual([]);
+  for (const part of ["listens", "speaks", "listens"]) {
+    await s.locator(`[name="one-key ${part}"]`).evaluate((n) => { n.closest(".sp-row")!.scrollIntoView({ block: "start" }); });
+    const [, ...moved] = await places(() => press(part, ` ${part} now.`));
+    expect(["at the top of the window", part, ...moved]).toEqual(["at the top of the window", part]);
+  }
+  isRefusing = true;
+  const [, ...refused] = await places(() => press("listens", "Not saved. voice.cloud"));
+  expect(refused).toEqual([]);
+}, T);
+
+test("search finds services and models by name, and each leads to its own page", async () => {
+  const e = (engine = await startFull());
+  const s = await modelsPage(e);
+  const { catalog } = (await engineApi<SettingsView>(e, "GET", "/settings")).body;
+  const own = (await engineApi<EngineModelsView>(e, "GET", "/settings/engine-models")).body.models;
+  const here = own.find((m) => m.recommended) ?? own[0]!;
+  const elsewhere = own.find((m) => m.id !== here.id)!;
+  const paid = catalog.providers.find((p) => p.connection === "api-key" && p.keyProvider !== undefined && p.name !== undefined && p.endpoint === undefined)!;
+  const ears = catalog.voiceModels.find((m) => m.stage === "stt" && m.sizeMb > 0 && m.isDefault)!;
+  const system = catalog.voiceModels.find((m) => m.stage === "tts" && m.sizeMb === 0)!;
+  const lead = { [paid.name!]: paid.name!, "House model": "Thinks", [here.name]: "On this Mac", [elsewhere.name]: "Get more models", [ears.label]: "Get more voice models", [system.label]: "Speaks" };
+  for (const [typed, title] of Object.entries(lead)) {
+    await s.locator('#settings-sidebar .ds-side-item[data-id="look"]').click();
+    await s.getByPlaceholder("Find a setting").fill(typed.toUpperCase());
+    const found = s.getByRole("option").filter({ hasText: typed }).first();
+    await found.click();
+    expect({ typed, title: await s.getByRole("heading", { level: 1 }).innerText() }).toEqual({ typed, title });
+  }
+  await waitFor("the voice of macOS focused", async () => (await s.locator(`[data-item="voice ${system.id}"]:visible`).evaluate((n) => n === n.ownerDocument.activeElement)) || undefined);
+}, T);
+
+test("Listens and Speaks open from the band: a choice says beforehand that Voice leaves Easy, is saved, and shows in the Voice tab; the old link to the voice models lands on the new page", async () => {
+  const e = (engine = await startFull({ voice: { enabled: true, mode: "easy", tts: { default: "macos-say", languages: {} } } }));
+  const s = await modelsPage(e);
+  await s.setViewportSize({ width: 640, height: 480 });
+  await openInner(s, "speaks");
+  await s.getByText("Choosing here turns Easy off").and(s.locator(":visible")).waitFor();
+  await s.locator('[data-item="voice macos-say"]:visible').click();
+  const voice = async () => (await engineApi<SettingsView>(e, "GET", "/settings")).body.settings.voice;
+  await waitFor("Manual saved", async () => (await voice()).mode === "manual" || undefined);
+  expect((await voice()).tts.languages.en).toBe("macos-say");
+  expect(await s.locator("#settings-main").evaluate((n) => n.scrollWidth <= n.clientWidth)).toBe(true);
+  await s.locator("#settings-back").click();
+  await waitFor("the row it came from focused", async () => (await s.locator('[data-job="speaks"]').evaluate((n) => n.contains(n.ownerDocument.activeElement))) || undefined);
+  await s.locator('#settings-sidebar .ds-side-item[data-id="voice"]').click();
+  expect(await s.locator('[name="menu speak en"]').innerText()).toContain("macOS system voice");
+  await s.evaluate(`window.__TAURI_INTERNALS__.invoke("plugin:event|emit_to", { target: { kind: "AnyLabel", label: "settings" }, event: "settings://focus", payload: { section: "voice-models" } })`);
+  await s.getByRole("heading", { name: "Get more voice models", level: 1 }).waitFor();
+}, T);
+
+test("the page of this Mac, opened before Engine has read what is here, lists the models once it has", async () => {
+  const e = (engine = await startFull());
+  const { promise: read, resolve: hasRead } = Promise.withResolvers<undefined>();
+  await e.context.route((u) => u.pathname === "/settings/engine-models", async (route) => {
+    await read;
+    await route.fallback();
+  });
+  const s = await modelsPage(e);
+  await s.locator('[data-service="On this Mac"]').click();
+  await s.locator("#settings-title").getByText("On this Mac").waitFor();
+  const here = s.locator('#installed-models-root [data-kind="think"] .em-row[data-model]');
+  expect(await here.count()).toBe(0);
+  hasRead(undefined);
+  await here.first().waitFor();
+}, T);
+
+test("Change key is its own page: it saves through the key route, the page never keeps the key, and it leads back to the service", async () => {
   const e = (engine = await startFull());
   const bodies: unknown[] = [];
   await e.context.route((u) => u.pathname === "/settings/key", async (route) => {
     if (route.request().method() !== "POST") return route.fallback();
     bodies.push(route.request().postDataJSON());
-    const view = await (await route.fetch({ url: `http://127.0.0.1:${e.port}/settings`, method: "GET" })).json() as object;
-    return route.fulfill({ json: view, headers: { "access-control-allow-origin": "*" } });
+    const view = await (await route.fetch({ url: `http://127.0.0.1:${e.port}/settings`, method: "GET" })).json() as SettingsView;
+    const keys = view.status.keys.map((k) => (k.provider === "compat:studio" ? { ...k, state: "present" } : k));
+    return route.fulfill({ json: { ...view, status: { ...view.status, keys } }, headers: { "access-control-allow-origin": "*" } });
   });
   const s = await modelsPage(e);
-  const row = s.locator('[data-service="studio"]');
-  await row.getByRole("button", { name: "Change key: studio" }).click();
-  const field = row.locator("input");
+  await s.locator('[data-service="studio"]').click();
+  await s.getByRole("button", { name: "Change key" }).click();
+  await s.getByRole("heading", { name: "Change key", exact: true, level: 1 }).waitFor();
+  expect(await s.locator("#settings-back").innerText()).toBe("studio");
+  await s.locator("#settings-back").click();
+  await waitFor("the button it came from focused", async () => (await s.getByRole("button", { name: "Change key" }).evaluate((n) => n === n.ownerDocument.activeElement)) || undefined);
+  await s.getByRole("button", { name: "Change key" }).click();
+  const field = s.locator('[name="setup-key"]');
+  await waitFor("the field focused", async () => (await field.evaluate((n) => n === n.ownerDocument.activeElement)) || undefined);
+  await field.fill("only a");
+  await s.evaluate("window.dispatchEvent(new Event('focus'))");
+  await s.getByText("Engine connected").waitFor();
+  expect(await field.inputValue()).toBe("only a");
   await field.fill("only a test");
   await field.press("Enter");
-  await row.getByText("Saved to the Keychain.").waitFor();
+  await s.getByText("New key saved.").waitFor();
   expect(await field.count()).toBe(0);
   expect(bodies).toEqual([{ provider: "compat:studio", value: "only a test" }]);
   expect(await s.content()).not.toContain("only a test");
-  await s.getByRole("button", { name: "Connect a service" }).click();
-  expect(await s.locator("#quick-setup-root [data-choice]").first().isVisible()).toBe(true);
+  expect((await engineApi<SettingsView>(e, "GET", "/settings")).body.settings.models.brain).toEndWith("house-model@studio");
 }, T);
 
-test("a key stored in the list is known to Connect a service, which does not ask for it again", async () => {
+test("Connect a service is a page: a service connected there is told to work, stands in the list and is not offered again", async () => {
   const e = (engine = await Engine.start());
   let stored = "";
-  let service = "";
-  let key = "";
-  const viewOf = async (route: Route): Promise<object> => {
-    const view = await (await route.fetch({ url: `http://127.0.0.1:${e.port}/settings`, method: "GET" })).json() as SettingsView;
-    return { ...view, keyEntry: true, status: { ...view.status, keys: view.status.keys.map((k) => (k.name === stored ? { ...k, state: "present" } : k)) } };
+  const json = async (route: Route, method = "GET"): Promise<void> => {
+    const response = await route.fetch({ url: `http://127.0.0.1:${e.port}/settings`, method });
+    const view = await response.json() as SettingsView;
+    await route.fulfill({ response, json: { ...view, keyEntry: true, status: { ...view.status, runningAgent: "llm", overriddenByEnv: [], keys: view.status.keys.map((k) => ({ ...k, state: k.provider === stored ? "present" : "missing" })) } } });
   };
-  const json = async (route: Route) => route.fulfill({ json: await viewOf(route), headers: { "access-control-allow-origin": "*", "access-control-expose-headers": "etag", etag: '"1"' } });
-  await e.context.route((u) => u.pathname === "/settings", (route) => (route.request().method() === "GET" ? json(route) : route.fallback()));
+  await e.context.route((u) => u.pathname === "/settings", (route) => (["GET", "PUT"].includes(route.request().method()) ? json(route, route.request().method()) : route.fallback()));
   await e.context.route((u) => u.pathname === "/settings/key", (route) => {
     if (route.request().method() !== "POST") return route.fallback();
-    service = (route.request().postDataJSON() as { provider: string }).provider;
-    stored = key;
+    stored = (route.request().postDataJSON() as { provider: string }).provider;
     return json(route);
   });
+  await e.context.route((u) => u.pathname === "/settings/remote-models", (route) => route.fulfill({ json: { reachable: true, models: [] } }));
   const s = await modelsPage(e);
-  const row = s.locator("[data-key]", { has: s.getByRole("button", { name: /^Connect: / }) }).first();
-  key = (await row.getAttribute("data-key"))!;
-  const at = s.locator(`[data-key="${key}"]`);
-  await at.getByRole("button", { name: /^Connect: / }).click();
-  await at.locator("input").fill("only a test");
-  await at.locator("input").press("Enter");
-  await at.getByText("Saved to the Keychain.").waitFor();
-  await s.locator(`#quick-setup-root [data-choice="${service}"]`).click();
-  await s.locator("#quick-setup-root [data-action=use-saved-key]").waitFor();
+  expect(await s.locator("[data-service]:visible").count()).toBe(1);
+  await s.locator("[data-action=connect]").click();
+  const first = s.locator("[data-item]:visible").first();
+  const id = (await first.getAttribute("data-item"))!;
+  await first.click();
+  await s.locator('[data-note="changes"]').waitFor();
+  await s.locator('[name="setup-key"]').fill("only a test");
+  await s.locator('[name="setup-key"]').press("Enter");
+  await s.getByText(/^✓ Connected\./).waitFor();
+  expect(stored).toBe(id);
+  await s.locator("#settings-back").click();
+  await s.getByText("One key can think, listen and speak").waitFor();
+  expect(await s.locator(`[data-item="${id}"]:visible`).count()).toBe(0);
+  await s.locator("#settings-back").click();
+  await s.locator(`[data-item="${id}"]:visible`).waitFor();
 }, T);
 
-test("a model whose key is gone: the band says it, and Add a key opens the field of its own service", async () => {
+test("right after a key was added, the line that says so gets shorter with Thinks, and the switches stay where they are", async () => {
+  const e = (engine = await startFull());
+  const { catalog } = (await engineApi<SettingsView>(e, "GET", "/settings")).body;
+  const paid = catalog.providers.find((p) => p.connection === "api-key" && p.suggestedModels.length > 1)!.keyProvider!;
+  let isStored = false;
+  const json = async (route: Route, method: string): Promise<void> => {
+    const response = await route.fetch({ url: `http://127.0.0.1:${e.port}/settings`, method });
+    const view = await response.json() as SettingsView;
+    await route.fulfill({ response, json: { ...view, keyEntry: true, status: { ...view.status, keys: view.status.keys.map((k) => (k.provider === paid ? { ...k, state: isStored ? "present" : "missing" } : k)) } } });
+  };
+  await e.context.route((u) => u.pathname === "/settings", (route) => (["GET", "PUT"].includes(route.request().method()) ? json(route, route.request().method()) : route.fallback()));
+  await e.context.route((u) => u.pathname === "/settings/key", (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    isStored = true;
+    return json(route, "GET");
+  });
+  await e.context.route((u) => u.pathname === "/settings/remote-models", (route) => route.fulfill({ json: { reachable: true, models: [] } }));
+  const s = await modelsPage(e);
+  await s.setViewportSize({ width: 640, height: 480 });
+  await s.locator("[data-action=connect]").click();
+  await s.locator(`[data-item="${paid}"]:visible`).click();
+  await s.locator('[name="setup-key"]').fill("only a test");
+  await s.locator('[name="setup-key"]').press("Enter");
+  const connected = s.locator('[data-note="connected"]');
+  await connected.getByText("Nothing answers you until you switch the model").waitFor();
+  const thinks = s.locator('[name="one-key thinks"]');
+  await thinks.scrollIntoViewIfNeeded();
+  const before = await thinks.boundingBox();
+  await thinks.click();
+  await connected.getByText("answers you now").waitFor();
+  await s.getByText(/thinks now\.$/).waitFor();
+  expect(await thinks.boundingBox()).toEqual(before);
+}, T);
+
+test("a model whose key is gone: the band says it, and Add a key opens the page of its own service at the field", async () => {
   const e = (engine = await startFull());
   await e.context.route((u) => u.pathname === "/settings", async (route) => {
     if (route.request().method() !== "GET") return route.fallback();
@@ -116,18 +458,72 @@ test("a model whose key is gone: the band says it, and Add a key opens the field
     return route.fulfill({ response: res, json: { ...view, keyEntry: true, status: { ...view.status, runningAgent: "llm", overriddenByEnv: [] } } });
   });
   const s = await modelsPage(e);
-  const band = s.locator("#answers-now-root");
-  expect(await band.locator("[role=status] p").allInnerTexts()).toEqual(["House model", "No key. Connect its service again first."]);
-  await s.locator('[data-service="studio"] button').waitFor();
-  await band.getByRole("button", { name: "Add a key" }).click();
-  const field = s.locator('[data-service="studio"] input');
+  const thinks = s.locator('[data-job="thinks"]');
+  await thinks.getByText("No key. Connect its service again first").waitFor();
+  expect((await words(thinks))[1]).toBe("House model");
+  await thinks.getByRole("button", { name: "Add a key" }).click();
+  await s.locator("#settings-title").getByText("studio").waitFor();
+  const field = s.locator('[name="setup-key"]');
   await waitFor("the field focused", async () => (await field.evaluate((n) => n === n.ownerDocument.activeElement)) || undefined);
+}, T);
+
+const askToFixKey = (s: Page): Promise<unknown> => s.evaluate(`window.__TAURI_INTERNALS__.invoke("plugin:event|emit_to", { target: { kind: "AnyLabel", label: "settings" }, event: "settings://focus", payload: { section: "quick-setup" } })`);
+
+async function answeringWithKey(e: Engine, state: "present" | "denied"): Promise<string> {
+  const { catalog } = (await engineApi<SettingsView>(e, "GET", "/settings")).body;
+  const paid = catalog.providers.find((p) => p.keyProvider !== undefined && p.account !== undefined && p.endpoint === undefined)!;
+  await answeringWith(e, (view) => ({
+    ...view,
+    settings: { ...view.settings, agent: "llm", models: { ...view.settings.models, brain: `${paid.vendor}:${paid.suggestedModels[0]!}` } },
+    status: { ...view.status, runningAgent: "llm", overriddenByEnv: [], keys: view.status.keys.map((k) => ({ ...k, state: k.provider === paid.keyProvider ? state : "missing" })) },
+  }));
+  return paid.keyProvider!;
+}
+
+test("the link from a refused key opens the page of the service that answers, as soon as the service says so", async () => {
+  const e = (engine = await Engine.start());
+  const provider = await answeringWithKey(e, "present");
+  const asked = Promise.withResolvers<void>();
+  const answer = Promise.withResolvers<void>();
+  await e.context.route((u) => u.pathname === "/settings/remote-models", async (route) => {
+    asked.resolve();
+    await answer.promise;
+    await route.fulfill({ json: { reachable: false, reason: "key_refused" } });
+  });
+  const s = await e.open("settings", "settings.html#quick-setup");
+  await asked.promise;
+  expect(await s.locator("#settings-title").innerText()).toBe("Connect a service");
+  answer.resolve();
+  await s.locator(`[data-key]:visible`).getByText("Key refused").waitFor();
+  await s.locator(`[data-terms="${provider}"]:visible`).waitFor();
+  await s.locator("#settings-back").click();
+  await s.locator('[data-job="thinks"]').waitFor();
+  await askToFixKey(s);
+  await s.locator(`[data-key]:visible`).getByText("Key refused").waitFor();
+}, T);
+
+test("the link from a key the Keychain denies opens its service; a key that works leaves Connect a service open", async () => {
+  const e = (engine = await Engine.start());
+  const provider = await answeringWithKey(e, "denied");
+  const s = await e.open("settings", "settings.html#quick-setup");
+  await s.locator(`[data-key]:visible`).getByText("Keychain denied access").waitFor();
+  await s.locator(`[data-terms="${provider}"]:visible`).waitFor();
+  await answeringWithKey(e, "present");
+  const answered = Promise.withResolvers<void>();
+  await e.context.route((u) => u.pathname === "/settings/remote-models", async (route) => {
+    await route.fulfill({ json: { reachable: true, models: [] } });
+    answered.resolve();
+  });
+  await s.reload();
+  await answered.promise;
+  await s.getByText("Engine connected").waitFor();
+  expect(await s.locator("#settings-title").innerText()).toBe("Connect a service");
 }, T);
 
 test("list rows: no line above the first one, and the section Memory focuses is tinted", async () => {
   const e = (engine = await startFull());
   const s = await modelsPage(e);
-  await s.getByRole("button", { name: "Add a model" }).click();
+  await openInner(s, "get-models");
   const list = s.locator(".mm-add .ml-list");
   await list.getByRole("checkbox").first().waitFor();
   const lines = await list.evaluate((n) => {
@@ -161,18 +557,19 @@ async function speaking(e: Engine, speech: () => SpeechState): Promise<void> {
   await e.context.route((u) => u.pathname === "/settings/voice-models", (route) => (route.request().method() === "GET" ? route.fulfill({ json: { ...body, speech: speech() } }) : route.fallback()));
 }
 
-test("with nothing downloaded and a cloud model, the page offers no local model until Set up is pressed", async () => {
+test("with nothing downloaded and a cloud model, the page offers no local model until the row of this Mac is opened", async () => {
   const e = (engine = await Engine.start());
   const s = await modelsPage(e);
   expect(await s.locator("#installed-models-root").isVisible()).toBe(false);
   expect(await s.locator(".em-row[data-model]:visible").count()).toBe(0);
   expect((await engineApi<VoiceModelsView>(e, "GET", "/settings/voice-models")).body.speech).toBe("off");
-  expect(await s.locator(".an-voice p").count()).toBe(0);
-  await s.getByRole("button", { name: "Set up: On this Mac" }).click();
-  await s.locator('#quick-setup-root [data-action="recheck"]').waitFor();
+  await s.locator('[data-job="listens"]').getByText("Voice is off").waitFor();
+  expect(await words(s.locator('[data-job="listens"]'))).toEqual(["Listens", "Voice is off"]);
+  await s.locator('[data-service="On this Mac"]').click();
+  await s.locator('[data-action="recheck"]').waitFor();
 }, T);
 
-test("a local model that thinks shows its block, and the band names the models that listen and speak beside it", async () => {
+test("a local model that thinks is named in the band, with the models that listen and speak under it, at any width", async () => {
   const e = (engine = await startFull());
   await answeringWith(e, (view) => {
     const server = view.catalog.localServers![0]!;
@@ -185,17 +582,16 @@ test("a local model that thinks shows its block, and the band names the models t
   });
   await speaking(e, () => ({ hears: { name: "House ears" }, hearsAgain: [], speaks: [{ langs: ["en"], model: { name: "House voice" } }] }));
   const s = await modelsPage(e);
-  await s.locator("#installed-models-root").waitFor();
-  await s.locator(".an-voice p").first().waitFor();
-  expect(await s.locator(".an-voice p").allInnerTexts()).toEqual(["Listens on this Mac", "House ears", "Speaks on this Mac", "House voice"]);
-  const at = (): Promise<{ x: number; y: number }[]> => s.locator(".an-text, .an-voice > div").evaluateAll((all) => all.map((n) => { const { x, y } = n.getBoundingClientRect(); return { x, y }; }));
-  await s.setViewportSize({ width: 960, height: 720 });
-  const [said, listens, speaks] = await at();
-  expect([listens!.x > said!.x, speaks!.x === listens!.x, speaks!.y > listens!.y]).toEqual([true, true, true]);
-  await s.setViewportSize({ width: 640, height: 720 });
-  const [above, left, right] = await at();
-  expect([left!.y > above!.y, left!.y === right!.y, right!.x > left!.x]).toEqual([true, true, true]);
-  expect(await s.locator("#settings-main").evaluate((n) => n.scrollWidth <= n.clientWidth)).toBe(true);
+  await s.getByText("House voice").waitFor();
+  await s.locator('[data-job="thinks"]').getByText("House mini").waitFor();
+  const jobs = s.locator("[data-job]");
+  expect(await Promise.all([0, 1, 2].map((i) => words(jobs.nth(i))))).toEqual([["Thinks", "House mini", "On this Mac"], ["Listens", "House ears", "On this Mac"], ["Speaks", "House voice", "On this Mac"]]);
+  for (const width of [960, 640]) {
+    await s.setViewportSize({ width, height: 720 });
+    const at = await jobs.evaluateAll((all) => all.map((n) => { const { x, y } = n.getBoundingClientRect(); return { x, y }; }));
+    expect([new Set(at.map((p) => p.x)).size, at[0]!.y < at[1]!.y && at[1]!.y < at[2]!.y]).toEqual([1, true]);
+    expect(await s.locator("#settings-main").evaluate((n) => n.scrollWidth <= n.clientWidth)).toBe(true);
+  }
 }, T);
 
 test("what happens elsewhere shows while the page is open: a download that started, a voice model that changed", async () => {
@@ -212,12 +608,17 @@ test("what happens elsewhere shows while the page is open: a download that start
   await s.locator('[data-service="On this Mac"]').getByText("Downloading a model").waitFor();
 }, T);
 
-test("a page that opens on Models with no model shows Connect a service by itself", async () => {
+test("a page that opens on Models with no model says so on top, and its button leads to Connect a service", async () => {
   const e = (engine = await startFull());
   const s = await modelsPage(e);
-  await answeringWith(e, (view) => ({ ...view, settings: { ...view.settings, models: { brain: null, fast: null, memory: null }, myModels: [] } }));
+  await answeringWith(e, (view) => ({ ...view, settings: { ...view.settings, models: { brain: null, fast: null, memory: null }, myModels: [] }, status: { ...view.status, runningAgent: "llm", overriddenByEnv: [] } }));
   await s.reload();
-  await s.locator("#quick-setup-root [data-choice]").first().waitFor();
+  const thinks = s.locator('[data-job="thinks"][data-ok="false"]');
+  await thinks.waitFor();
+  expect((await words(thinks))[1]).toBe("No model yet");
+  await thinks.getByRole("button", { name: "Connect a service" }).click();
+  await s.locator("#settings-title").getByText("Connect a service").waitFor();
+  expect(await s.locator("[data-item]:visible").count()).toBeGreaterThan(1);
 }, T);
 
 test("a local model whose app was closed answers again once the person opens it and comes back to the window", async () => {
@@ -229,9 +630,9 @@ test("a local model whose app was closed answers again once the person opens it 
     return { ...view, settings: { ...view.settings, models: { ...view.settings.models, brain: ref }, myModels: [{ ref, name: "House mini" }] }, status: { ...view.status, runningAgent: "llm", overriddenByEnv: [] } };
   });
   const s = await modelsPage(e);
-  const band = s.locator("#answers-now-root [role=status]");
-  await band.getByText("is not running").waitFor();
+  const thinks = s.locator('[data-job="thinks"]');
+  await thinks.getByText("is not running").waitFor();
   open = true;
   await s.evaluate("window.dispatchEvent(new Event('focus'))");
-  await band.getByText("Answers you now").waitFor();
+  await s.locator('[data-job="thinks"][data-ok="true"]').waitFor();
 }, T);

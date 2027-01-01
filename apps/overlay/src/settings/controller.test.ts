@@ -5,6 +5,7 @@ import { revisioned, sampleView } from "./fixtures.test-util.js";
 import { REPLY_LANGUAGE_NOTE } from "./voice/answers.js";
 import { DOWNLOADS_NOTE } from "./voice/manual.js";
 import { voiceLive } from "./voice/voice-page.test-util.js";
+import { serverPages } from "./server-card.test-util.js";
 import { listOn } from "../ui/dropdown/dropdown.test-util.js";
 import type { SettingsApiDeps } from "./api.js";
 import type { EngineSettings, SettingsView } from "./types.js";
@@ -64,6 +65,7 @@ function setup(opts: { putStatus?: number; putIssues?: string[]; view?: Settings
     copy: (t) => { copied.push(t); return Promise.resolve(); },
     onSaved: opts.onSaved,
     timers,
+    models: serverPages(() => c.draft()),
   });
   return { c, puts, copied, root, timers };
 }
@@ -253,16 +255,6 @@ test("presence offers only Orb and Voice only: no character picker (characters r
   expect(opts).toEqual(["orb", "voice-only"]);
 });
 
-test("keys can't be typed here (not macOS): a missing key shows its Terminal command with Copy; a present key does not", async () => {
-  const { root: r, copied } = await loaded();
-  const google = q<HTMLElement>(r, '[data-key="GOOGLE_API_KEY"]');
-  expect(google.querySelector("code")?.textContent).toBe("bun run --cwd apps/daemon keychain-set google");
-  expect(r.querySelector('[data-action="change-key"], [name="key-GOOGLE_API_KEY"]')).toBeNull();
-  google.querySelector("button")!.click();
-  expect(copied).toEqual(["bun run --cwd apps/daemon keychain-set google"]);
-  expect(q<HTMLElement>(r, '[data-key="ANTHROPIC_API_KEY"]').querySelector("code")).toBeNull();
-});
-
 test("the reply-language note says input is never locked", async () => {
   const { root: r } = await loaded();
   expect(q<HTMLElement>(r, '[data-setting="reply-language"] .hint').textContent).toBe(REPLY_LANGUAGE_NOTE);
@@ -308,41 +300,6 @@ test("restart note appears when the engine says a restart is required", async ()
   await s.c.load();
   expect(s.root.querySelector('[data-note="restart"]')).not.toBeNull();
 });
-
-test("key entry: the value goes only in the POST body, the input is cleared, the row turns present", async () => {
-  const view = sampleView();
-  view.keyEntry = true;
-  const posts: { url: string; body: string; auth: string }[] = [];
-  const fetchFn = (url: string, init?: RequestInit): Promise<Response> => {
-    if (init?.method === "POST") {
-      const headers = init.headers as Record<string, string>;
-      posts.push({ url, body: String(init.body), auth: headers["Authorization"] ?? "" });
-      const keys = view.status.keys.map((k) => (k.name === "GOOGLE_API_KEY" ? { ...k, state: "present" as const } : k));
-      return Promise.resolve(new Response(JSON.stringify({ ...view, status: { ...view.status, keys } }), { status: 200 }));
-    }
-    return Promise.resolve(new Response(JSON.stringify(view), { status: 200 }));
-  };
-  root = document.createElement("div");
-  document.body.appendChild(root);
-  const c = createSettingsController({ ...withVoice({ fetchFn, baseUrl: "http://127.0.0.1:7777", token: "TOK", timeoutMs: 1000 }), root, timers: fakeTimers() });
-  await c.load();
-  listOn(root, "replyLanguage").pick("Ukrainian");
-  q<HTMLButtonElement>(root, '[data-key="GOOGLE_API_KEY"] [data-action=change-key]').click();
-  const input = q<HTMLInputElement>(root, '[name="key-GOOGLE_API_KEY"]');
-  expect(input.type).toBe("password");
-  input.value = "AIza-test-key";
-  q<HTMLButtonElement>(root, '[data-key="GOOGLE_API_KEY"] [data-action=store-key]').click();
-  expect(input.value).toBe("");
-  for (let i = 0; i < 50 && !root.textContent?.includes("Saved to the Keychain."); i++) await new Promise((res) => setTimeout(res, 0));
-  expect(posts).toHaveLength(1);
-  expect(posts[0]!.url).toBe("http://127.0.0.1:7777/settings/key");
-  expect(JSON.parse(posts[0]!.body)).toEqual({ provider: "google", value: "AIza-test-key" });
-  expect(posts[0]!.auth).toBe("Bearer TOK");
-  expect(q(root, '[data-key="GOOGLE_API_KEY"] .key-state').textContent).toBe("API key in the Mac Keychain");
-  expect(c.draft()!.voice.replyLanguage).toBe("uk");
-  expect(root.textContent).not.toContain("AIza-test-key");
-});
-
 
 test("Save keeps a presence change made elsewhere while another field was being edited; onSaved gets the saved copy", async () => {
   let server = sampleView();
@@ -402,6 +359,66 @@ test("Save does not PUT when the fresh GET fails (no blind overwrite)", async ()
   expect(JSON.parse(puts[0]!).voice.replyLanguage).toBe("uk");
 });
 
+test("a refused change, edited again while Engine was away, is sent once Engine is back and stays as typed; the page says connected", async () => {
+  let isDown = false;
+  const puts: string[] = [];
+  const states: string[] = [];
+  const view = sampleView();
+  const fetchFn = (_url: string, init?: RequestInit): Promise<Response> => {
+    if (isDown) return Promise.reject(new Error("down"));
+    if (init?.method !== "PUT") return Promise.resolve(new Response(JSON.stringify(view), { status: 200 }));
+    puts.push(String(init.body));
+    return Promise.resolve(new Response(JSON.stringify({ error: "invalid", issues: ["not allowed"] }), { status: 400 }));
+  };
+  root = document.createElement("div");
+  document.body.appendChild(root);
+  const c = createSettingsController({ ...withVoice({ fetchFn, baseUrl: "http://127.0.0.1:7777", token: "TOK", timeoutMs: 1000 }), root, timers: fakeTimers(), onConn: (s) => { states.push(s); } });
+  await c.load();
+  listOn(root, "replyLanguage").pick("Ukrainian");
+  await c.flush();
+  isDown = true;
+  pick(root, "presence-mode", "voice-only");
+  await c.flush();
+  expect(states.at(-1)).toBe("unreachable");
+  isDown = false;
+  await c.load();
+  expect(puts).toHaveLength(2);
+  expect(states.at(-1)).toBe("connected");
+  expect(c.draft()!.voice.replyLanguage).toBe("uk");
+  await c.load();
+  expect(puts).toHaveLength(2);
+});
+
+test("an automatic refresh paints nothing when the person got busy while the answer was on its way, and waits", async () => {
+  const view = sampleView();
+  let isBusy = false;
+  let answer: (() => void) | undefined;
+  let reads = 0;
+  const fetchFn = (): Promise<Response> => {
+    reads += 1;
+    const reply = new Response(JSON.stringify(view), { status: 200 });
+    return reads === 1 ? Promise.resolve(reply) : new Promise((r) => { answer = () => r(reply); });
+  };
+  root = document.createElement("div");
+  document.body.appendChild(root);
+  const c = createSettingsController({ ...withVoice({ fetchFn, baseUrl: "http://127.0.0.1:7777", token: "TOK", timeoutMs: 1000 }), root, timers: fakeTimers(), isBusy: () => isBusy });
+  await c.load();
+  view.settings.voice.replyLanguage = "uk";
+  const follow = c.follow();
+  for (let i = 0; answer === undefined && i < 50; i += 1) await Promise.resolve();
+  isBusy = true;
+  answer!();
+  expect(await follow).toBe(false);
+  expect(c.draft()!.voice.replyLanguage).not.toBe("uk");
+  expect([await c.follow(), reads]).toEqual([false, 2]);
+  isBusy = false;
+  const again = c.follow();
+  for (let i = 0; reads < 3 && i < 50; i += 1) await Promise.resolve();
+  answer!();
+  expect(await again).toBe(true);
+  expect(c.draft()!.voice.replyLanguage).toBe("uk");
+});
+
 test("a rejected merged save shows the merged settings, including the field changed elsewhere", async () => {
   let server = sampleView();
   const fetchFn = (_url: string, init?: RequestInit): Promise<Response> => {
@@ -412,7 +429,7 @@ test("a rejected merged save shows the merged settings, including the field chan
   };
   root = document.createElement("div");
   document.body.appendChild(root);
-  const c = createSettingsController({ ...withVoice({ fetchFn, baseUrl: "http://127.0.0.1:7777", token: "TOK", timeoutMs: 1000 }), root, timers: fakeTimers() });
+  const c = createSettingsController({ ...withVoice({ fetchFn, baseUrl: "http://127.0.0.1:7777", token: "TOK", timeoutMs: 1000 }), root, timers: fakeTimers(), models: serverPages(() => c.draft()) });
   await c.load();
   server = { ...server, settings: { ...server.settings, models: { ...server.settings.models, fast: "openai-compat:qwen3:8b@ollama" } } };
   q<HTMLButtonElement>(root, '[data-endpoint="ollama"] button.secondary').click();
@@ -450,7 +467,7 @@ test("the Voice section turns voice conversation on in the draft (off by default
 test("Shortcuts: with voice off the Talk row says so, and its button turns voice on and saves it", async () => {
   const s = await loaded();
   expect(s.c.draft()!.voice.enabled).toBe(false);
-  expect(q(s.root, "[data-hotkey-off=voice] .hint").textContent).toBe("Off while voice is off.");
+  expect(q(s.root, "[data-hotkey-off=voice] .hint").textContent).toBe("Voice is off.");
   q<HTMLButtonElement>(s.root, "[data-voice-on=voice]").click();
   expect(s.c.draft()!.voice.enabled).toBe(true);
   expect(s.root.querySelector("[data-hotkey-off=voice]")).toBeNull();

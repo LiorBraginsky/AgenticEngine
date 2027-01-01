@@ -1,5 +1,5 @@
 import { createSurfaceRouter, readJsonBody, registerSecret, type HttpSurfaceBinding, type TimedEntry, type TokenVerifier } from "@agentic/kernel";
-import type { SpeechState, UsageReply, VoiceFallbackView } from "@agentic/contracts";
+import type { SpeechState, UsageQuery, UsageReply, VoiceFallbackView } from "@agentic/contracts";
 import { CHAT_CONNECTIONS, type ModelRole, parseBaseUrl, roleTarget } from "../models/index.js";
 import { compatSecretName, providerForSecretName, secretNameForProvider, type ApiKeyName, type SetResult } from "../secrets/index.js";
 import { voicePlan, ENGINE_SERVER, LOCAL_SERVERS, providersFor, REPLY_LANGUAGES, VOICE_MODELS, PRESENCE_MODES, CHARACTERS, THEMES, PILL_POSITIONS, PILL_STYLES } from "./catalog.js";
@@ -14,6 +14,7 @@ import type { EngineModelLibrary } from "./engine-models.js";
 import type { RuleBook } from "./rules.js";
 import type { SettingChanges } from "./changes.js";
 import { rulesRoutes } from "./rules-routes.js";
+import { openPlaceRoute, type OpenFolder } from "./open-place.js";
 import { voiceServicesRoutes, type VoiceServicesDeps } from "./voice-services-routes.js";
 
 export type KeyState = "present" | "missing" | "denied" | "unavailable";
@@ -35,12 +36,14 @@ export interface SettingsHttpDeps extends VoiceServicesDeps {
   voiceEnabled?: () => boolean;
   voiceHealth?: () => { fallbacks: VoiceFallbackView[]; loaded: string[] };
   retryVoice?: (model: string) => boolean;
-  usage?: (from: number) => UsageReply | undefined;
+  usage?: (from: number, by?: UsageQuery["by"]) => UsageReply | undefined;
   engineModels?: EngineModelLibrary;
   rules?: RuleBook;
   changes?: SettingChanges;
   remoteFetch?: FetchFn;
   localFetch?: FetchFn;
+  logsDir?: string;
+  openFolder?: OpenFolder;
 }
 
 const MAX_BODY_BYTES = 64 * 1024;
@@ -71,9 +74,10 @@ export function settingsRoutes(deps: SettingsHttpDeps): HttpSurfaceBinding<"sett
         const provider = url.searchParams.get("provider");
         return Response.json(await (provider !== null ? listProviderModels(provider, deps.remoteFetch) : listRemoteModels(url.searchParams.get("endpoint") ?? "", deps.remoteFetch)));
       },
-      "settings.usage": (_req, { url }) => usageRoute(deps, url.searchParams.get("from")),
+      "settings.usage": (_req, { url }) => usageRoute(deps, url.searchParams.get("from"), url.searchParams.get("by")),
       "settings.turns": () => turnsRoute(deps),
-      ...rulesRoutes({ ...(deps.rules ? { rules: deps.rules } : {}), ...(deps.changes ? { changes: deps.changes } : {}), readJson: (r) => readJson(r) }),
+      ...rulesRoutes({ ...(deps.rules ? { rules: deps.rules } : {}), ...(deps.changes ? { changes: deps.changes } : {}), readJson }),
+      "settings.open": openPlaceRoute({ logsDir: deps.logsDir, openFolder: deps.openFolder, readJson }),
       ...engineModelsRoutes({ ...(deps.engineModels ? { engineModels: deps.engineModels } : {}), settings: deps.settings, readJson: (r) => readJson(r) }),
     },
     fallback: (_req, { url }) => {
@@ -182,17 +186,19 @@ const REMOVE_REFUSED = {
 function turnsRoute(deps: SettingsHttpDeps): Response {
   const v = deps.appliedSettings().voice;
   const plan = voicePlan(v);
-  const cloudVoice = deps.voiceServices?.speaking()?.label;
+  const speaking = deps.voiceServices?.speaking();
   return Response.json({
+    revision: deps.settings.revision(),
     whoAnswers: deps.whoAnswers?.() ?? null,
-    voice: { enabled: deps.voiceEnabled?.() ?? v.enabled, stt: deps.voiceServices?.hearing()?.label ?? plan.stt, tts: cloudVoice ? Object.fromEntries(Object.keys(plan.tts).map((l) => [l, cloudVoice])) : plan.tts },
+    voice: { enabled: deps.voiceEnabled?.() ?? v.enabled, stt: deps.voiceServices?.hearing()?.label ?? plan.stt, tts: Object.fromEntries(Object.entries(plan.tts).map(([l, model]) => [l, speaking?.speaks(l) ? speaking.label : model])) },
     recentTurns: deps.recentTurns?.() ?? [],
   });
 }
 
-function usageRoute(deps: SettingsHttpDeps, from: string | null): Response {
+function usageRoute(deps: SettingsHttpDeps, from: string | null, by: string | null): Response {
   if (from !== null && !/^\d{1,15}$/.test(from)) return Response.json({ error: "bad_from" }, { status: 400 });
-  const usage = deps.usage?.(Number(from ?? 0));
+  if (by !== null && by !== "day") return Response.json({ error: "bad_by" }, { status: 400 });
+  const usage = by === null ? deps.usage?.(Number(from ?? 0)) : deps.usage?.(Number(from ?? 0), by);
   return usage === undefined ? Response.json({ error: "unavailable" }, { status: 503 }) : Response.json(usage);
 }
 

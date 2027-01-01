@@ -1,4 +1,9 @@
 import { expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { MemoryStore, RuleBasedScanner, ThreadLifecycle, WriteGate } from "../memory/index.js";
+import { TurnRecord } from "./turn-record.js";
 import { ACTION_SECTION_HEADING, renderActionSection, toolOutcome } from "./action-record.js";
 import { createLlmAgentProvider } from "./llm-agent-provider.js";
 import type { ModelClient, ModelEvent, ModelRequest } from "../models/index.js";
@@ -38,6 +43,29 @@ test("renderActionSection lists only replies that ran tools, newest kept, outcom
       '- Your reply "I need your OK first. Press Allow.": calendar__create_event (waited for the user\'s approval, did not run), memory_forget (failed, nothing changed)',
   );
   expect(renderActionSection([{ role: "user", content: "x" }, { role: "assistant", content: "y" }])).toBe("");
+});
+
+test("a connector's action without a good answer is not told in the next turn as one that changed nothing", async () => {
+  const r = new TurnRecord(new Map(), { describe: (n) => ({ connectorName: "Mac", toolName: n.slice(3), readOnly: false, runsSteps: n === "m__do_steps" }) });
+  r.noteResults([
+    { callId: "1", name: "m__press", content: '{"ok":false,"error":"the Mac connector failed: no answer"}' },
+    { callId: "2", name: "m__do_steps", content: '{"ok":false,"steps":[{"tool":"m__type_text","outcome":"done"},{"tool":"m__press_final","outcome":"unknown"}]}' },
+  ]);
+  r.noteApproved("Mac", "delete", false);
+  const dataDir = mkdtempSync(join(tmpdir(), "action-record-"));
+  const store = new MemoryStore({ dataDir });
+  try {
+    const lifecycle = new ThreadLifecycle(store, new WriteGate(store, new RuleBasedScanner()));
+    const thread = store.createThread();
+    lifecycle.endTurn(thread, "s", [{ role: "user", content: "press Next" }, { role: "assistant", content: "Trying.", ...r.fields() }]);
+    const { priorMessages } = await lifecycle.beginTurn({ type: "session_start", trigger: "user", thread_id: thread });
+    const [line] = renderActionSection(priorMessages).split("\n").slice(2);
+    const open = "(failed, or no answer came: look before you do it again)";
+    expect(line).toBe(`- Your reply "Trying.": m__press ${open}, m__type_text (done), m__press_final ${open}, delete ${open}`);
+  } finally {
+    store.close();
+    rmSync(dataDir, { recursive: true, force: true });
+  }
 });
 
 test("renderActionSection names the shown facts a reply saved, and stays silent about one that is not shown", () => {

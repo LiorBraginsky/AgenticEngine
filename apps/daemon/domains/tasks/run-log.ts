@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { TaskFailure } from "@agentic/contracts";
 import type { Database } from "@agentic/kernel";
 import { INTERRUPTED, type Gate, type Prepare, type Prepared } from "./gate.js";
@@ -21,8 +22,9 @@ export interface NewTask {
   title: string;
   brief: string;
   folder?: string;
+  modelRef?: string;
   urls: string[];
-  outsideText: boolean;
+  asksFirst: boolean;
 }
 
 export type StepGate = Pick<Gate, "start" | "startAgain">;
@@ -42,12 +44,12 @@ export class RunLog {
     return (this.db.query("SELECT id FROM tasks WHERE status = 'working' ORDER BY created_at, id").all() as { id: string }[]).map((r) => r.id);
   }
 
-  create({ threadId, title, brief, folder, urls, outsideText }: NewTask, now: number): Task {
+  create({ threadId, title, brief, folder, modelRef, urls, asksFirst }: NewTask, now: number): Task {
     const text = folder === undefined ? brief : `${brief}\n\nFolder: ${folder}`;
     return this.db
       .transaction(() => {
-        const { id } = this.store.create({ threadId, title }, { text, urls }, now, outsideText ? "queued" : "done");
-        if (outsideText) this.gate.start(id, 1, afterOutsideText("task", brief, folder ?? null), now);
+        const { id } = this.store.create({ threadId, title, ...(modelRef === undefined ? {} : { modelRef }) }, { text, urls }, now, asksFirst ? "queued" : "done");
+        if (asksFirst) this.gate.start(id, 1, afterOutsideText("task", brief, folder ?? null), now);
         return this.store.task(id)!;
       })
       .immediate();
@@ -60,7 +62,7 @@ export class RunLog {
     return next.n === null ? undefined : this.store.step(taskId, next.n);
   }
 
-  begin(taskId: string, n: number, tool: TaskTool | undefined, now: number): Begun {
+  begin(taskId: string, n: number, tool: (Pick<TaskTool, "afterCrash"> & { prepare: Prepare }) | undefined, now: number): Begun {
     return this.whileWorking<Begun>(taskId, { do: "left" }, () => {
       this.db.query("UPDATE tasks SET retry_at = NULL WHERE id = ?").run(taskId);
       const step = this.store.step(taskId, n)!;
@@ -73,14 +75,14 @@ export class RunLog {
           this.end(taskId, "failed", "crashing", now);
           return { do: "left" };
         }
-        const again = this.gate.startAgain(taskId, n, safely(tool.prepare), now);
+        const again = this.gate.startAgain(taskId, n, tool.prepare, now);
         return again.do === "run" ? again : { do: "closed" };
       }
       if (step.kind === "user" && step.status === "queued") {
         const text = readStepText(step.input)?.text ?? "";
         return { do: this.gate.start(taskId, n, afterOutsideText(step.n === 1 ? "task" : "message", text, null), now).do === "waiting" ? "left" : "closed" };
       }
-      const prepare = tool === undefined ? () => ({ refused: `There is no tool named ${step.name} now. If it belongs to a connected service, that service was removed, turned off or could not be reached.` }) : safely(tool.prepare);
+      const prepare = tool === undefined ? () => ({ refused: `There is no tool named ${step.name} now. If it belongs to a connected service, that service was removed, turned off or could not be reached.` }) : tool.prepare;
       const started = this.gate.start(taskId, n, prepare, now);
       if (started.do === "not_ready") throw new Error("the next step cannot start");
       if (started.do === "waiting") return { do: "left" };
@@ -121,6 +123,10 @@ export class RunLog {
     this.whileWorking(taskId, undefined, () => this.end(taskId, "failed", reason, now));
   }
 
+  keepModel(taskId: string, modelRef: string): void {
+    this.db.query("UPDATE tasks SET model_ref = ? WHERE id = ? AND model_ref IS NULL AND status = 'working'").run(modelRef, taskId);
+  }
+
   waitForPlan(taskId: string, now: number): void {
     this.whileWorking(taskId, undefined, () =>
       this.db.query("UPDATE tasks SET status = 'waiting', retry_at = NULL, updated_at = ? WHERE id = ?").run(now, taskId),
@@ -157,10 +163,29 @@ export class RunLog {
         if (this.store.step(taskId, 1)?.answer === "deny") return false;
         this.reopen(taskId, now);
         this.resumedAfter.set(taskId, this.store.steps(taskId).at(-1)?.n ?? 0);
-        if (modelRef !== undefined) this.db.query("UPDATE tasks SET model_ref = ?, context_chars = NULL WHERE id = ?").run(modelRef, taskId);
+        if (modelRef !== undefined) {
+          this.db.query("UPDATE tasks SET model_ref = ?, context_chars = NULL WHERE id = ?").run(modelRef, taskId);
+          this.renewCard(taskId, modelRef);
+        }
         return true;
       })
       .immediate();
+  }
+
+  useModel(taskId: string, modelRef: string, now: number): void {
+    this.db.transaction(() => {
+      this.db
+        .query("UPDATE tasks SET model_ref = ?1, context_chars = NULL, retry_at = NULL, updated_at = iif(status = 'done', updated_at, ?2) WHERE id = ?3")
+        .run(modelRef, now, taskId);
+      this.renewCard(taskId, modelRef);
+    }).immediate();
+  }
+
+  private renewCard(taskId: string, modelRef: string | null): void {
+    const card = this.store.openSteps(taskId).find((s) => s.kind === "user" && s.status === "waiting" && s.askHash !== null);
+    if (card === undefined) return;
+    const hash = createHash("sha256").update(JSON.stringify([card.askHash, modelRef])).digest("hex");
+    this.db.query("UPDATE task_steps SET ask_hash = ? WHERE task_id = ? AND n = ?").run(hash, taskId, card.n);
   }
 
   message(taskId: string, said: StepText, now: number, afterCard = false): boolean {
@@ -248,15 +273,5 @@ const callKey = (step: TaskStep): string => JSON.stringify([step.name, step.inpu
 const afterOutsideText =
   (starts: "task" | "message", text: string, folder: string | null): Prepare =>
   () => ({ action: { kind: "start", starts, text, folder, outsideText: true }, target: "" });
-
-const safely =
-  (prepare: Prepare): Prepare =>
-  (step) => {
-    try {
-      return prepare(step);
-    } catch (err) {
-      return { refused: couldNot(err) };
-    }
-  };
 
 export const couldNot = (err: unknown): string => `This did not work: ${err instanceof Error ? err.message : "unknown error"}`;

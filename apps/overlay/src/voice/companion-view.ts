@@ -1,12 +1,13 @@
 import type { WindowKind } from "@agentic/contracts";
 import { mountPresence, type PresenceDeps, type PresenceHandle } from "../presence/render.js";
 import type { PresencePref } from "../presence/prefs.js";
-import { icon } from "../ui/ds.js";
+import { icon, iconButton } from "../ui/index.js";
 import { DRAG_SLOP } from "../lifecycle/drag-window.js";
 import { EMPTY_CAPTIONS, reduceCaptions, type CaptionEvent, type Captions } from "./captions.js";
 import { bubbleText, DOUBLE_CLICK_MS, type TuckSide } from "./companion.js";
 import { createLiveWords } from "./live-words.js";
 import type { VoiceIndicatorState } from "./voice-controller.js";
+import type { OfferSurface, VoiceOffer } from "./voice-off.js";
 
 export const MIC_OFF_SHOWN_MS = 5000;
 
@@ -14,13 +15,14 @@ export interface CompanionViewOptions {
   onOrbClick(): void;
   onOrbDoubleClick?(): void;
   onMicOn?(): void;
+  onClose?(): void;
   onMenu?(): void;
   timers?: { set(fn: () => void, ms: number): unknown; clear(id: unknown): void };
   onBubble?(shown: boolean): void;
   presenceDeps?: PresenceDeps;
 }
 
-export interface CompanionView {
+export interface CompanionView extends OfferSurface {
   readonly el: HTMLElement;
   readonly presence: PresenceHandle;
   readonly bubble: boolean;
@@ -74,6 +76,14 @@ export function createCompanionView(host: HTMLElement, pref: PresencePref, opts:
     dropPendingClick();
     opts.onMicOn?.();
   });
+  const close = iconButton("x", "Close", {
+    size: "small",
+    className: "cp-dismiss",
+    onClick: () => {
+      dropPendingClick();
+      opts.onClose?.();
+    },
+  });
   let press: { x: number; y: number } | null = null;
   el.addEventListener("pointerdown", (e) => {
     const onOrb = e.button === 0 && e.target instanceof Node && orb.contains(e.target);
@@ -103,6 +113,8 @@ export function createCompanionView(host: HTMLElement, pref: PresencePref, opts:
   let captions: Captions = EMPTY_CAPTIONS;
   let state: VoiceIndicatorState = "idle";
   let detail: string | undefined;
+  let offer: VoiceOffer | null = null;
+  let action: HTMLElement | null = null;
   let tucked = false;
   let shown = false;
   let micOffTimer: unknown;
@@ -127,11 +139,17 @@ export function createCompanionView(host: HTMLElement, pref: PresencePref, opts:
 
   const render = (): void => {
     el.dataset["state"] = state;
-    const text = tucked || (state === "muted" && micOffOver) ? "" : bubbleText(state, detail, captions, wordsOn);
+    const text = tucked || (state === "muted" && micOffOver) ? "" : (offer?.text ?? bubbleText(state, detail, captions, wordsOn));
     const next = text !== "";
-    bubble.dataset["kind"] = state === "error" ? "error" : state === "muted" ? "muted" : state === "speaking" ? "engine" : "user";
-    if (state !== "muted" || !next) micOff.remove();
-    else if (micOff.parentElement !== bubble) bubble.appendChild(micOff);
+    bubble.dataset["kind"] = offer !== null ? "offer" : state === "error" ? "error" : state === "muted" ? "muted" : state === "speaking" ? "engine" : "user";
+    const wanted = !next ? null : state === "muted" ? micOff : (offer?.button ?? null);
+    if (wanted !== action) {
+      action?.remove();
+      if (wanted !== null) bubble.appendChild(wanted);
+      action = wanted;
+      if (wanted !== null && wanted !== micOff) bubble.appendChild(close);
+      else close.remove();
+    }
     const last = captions.lines.at(-1);
     if (last?.kind === "user" && last.text === text) {
       if (last.id !== liveId) live.set("");
@@ -163,6 +181,11 @@ export function createCompanionView(host: HTMLElement, pref: PresencePref, opts:
       state = next;
       detail = d;
       captions = reduceCaptions(captions, { type: "state", state: next });
+      render();
+    },
+    setOffer(next) {
+      offer = next;
+      if (next === null) [state, detail] = ["idle", undefined];
       render();
     },
     caption(ev) {

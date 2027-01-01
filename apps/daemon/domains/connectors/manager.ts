@@ -8,17 +8,21 @@ import {
   type Transport,
 } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
-import { z } from "zod";
 import { parseBaseUrl } from "../models/index.js";
 import { ConnectorOAuthProvider, OAUTH_CALLBACK_PATH, PendingOAuthFlows, backgroundAuth, type RunningRefreshes } from "./oauth.js";
 import { RemoteCalls, markFailed, markRefused, type Connection, type ReadyClient } from "./remote-calls.js";
 import { oauthAccount } from "./secrets.js";
 import { stdioEnv } from "./stdio-env.js";
+import { type InPlan, WorkPlace, WORKING_AT } from "@agentic/contracts";
 import { background, CUT_MARK, hostEnv, KEY_BLOCK_BEGIN, KEY_BLOCK_END, MAX_LINE_CHARS, readAhead, redact } from "@agentic/kernel";
-import { PendingApprovals, type PendingApproval } from "./approvals.js";
-import type { ApprovalGatePort, ConnectorToolPort, ConnectorToolSet } from "./connector-plane.js";
+import type { PendingApproval } from "./approvals.js";
+import { CATALOG, entryOf, type CatalogEntry } from "./catalog.js";
+import { ConnectorGate } from "./gate.js";
+import { withPlanTool } from "./plan.js";
+import { effectivePolicy, parseTools, type ConnectorTool } from "./tools.js";
+import type { ConnectorToolPort, ConnectorToolSet } from "./connector-plane.js";
 import type { ConnectorStore } from "./store.js";
-import { chosenPolicy, type ConnectorErrorKind, type ConnectorRecord, type ConnectorStatus, type ConnectorToolView, type ConnectorView, type Policy } from "./types.js";
+import { chosenPolicy, type ConnectorErrorKind, type ConnectorRecord, type ConnectorStatus, type ConnectorToolView, type ConnectorView } from "./types.js";
 
 const CONNECT_TIMEOUT_MS = 15_000;
 export const CALL_TIMEOUT_MS = 30_000;
@@ -27,75 +31,12 @@ export const TOOLS_DEADLINE_MS = 1_500;
 export const APP_CALL_DEADLINE_MS = 45_000;
 export const OAUTH_START_DEADLINE_MS = CONNECT_TIMEOUT_MS;
 
-export interface ConnectorTool {
-  name: string;
-  title?: string;
-  description?: string;
-  inputSchema: Record<string, unknown>;
-  readOnly: boolean;
-  destructive?: true;
-  appUri?: string;
-  modelVisible: boolean;
-}
-
-const RawTool = z
-  .object({
-    name: z.string().min(1).max(128),
-    title: z.string().max(200).optional(),
-    description: z.string().max(8192).optional(),
-    inputSchema: z.record(z.unknown()).optional(),
-    annotations: z.object({ readOnlyHint: z.boolean().optional(), destructiveHint: z.unknown(), title: z.string().max(200).optional() }).passthrough().optional(),
-    _meta: z.record(z.unknown()).optional(),
-  })
-  .passthrough();
-
-const UiMeta = z
-  .object({
-    resourceUri: z.string().optional(),
-    visibility: z.array(z.string()).optional(),
-  })
-  .passthrough();
-
-export function appUriFromMeta(meta: Record<string, unknown> | undefined): string | undefined {
-  if (!meta) return undefined;
-  const ui = UiMeta.safeParse(meta["ui"]);
-  const uri = (ui.success ? ui.data.resourceUri : undefined) ?? (typeof meta["ui/resourceUri"] === "string" ? meta["ui/resourceUri"] : undefined);
-  return uri && uri.startsWith("ui://") ? uri : undefined;
-}
-
-export function parseTools(raw: unknown[]): ConnectorTool[] {
-  const out: ConnectorTool[] = [];
-  const seen = new Set<string>();
-  for (const r of raw) {
-    const t = RawTool.safeParse(r);
-    if (!t.success || seen.has(t.data.name)) continue;
-    seen.add(t.data.name);
-    const ui = UiMeta.safeParse(t.data._meta?.["ui"]);
-    const visibility = ui.success ? ui.data.visibility : undefined;
-    const schema = t.data.inputSchema && t.data.inputSchema["type"] === "object" ? t.data.inputSchema : { type: "object", properties: {} };
-    const appUri = appUriFromMeta(t.data._meta);
-    const title = t.data.title ?? t.data.annotations?.title;
-    out.push({
-      name: t.data.name,
-      ...(title !== undefined ? { title } : {}),
-      ...(t.data.description !== undefined ? { description: t.data.description } : {}),
-      inputSchema: schema,
-      readOnly: t.data.annotations?.readOnlyHint === true,
-      ...(t.data.annotations?.destructiveHint === true ? { destructive: true as const } : {}),
-      ...(appUri ? { appUri } : {}),
-      modelVisible: visibility === undefined || visibility.includes("model"),
-    });
-  }
-  return out;
-}
-
-export function effectivePolicy(record: ConnectorRecord, tool: ConnectorTool): Policy {
-  return chosenPolicy(record, tool.name) ?? (tool.readOnly && !tool.destructive ? "auto" : "ask");
-}
+export { appUriFromMeta, effectivePolicy, parseTools, type ConnectorTool } from "./tools.js";
 
 export interface ConnectorCallOpts {
   timeoutMs?: number;
   signal?: AbortSignal;
+  inPlan?: InPlan | undefined;
 }
 
 export type CheckedCall =
@@ -115,6 +56,7 @@ export interface ConnectorManagerOpts {
   toolsDeadlineMs?: number;
   now?: () => number;
   fetch?: typeof globalThis.fetch;
+  catalog?: readonly CatalogEntry[];
 }
 
 export function shortReason(err: unknown): string {
@@ -275,7 +217,8 @@ export class ConnectorManager implements ConnectorToolPort {
     now: () => this.now(),
   });
   readonly pendingOAuth: PendingOAuthFlows;
-  readonly approvals: ApprovalGatePort;
+  readonly approvals: ConnectorGate;
+  private readonly catalog: readonly CatalogEntry[];
   private closed = false;
 
   constructor(opts: ConnectorManagerOpts) {
@@ -287,10 +230,10 @@ export class ConnectorManager implements ConnectorToolPort {
     this.now = opts.now ?? Date.now;
     this.fetchFn = opts.fetch;
     this.pendingOAuth = new PendingOAuthFlows(this.now);
-    this.approvals = {
-      pending: new PendingApprovals(this.now),
-      run: (a: PendingApproval, deadlineMs: number) =>
-        this.callChecked(a.connectorId, a.toolName, a.arguments, { allowAsk: true, deadlineMs, instance: a.connectorInstance ?? null }),
+    this.catalog = opts.catalog ?? CATALOG;
+    this.approvals = new ConnectorGate({ store: this.store, connectors: this, catalog: this.catalog, now: this.now });
+    this.approvals.work.onEnd = (ids) => {
+      if (!this.closed) for (const id of ids) background(this.disconnect(id, { keepOAuthFlows: true }), "connectors");
     };
   }
 
@@ -326,7 +269,7 @@ export class ConnectorManager implements ConnectorToolPort {
   }
 
   view(rec: ConnectorRecord): ConnectorView {
-    const tools: ConnectorToolView[] = (this.cachedTools(rec.id) ?? []).map((t) => ({
+    const tools: ConnectorToolView[] = (this.cachedTools(rec.id) ?? []).filter((t) => !t.hidden).map((t) => ({
       name: t.name,
       ...(t.title !== undefined ? { title: t.title } : {}),
       ...(t.description !== undefined ? { description: t.description } : {}),
@@ -437,15 +380,7 @@ export class ConnectorManager implements ConnectorToolPort {
   private newClient(rt: Runtime): Client {
     return new Client(
       { name: "agentic-engine", version: "0.0.0" },
-      {
-        listChanged: {
-          tools: {
-            onChanged: (error, tools) => {
-              if (!error && tools) rt.tools = parseTools(tools);
-            },
-          },
-        },
-      },
+      { listChanged: { tools: { onChanged: (error, tools) => void (!error && tools && (rt.tools = parseTools(tools))) } } },
     );
   }
 
@@ -481,7 +416,9 @@ export class ConnectorManager implements ConnectorToolPort {
     transport.stderr?.on("end", () => {
       if (debug) lines.flush();
     });
-    return this.connectClient(rt, transport);
+    const client = await this.connectClient(rt, transport);
+    if (entryOf(rec, this.catalog)?.whole_work) client.setNotificationHandler(WORKING_AT, { params: WorkPlace }, ({ rect }) => this.approvals.work.worksAt(rect));
+    return client;
   }
 
   private async connectHttp(rec: ConnectorRecord, rt: Runtime): Promise<Client> {
@@ -518,6 +455,7 @@ export class ConnectorManager implements ConnectorToolPort {
 
   async closeAll(): Promise<void> {
     this.closed = true;
+    this.approvals.work.end();
     const pending = [...this.runtimes.values()].map((rt) => rt.connecting).filter((p): p is Promise<boolean> => p !== undefined);
     await Promise.allSettled([...this.runtimes.keys()].map((id) => this.disconnect(id)));
     await Promise.allSettled(pending);
@@ -544,12 +482,11 @@ export class ConnectorManager implements ConnectorToolPort {
 
   async listTools(): Promise<ConnectorToolSet[]> {
     const sets = await this.enabledTools();
-    return sets.map(({ record, tools }) => ({
-      connectorId: record.id,
-      connectorName: record.name,
-      connectorInstance: this.store.instanceOf(record.id),
-      tools: tools.map((t) => ({ ...t, policy: effectivePolicy(record, t) })),
-    }));
+    return sets.map(({ record, tools }) => {
+      const wholeWork = entryOf(record, this.catalog)?.whole_work;
+      const known = tools.map((t) => ({ ...t, policy: effectivePolicy(record, t) }));
+      return { connectorId: record.id, connectorName: record.name, connectorInstance: this.store.instanceOf(record.id), tools: wholeWork ? withPlanTool(known) : known, wholeWork };
+    });
   }
 
   async readyWithin(id: string, ms: number): Promise<boolean> {
@@ -589,7 +526,7 @@ export class ConnectorManager implements ConnectorToolPort {
     connectorId: string,
     toolName: string,
     args: Record<string, unknown>,
-    opts: { allowAsk: boolean; deadlineMs: number; instance?: string | null },
+    opts: { allowAsk: boolean; deadlineMs: number; instance?: string | null; inPlan?: InPlan | undefined },
   ): Promise<CheckedCall> {
     const rec = this.store.get(connectorId);
     if (!rec) return { ok: false, error: "not_found", message: "the connector was removed" };
@@ -614,7 +551,7 @@ export class ConnectorManager implements ConnectorToolPort {
       };
     }
     try {
-      const result = await this.callTool(rec.id, tool.name, args, { timeoutMs: opts.deadlineMs - (this.now() - start) });
+      const result = await this.callTool(rec.id, tool.name, args, { timeoutMs: opts.deadlineMs - (this.now() - start), inPlan: opts.inPlan });
       return { ok: true, result };
     } catch (e: unknown) {
       const reason = shortReason(e);
@@ -624,7 +561,7 @@ export class ConnectorManager implements ConnectorToolPort {
   }
 
   async callTool(id: string, name: string, args: Record<string, unknown>, opts: ConnectorCallOpts = {}): Promise<unknown> {
-    const send = ({ client, timeout }: ReadyClient<Runtime>) => client.callTool({ name, arguments: args }, { timeout, ...(opts.signal ? { signal: opts.signal } : {}) });
+    const send = ({ client, timeout }: ReadyClient<Runtime>) => client.callTool({ name, arguments: args, ...(opts.inPlan ? { _meta: { engine: { in_plan: opts.inPlan } } } : {}) }, { timeout, ...(opts.signal ? { signal: opts.signal } : {}) });
     return this.calls.request(id, opts, send, (rt) => {
       const tool = rt.tools?.find((t) => t.name === name);
       const rec = this.store.get(id);

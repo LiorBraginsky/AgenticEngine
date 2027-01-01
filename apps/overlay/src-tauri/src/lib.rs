@@ -81,7 +81,7 @@ fn palette_hotkey_hides(pill: bool, visible: bool, focused: bool) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{centered_in, monitor_at_cursor, palette_hotkey_hides, rect_in_points, Rect};
+    use super::{centered_in, monitor_at_cursor, palette_hotkey_hides, rect_in_points, titled_window_on_screen, Rect};
 
     #[test]
     fn a_focused_pill_is_expanded_not_hidden() {
@@ -94,6 +94,15 @@ mod tests {
         assert!(palette_hotkey_hides(false, true, true));
         assert!(!palette_hotkey_hides(false, true, false));
         assert!(!palette_hotkey_hides(false, false, false));
+    }
+
+    #[test]
+    fn opening_the_running_app_brings_settings_or_memory_forward_only_when_one_is_on_screen() {
+        assert_eq!(titled_window_on_screen(|_| false), None);
+        assert_eq!(titled_window_on_screen(|label| label == "orb" || label == "widget"), None);
+        assert_eq!(titled_window_on_screen(|label| label == "memory"), Some("memory"));
+        assert_eq!(titled_window_on_screen(|label| label == "orb" || label == "settings"), Some("settings"));
+        assert!(["settings", "memory"].into_iter().all(crate::title_bar::has_title_bar));
     }
 
     fn two_monitors() -> Vec<Rect> {
@@ -183,6 +192,22 @@ fn show_palette(app: &tauri::AppHandle) {
         let _ = win.show();
         let _ = win.set_focus();
         let _ = win.emit("panel-shown", ());
+    }
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn titled_window_on_screen(is_on_screen: impl Fn(&str) -> bool) -> Option<&'static str> {
+    ["settings", "memory"].into_iter().find(|label| is_on_screen(label))
+}
+
+#[cfg(target_os = "macos")]
+fn reopen(app: &tauri::AppHandle) {
+    let visible = |label: &str| app.get_webview_window(label).is_some_and(|win| win.is_visible().unwrap_or(false));
+    match titled_window_on_screen(visible).and_then(|label| app.get_webview_window(label)) {
+        Some(win) => {
+            let _ = win.set_focus();
+        }
+        None => show_palette(app),
     }
 }
 
@@ -486,9 +511,10 @@ pub fn run() {
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
-        .run(|app, event| {
-            if let RunEvent::Exit = event {
-                sidecar::stop(app);
-            }
+        .run(|app, event| match event {
+            RunEvent::Exit => sidecar::stop(app),
+            #[cfg(target_os = "macos")]
+            RunEvent::Reopen { .. } => reopen(app),
+            _ => {}
         });
 }

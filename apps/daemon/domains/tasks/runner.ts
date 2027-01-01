@@ -1,5 +1,6 @@
 import type { TaskFailure, TaskPause } from "@agentic/contracts";
 import { complete, LOCAL_BUDGET_CHARS, REMOTE_BUDGET_CHARS, type ModelClient, type ModelEvent, type ModelToolDef, type ToolSupport } from "../models/index.js";
+import { INTERRUPTED, type Prepared, type Refused } from "./gate.js";
 import type { LocalSlot } from "./local-slot.js";
 import { answerProblem, refKey } from "./model-answer.js";
 import type { MoveConsent } from "./move-consent.js";
@@ -17,6 +18,7 @@ const MAX_WAITS_FOR_TOOL = 5;
 const MAX_ANSWER_TOKENS = 8_192;
 const MAX_KEPT_CHARS = resultLimit(REMOTE_BUDGET_CHARS);
 const CUT_CONTEXT_CHARS_PER_TOKEN = 8;
+const FOLDER_WAIT_MS = 2_000;
 
 export interface TaskRunnerOptions {
   store: TaskStore;
@@ -28,6 +30,7 @@ export interface TaskRunnerOptions {
   toolAway?: (name: string) => string | undefined;
   serverLabel?: (endpoint: string) => string | undefined;
   toolSupport?: (task: Task) => Promise<ToolSupport>;
+  keyMissing?: (modelRef: string) => boolean;
   planConsent?: () => string | undefined;
   move?: Pick<MoveConsent, "asks" | "agree" | "forget">;
   overLimit?: (task: Task) => boolean;
@@ -35,6 +38,7 @@ export interface TaskRunnerOptions {
   onEnd?: (taskId: string) => void;
   now?: () => number;
   nap?: (ms: number, signal: AbortSignal) => Promise<void>;
+  folderWaitMs?: number;
 }
 
 type ModelErrorKind = Extract<ModelEvent, { type: "error" }>["kind"];
@@ -49,6 +53,7 @@ export class TaskRunner {
   private readonly log: RunLog;
   private readonly runs = new Map<string, Run>();
   private readonly pauses = new Map<string, { by: TaskPause; count: number; name?: string | undefined }>();
+  private readonly waitsForFolder = new Map<string, string | undefined>();
   private readonly naps = new Map<string, AbortController>();
   private readonly now: () => number;
   private readonly nap: (ms: number, signal: AbortSignal) => Promise<void>;
@@ -112,6 +117,25 @@ export class TaskRunner {
     return resumed;
   }
 
+  useModel(taskId: string, modelRef: string): boolean {
+    const before = this.opts.store.task(taskId)?.status;
+    if (before === "stopped" || before === "failed") return this.resume(taskId, modelRef);
+    this.log.useModel(taskId, modelRef, this.now());
+    const task = this.opts.store.task(taskId);
+    if (task === undefined) return false;
+    this.opts.move?.agree(taskId, this.opts.model(task));
+    if (task.status === "waiting") this.planChanged();
+    if (task.status !== "working") return true;
+    if (this.log.openStep(taskId)?.status === "started") {
+      this.pauses.delete(taskId);
+      this.naps.get(taskId)?.abort();
+    } else {
+      this.cancel(taskId);
+      this.launch(taskId);
+    }
+    return true;
+  }
+
   message(taskId: string, said: StepText, afterCard = false): boolean {
     const added = this.log.message(taskId, said, this.now(), afterCard);
     if (added) {
@@ -123,11 +147,11 @@ export class TaskRunner {
   }
 
   pausedBy(taskId: string): TaskPause | null {
-    return this.pauses.get(taskId)?.by ?? null;
+    return this.waitsForFolder.has(taskId) ? "files" : (this.pauses.get(taskId)?.by ?? null);
   }
 
   awayFrom(taskId: string): string | undefined {
-    return this.pauses.get(taskId)?.name;
+    return this.waitsForFolder.has(taskId) ? this.waitsForFolder.get(taskId) : this.pauses.get(taskId)?.name;
   }
 
   async close(): Promise<void> {
@@ -228,7 +252,15 @@ export class TaskRunner {
       this.tell(taskId);
       return false;
     }
-    return step === undefined ? this.askModel(taskId, signal) : this.useTool(task, step, signal);
+    const kept = this.keepModel(task);
+    return step === undefined ? this.askModel(taskId, signal) : this.useTool(kept, step, signal);
+  }
+
+  private keepModel(task: Task): Task {
+    const client = task.modelRef === null ? this.opts.model(task) : undefined;
+    if (client === undefined) return task;
+    this.log.keepModel(task.id, refKey(client.ref));
+    return this.opts.store.task(task.id) ?? task;
   }
 
   private consentOf(task: Task): PlanState {
@@ -247,7 +279,10 @@ export class TaskRunner {
     }
     this.pauses.delete(task.id);
     if (this.consentOf(task) !== "free") return true;
-    const begun = this.log.begin(task.id, step.n, tool, this.now());
+    const prepared = tool === undefined ? undefined : await this.prepared(tool, step, signal);
+    if (signal.aborted) return false;
+    if (this.consentOf(task) !== "free") return true;
+    const begun = this.log.begin(task.id, step.n, tool && prepared && { afterCrash: tool.afterCrash, prepare: () => prepared }, this.now());
     if (begun.do === "closed") return true;
     if (begun.do === "left" || tool === undefined) {
       if (!signal.aborted) this.tell(task.id);
@@ -257,7 +292,8 @@ export class TaskRunner {
     const how: ToolRun = { action: begun.action, target: begun.target, maxChars, signal };
     let output: StepText;
     try {
-      output = begun.targetChanged && tool.afterCrash === "check" ? await afterChange(tool, step) : await tool.run(step, how);
+      const work = begun.targetChanged && tool.afterCrash === "check" ? afterChange(tool, step) : tool.run(step, how);
+      output = (await this.opening(tool, step, work, signal)) ?? { text: "" };
     } catch (err) {
       output = { text: couldNot(err) };
     }
@@ -267,6 +303,32 @@ export class TaskRunner {
     }
     this.log.finish(task.id, step.n, { ...output, text: keepable(output.text) }, this.now());
     return true;
+  }
+
+  private async prepared(tool: TaskTool, step: TaskStep, signal: AbortSignal): Promise<Prepared | Refused | undefined> {
+    if (step.kind !== "tool" || (step.status === "started" && tool.afterCrash === "leave")) return { refused: INTERRUPTED };
+    try {
+      const prepared = tool.prepare(step);
+      return prepared instanceof Promise ? await this.opening(tool, step, prepared, signal) : prepared;
+    } catch (err) {
+      return { refused: couldNot(err) };
+    }
+  }
+
+  private async opening<T>(tool: TaskTool, step: TaskStep, work: Promise<T>, signal: AbortSignal): Promise<T | undefined> {
+    if (tool.opensFolder === undefined) return work;
+    const stopped = Promise.withResolvers<undefined>();
+    const stop = (): void => stopped.resolve(undefined);
+    signal.addEventListener("abort", stop, { once: true });
+    if (signal.aborted) stop();
+    const late = setTimeout(() => this.waitsForFolder.set(step.taskId, tool.opensFolder?.(step)), this.opts.folderWaitMs ?? FOLDER_WAIT_MS);
+    try {
+      return await Promise.race([work, stopped.promise]);
+    } finally {
+      clearTimeout(late);
+      this.waitsForFolder.delete(step.taskId);
+      signal.removeEventListener("abort", stop);
+    }
   }
 
   private async askModel(taskId: string, signal: AbortSignal): Promise<boolean> {
@@ -325,7 +387,7 @@ export class TaskRunner {
   }
 
   private afterFailure(task: Task, { ref }: ModelClient, kind: ModelErrorKind, budgetChars: number, sentChars: number): boolean {
-    if (kind === "auth") return this.fail(task.id, "key");
+    if (kind === "auth") return this.fail(task.id, this.opts.keyMissing?.(refKey(ref)) === true ? "connection" : "key");
     if (kind === "no_credit") return this.fail(task.id, "credit");
     if (kind === "bad_request") return this.fail(task.id, "model");
     if (kind === "too_long") {

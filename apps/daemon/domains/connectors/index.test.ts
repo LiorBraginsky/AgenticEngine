@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { doorMismatches, doorSelfImports, exportNames } from "../../../../packages/e2e/src/arch/door-check.js";
+import * as answers from "./answers.js";
 import * as approvalCard from "./approval-card.js";
 import * as approvals from "./approvals.js";
 import * as connectorPlane from "./connector-plane.js";
@@ -12,9 +13,11 @@ import * as door from "./index.js";
 import * as manager from "./manager.js";
 import * as naming from "./naming.js";
 import * as oauth from "./oauth.js";
+import * as plan from "./plan.js";
 import * as secrets from "./secrets.js";
 import * as store from "./store.js";
 import * as taskConnectors from "./task-connectors.js";
+import * as work from "./work.js";
 
 const ROOT = resolve(import.meta.dir, "../../../..");
 const DOOR = relative(ROOT, join(import.meta.dir, "index.ts"));
@@ -35,24 +38,28 @@ describe("connectors door", () => {
       "ENGINE_EXAMPLES_FLAG",
       "PendingApprovals",
       "TaskConnectors",
+      "Work",
+      "answerNow",
       "approvalCardApp",
       "connectorsRoutes",
       "createKeychainConnectorSecrets",
       "createMemoryConnectorSecrets",
       "fittingTools",
+      "goOnAfter",
       "hiddenToolNames",
       "isCompiledModulePath",
       "oauthAccount",
       "openLinkMacOS",
       "refusal",
-      "resolveSpokenApproval",
       "runEngineExamplesServer",
+      "stepsTold",
       "withSpokenOutcome",
     ]);
   });
 
   test("every export is the source module's own value", () => {
     const sources = [
+      answers,
       approvalCard,
       approvals,
       connectorPlane,
@@ -62,9 +69,11 @@ describe("connectors door", () => {
       manager,
       naming,
       oauth,
+      plan,
       secrets,
       store,
       taskConnectors,
+      work,
     ];
     expect(doorMismatches(door, sources)).toEqual([]);
   });

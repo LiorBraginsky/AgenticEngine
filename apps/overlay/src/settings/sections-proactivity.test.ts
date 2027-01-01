@@ -1,6 +1,8 @@
 import { afterEach, expect, test } from "bun:test";
+import { listOn } from "../ui/dropdown/dropdown.test-util.js";
+import { createSettingsController } from "./controller.js";
 import { proactivitySection } from "./sections-voice.js";
-import { sampleView } from "./fixtures.test-util.js";
+import { revisioned, sampleView } from "./fixtures.test-util.js";
 import type { ProactiveStatus } from "../proactive/api.js";
 import type { EngineSettings } from "./types.js";
 import type { Callbacks, ProactiveSettingsCallbacks } from "./ui-types.js";
@@ -40,7 +42,7 @@ function mount(s: ProactiveStatus | null, proactive = true, saveOk = true, chang
   };
   const cb: Callbacks = {
     edit: (m) => { const d = structuredClone(draft); m(d); edits.push(d); },
-    undo: () => undefined, discard: () => undefined, copy: () => undefined, storeKey: () => undefined,
+    undo: () => undefined, discard: () => undefined, copy: () => undefined,
     ...(proactive ? { proactive: api } : {}),
   };
   host = document.createElement("div");
@@ -108,6 +110,7 @@ test("the line names what it is: a check that can't be done, asking each time, o
     return [...host!.querySelectorAll("[data-proactive-status] .field-text > *")].map((n) => n.textContent);
   };
   expect(await said(status())).toEqual(["Right now Engine stays quiet", "Can't check on this Mac yet: Focus / Do Not Disturb is off."]);
+  expect(await said(status({ checks: [{ id: "private_audio", state: "unknown", label: "Headphones on, or this place is marked private" }] }))).toEqual(["Right now Engine stays quiet", "Can't tell if headphones are on."]);
   expect(await said(status({ level: "once", checks: [{ id: "level", state: "blocked", label: "Speak first is allowed" }] }))).toEqual(["Right now Engine stays quiet", "It is set to ask each time."]);
   expect(await said(status({ checks: [{ id: "locked", state: "clear", label: "Mac is unlocked" }] }))).toEqual(["Right now Engine can speak first", "Every check is OK."]);
 });
@@ -126,14 +129,7 @@ test("a failed Unmute says so instead of looking done", async () => {
 test("the section has no row about remembering: Memory has the switches", () => {
   mount(null, false);
   const labels = [...new Set([...host!.querySelectorAll<HTMLInputElement>("select, .dd-trigger, input:not([type=time])")].map((s) => s.name))];
-  expect(labels).toStrictEqual(["speakFirst", "private-place", "prepare"]);
-});
-
-test("preparing has no 'Ask each time', because nothing asks: a saved one shows as Never", () => {
-  mount(null, false, true, (d) => { d.proactivity.prepare = "once"; d.proactivity.speakFirst = "once"; });
-  const buttons = (name: string): [string, boolean][] => [...host!.querySelectorAll<HTMLInputElement>(`input[name=${name}]`)].map((i) => [i.value, i.checked]);
-  expect(buttons("prepare")).toEqual([["never", true], ["armed", false]]);
-  expect(buttons("speakFirst")).toEqual([["never", false], ["once", true], ["armed", false]]);
+  expect(labels).toStrictEqual(["speakFirst", "private-place"]);
 });
 
 test("while a check can't be done, a sentence says that Engine can't speak first at all, whatever else is in the way", async () => {
@@ -150,4 +146,23 @@ test("while a check can't be done, a sentence says that Engine can't speak first
   expect(await sentence([quiet, mic])).toStartWith("Engine can't speak first on this Mac yet");
   expect(await sentence([{ ...mic, state: "clear" }, quiet])).toBeNull();
   expect(await sentence([{ id: "private_audio", state: "unknown", label: "Headphones on" }])).toBeNull();
+});
+
+test("the microphone goes off after two minutes until the person picks another time, which is saved and can be undone", async () => {
+  const engine = revisioned();
+  host = document.createElement("div");
+  document.body.appendChild(host);
+  const c = createSettingsController({ api: { fetchFn: engine.fetchFn, baseUrl: "http://127.0.0.1:7777", token: "T", timeoutMs: 1000 }, root: host });
+  await c.load();
+  const list = (): ReturnType<typeof listOn> => listOn(host!.querySelector('.st-page[data-tab="voice"]')!, "microphone-silence");
+  const shown = (): string | null | undefined => list().trigger.querySelector(".dd-value")?.textContent;
+  expect([shown(), ...list().labels()]).toStrictEqual(["2 minutes", "1 minute", "2 minutes", "5 minutes", "10 minutes", "Never"]);
+  for (const [label, minutes] of [["Never", "never"], ["5 minutes", 5]] as const) {
+    list().pick(label);
+    await c.flush();
+    expect([engine.get().voice.silenceMinutes, shown()]).toStrictEqual([minutes, label]);
+  }
+  expect(c.undo()).toBe(true);
+  await c.flush();
+  expect([engine.get().voice.silenceMinutes, shown()]).toStrictEqual(["never", "Never"]);
 });

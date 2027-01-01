@@ -1,4 +1,4 @@
-import { DataCondition, ServiceAccount } from "@agentic/contracts";
+import { DataCondition, ServiceAccount, type ServiceTerms } from "@agentic/contracts";
 import { openLink } from "../connectors/connectors-api.js";
 import { background } from "../lifecycle/background.js";
 import { badge, button } from "../ui/index.js";
@@ -55,13 +55,17 @@ function dataLine(c: DataCondition, { retention }: ServiceState, typing: boolean
   }
 }
 
+export const dataSentence = (c: DataCondition, state: ServiceState): string => dataLine(c, state, false).text;
+
 function lineOf({ condition, account }: NoticeSource, state: ServiceState, typing: boolean): Said | undefined {
   if (!typing && account !== undefined && state.trouble !== undefined) return troubleLine(account, state.trouble);
   return condition && dataLine(condition, state, typing);
 }
 
-function badgeOf({ condition, account }: NoticeSource, { retention, trouble }: ServiceState): string {
-  if (account !== undefined && trouble !== undefined) return trouble.kind === "no_credit" ? "No credit" : "Key refused";
+export const TROUBLE_NAMES: Readonly<Record<KeyTrouble["kind"], string>> = { key_refused: "Key refused", no_credit: "No credit" };
+
+export function badgeOf({ condition, account }: NoticeSource, { retention, trouble }: ServiceState): string {
+  if (account !== undefined && trouble !== undefined) return TROUBLE_NAMES[trouble.kind];
   if (condition === undefined || retention === undefined) return "";
   return retention === "kept" ? `Kept ${condition.keptDays} days` : "Not kept";
 }
@@ -93,6 +97,11 @@ export function dataNotice(about: NoticeSource, api: SettingsApiDeps): DataNotic
       else if (link.parentNode === null) line.append(link);
     },
   };
+}
+
+export function termsNote({ text, at, label }: ServiceTerms & { label: string }, api: SettingsApiDeps): HTMLElement {
+  const link = button(`${label} data terms`, { kind: "link", inText: true, onClick: () => background(openLink(api, at), "settings/data-notice"), attrs: { name: `terms ${label}` } });
+  return h("p", { attrs: { "data-note": "terms" } }, [h("span", { text: `${text} ` }), link]);
 }
 
 function lineFor(view: SettingsView | null, keyProvider: string, api: SettingsApiDeps, state: ServiceState, typing: boolean): HTMLElement | null {

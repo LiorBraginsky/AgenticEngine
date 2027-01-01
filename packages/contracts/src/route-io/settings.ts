@@ -56,6 +56,7 @@ export interface EngineSettings {
   memory?: MemorySwitches & { since: number | null };
   limits?: MonthLimits;
   tasks?: { mode: "manual" | "auto" };
+  seeScreen?: boolean;
   proactivity: {
     prepare: Permission;
     speakFirst: Permission;
@@ -69,7 +70,7 @@ export interface EngineSettings {
 export type ModelState =
   | { state: "builtin" }
   | { state: "installed"; bytes: number }
-  | { state: "missing"; bytes: number }
+  | { state: "missing"; bytes: number; isCutShort?: true }
   | { state: "queued"; bytes: number }
   | { state: "downloading"; bytes: number }
   | { state: "failed"; bytes: number; detail: string };
@@ -231,6 +232,7 @@ export type TurnEntry =
   | { at: string; kind: "voice-warning"; message: string };
 
 export interface TurnsView {
+  revision?: string;
   whoAnswers: { agent: string; brain: string | null } | null;
   voice: { enabled: boolean; stt: string; tts: Record<string, string> };
   recentTurns: TurnEntry[];
@@ -240,6 +242,10 @@ export type LocalModelsReply = { reachable: true; models: string[] } | { reachab
 
 export interface KeyRequest { provider: string; value: string }
 export interface VoiceModelRequest { model: string }
+
+export const OpenPlaceRequest = z.strictObject({ what: z.enum(["logs"]) });
+export type OpenPlaceRequest = z.infer<typeof OpenPlaceRequest>;
+
 export interface LocalModelsQuery { endpoint: string }
 
 export type RemoteModelsQuery = { endpoint: string } | { provider: string };
@@ -270,6 +276,16 @@ export const VOICE_SERVICE_REASONS = ["no_key", "refused", "offline", "limit", "
 export type VoiceServiceReason = (typeof VOICE_SERVICE_REASONS)[number];
 const Reason = z.enum(VOICE_SERVICE_REASONS);
 
+const DataBrief = z.object({
+  badge: z.string().min(1),
+  line: z.string().min(1),
+  points: z.array(z.object({ title: z.string().min(1), text: z.string().min(1) })).min(1),
+});
+export type DataBrief = z.infer<typeof DataBrief>;
+
+export const ServiceTerms = z.object({ text: z.string().min(1), at: z.url({ protocol: /^https$/ }), brief: DataBrief.optional() });
+export type ServiceTerms = z.infer<typeof ServiceTerms>;
+
 export const VoiceServiceView = z.object({
   id: z.string(),
   label: z.string(),
@@ -281,6 +297,9 @@ export const VoiceServiceView = z.object({
   custom: z.literal(true).optional(),
   key: z.enum(["present", "missing", "denied", "unavailable"]),
   connected: z.boolean(),
+  keyProvider: z.string().optional(),
+  starter: z.object({ id: z.string(), name: z.string(), languages: z.array(z.string()) }).optional(),
+  terms: ServiceTerms.optional(),
 });
 export type VoiceServiceView = z.infer<typeof VoiceServiceView>;
 

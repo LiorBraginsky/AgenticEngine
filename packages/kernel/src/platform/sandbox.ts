@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { homedir, tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative } from "node:path";
 import { background } from "./background.js";
-import { isDirectory, pathExists } from "./files.js";
+import { isDirectory, pathExists, realPath } from "./files.js";
 import { runProcess, startProcess, startProcessGroup, type ProcessGroup } from "./process.js";
 import "./test-isolation-guard.js";
 
@@ -103,14 +103,6 @@ const within = (folder: string, path: string): boolean => {
   const rest = relative(folder, path);
   return rest === "" || (!isAbsolute(rest) && rest !== ".." && !rest.startsWith("../"));
 };
-
-function realPath(path: string): string | undefined {
-  try {
-    return realpathSync.native(path);
-  } catch {
-    return undefined;
-  }
-}
 
 const foldersBetween = (folder: string, top: string): string[] => (within(top, folder) ? [folder, ...(folder === top ? [] : foldersBetween(dirname(folder), top))] : []);
 

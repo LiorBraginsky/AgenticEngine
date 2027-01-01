@@ -51,7 +51,7 @@ function fakeTimer() {
   };
 }
 
-interface SetupOpts { hostKey?: (e: KeyboardEvent) => boolean; openWindow?: () => void }
+interface SetupOpts { hostKey?: (e: KeyboardEvent) => boolean; openWindow?: () => void; openSettings?: () => void }
 
 function setup(messages = history(6, NOW), opts: SetupOpts = {}) {
   host = document.createElement("div");
@@ -77,6 +77,7 @@ function setup(messages = history(6, NOW), opts: SetupOpts = {}) {
         now: () => clock.now,
         ...(opts.hostKey === undefined ? {} : { hostKey: opts.hostKey }),
         ...(opts.openWindow === undefined ? {} : { openWindow: opts.openWindow }),
+        ...(opts.openSettings === undefined ? {} : { openSettings: opts.openSettings }),
       });
       return mem;
     },
@@ -101,7 +102,7 @@ test("the Memory row shows Memory's home inside the palette: sections, a title r
   expect(q(".pl-mem-head").hidden).toBe(false);
   expect(q(".pl-mem-title").textContent).toBe("Memory");
   expect(q(".pl-mem-crumb").hidden).toBe(true);
-  expect([...p.root.querySelectorAll<HTMLElement>(".mem-section")].map((s) => s.dataset.section)).toEqual(["now", "history", "facts"]);
+  expect([...p.root.querySelectorAll<HTMLElement>(".mem-section")].map((s) => s.dataset.section)).toEqual(["now", "history", "facts", "rules"]);
   expect(document.activeElement).toBe(q(".mem-section[data-section='now']"));
   const back = q<HTMLButtonElement>(".pl-mem-back");
   expect(back.tagName).toBe("BUTTON");
@@ -546,4 +547,30 @@ test("⌘O while a fact's editor has the keys is the editor's, not a way out of 
   cmdO(editor);
   expect(opened).toBe(0);
   expect(p.view()).toBe("memory");
+});
+
+test("⌘, opens Settings from Memory's home, from Right now and from a fact's editor, once each; after Memory is left it is not Memory's key", async () => {
+  let opened = 0;
+  const { p, q, openMemoryRow } = setup(history(6, NOW), { openSettings: () => { opened++; } });
+  const comma = (at: EventTarget = document.activeElement ?? document.body, mod: "metaKey" | "ctrlKey" = "metaKey"): KeyboardEvent => {
+    const e = new window.KeyboardEvent("keydown", { key: ",", [mod]: true, bubbles: true, cancelable: true }) as unknown as KeyboardEvent;
+    at.dispatchEvent(e);
+    return e;
+  };
+  openMemoryRow();
+  expect(comma().defaultPrevented).toBe(true);
+  expect(opened).toBe(1);
+  q(".mem-section[data-section='now']").click();
+  await settle();
+  comma();
+  expect(opened).toBe(2);
+  q<HTMLButtonElement>(".pl-mem-back").click();
+  q(".mem-section[data-section='facts']").click();
+  await settle();
+  factRow(q, "Lives in Kyiv").querySelector<HTMLButtonElement>(".act-edit")!.click();
+  comma(q<HTMLTextAreaElement>(".mem-facts textarea"), "ctrlKey");
+  expect(opened).toBe(3);
+  p.hidden();
+  expect(comma(document.body).defaultPrevented).toBe(false);
+  expect(opened).toBe(3);
 });

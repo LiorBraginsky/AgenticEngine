@@ -1,6 +1,7 @@
 import { TASK_MESSAGE_MAX_CHARS, type TaskRow, type TasksReply, type TaskViewReply } from "@agentic/contracts";
 import { background } from "../lifecycle/background.js";
-import { button, el } from "../ui/ds.js";
+import { button, dropdown, el, type Dropdown } from "../ui/index.js";
+import type { TaskAis } from "./ais.js";
 import type { TasksApi } from "./api.js";
 import type { TaskCardView } from "./card.js";
 import { cardKey, createCardDesk, type DeskCard } from "./card-desk.js";
@@ -15,6 +16,7 @@ export const PANEL_POLL_MS = 2_000;
 export interface TasksPanelDeps {
   api: TasksApi;
   folded: FoldedGroups;
+  ais: TaskAis;
   otherAis(): Promise<AiChoice[] | undefined>;
   openLink(url: string): void;
   openSettings: (() => void) | undefined;
@@ -57,6 +59,7 @@ export interface TasksPanel {
 const NOT_REACHED = "Engine isn’t answering. Trying again…";
 const NOT_SENT = "Couldn’t send that. Try again.";
 const NOT_DONE = "That didn’t work. Try again.";
+const GETS_ALL = "The new model gets everything this task has read so far.";
 const NO_OTHER_AI = "No other AI with a key is set up. You can add one in Settings.";
 
 const TOO_LONG = "That is too long for one message. Make it shorter.";
@@ -86,11 +89,13 @@ export function createTasksPanel(deps: TasksPanelDeps): TasksPanel {
   let cardShown: DeskCard | undefined;
   const sending = new Set<string>();
   let revealed: string | undefined;
+  let aiMenu: { list: Dropdown; service: HTMLElement; box: HTMLElement; painted: string } | undefined;
   let added = "";
   let events: PanelEvents = { moved: () => {}, gone: () => {}, focusLost: () => {}, say: () => {}, escape: () => {}, chose: () => {} };
   const list = createPanelList({
     folded,
     now,
+    markOf: deps.ais.mark,
     onOpen: (t) => openThread(t.id),
     onSelect(id) {
       selected = revealed = id;
@@ -206,8 +211,42 @@ export function createTasksPanel(deps: TasksPanelDeps): TasksPanel {
     if (isActive(task)) return [act("Stop", () => api.stop(task.id))];
     if (task.status === "done") return [result === null ? null : named(button("Copy text", { onClick: () => deps.copy(thread?.result ?? "") }))];
     const other = named(button("Try another AI", { disabled: busy, onClick: () => background(offerOthers(task.id), "tasks/panel") }));
-    return [task.status === "failed" ? other : null, act("Continue", () => api.resume(task.id), true)];
+    return [other, act("Continue", () => api.resume(task.id), true)];
   }
+
+  async function useAi(id: string, ref: string): Promise<string | undefined> {
+    const worked = await api.resume(id, ref);
+    if (taskId === id) await refresh();
+    return worked ? undefined : NOT_DONE;
+  }
+
+  function aiBox({ id, model }: TaskRow): HTMLElement | undefined {
+    if (model === undefined) return undefined;
+    if (aiMenu === undefined) {
+      const list = dropdown<string>({ label: "Model", name: "task-model", value: "", groups: [], look: "chip", foot: GETS_ALL, save: (ref) => useAi(id, ref), onClose: () => { if (list.el.contains(document.activeElement)) events.focusLost(); } });
+      const service = el("span", "tk-note");
+      aiMenu = { list, service, box: el("div", "tk-ai", [list.el, service]), painted: "" };
+    }
+    const options = deps.ais.options(model, reply?.tasks ?? []);
+    const next = JSON.stringify([model, options.map(({ lead, ...shown }) => [shown, lead.outerHTML])]);
+    if (next !== aiMenu.painted) {
+      aiMenu.list.update([{ options }], model.ref);
+      aiMenu.service.textContent = model.local ? "On this Mac" : lineText(model.service ?? "");
+      aiMenu.painted = next;
+    }
+    return aiMenu.box;
+  }
+
+  function repaint(): void {
+    painted = "";
+    paint();
+  }
+
+  function learnAis(): void {
+    background(deps.ais.learn([...(reply?.tasks ?? []), ...(thread === undefined ? [] : [thread.task])]).then((learnt) => { if (learnt) repaint(); }), "tasks/panel");
+  }
+
+  const refreshAis = (): void => { if (taskId !== undefined) background(deps.ais.refresh().then(repaint), "tasks/panel"); };
 
   function choiceBox(id: string, list: readonly AiChoice[]): HTMLElement {
     const settings = deps.openSettings === undefined ? [] : [button("Open Settings", { kind: "plain", onClick: deps.openSettings })];
@@ -224,7 +263,7 @@ export function createTasksPanel(deps: TasksPanelDeps): TasksPanel {
       box.dataset["card"] = `${cardKey(task)} ${mode()}`;
       boxes.set(card, box);
     }
-    keepEqual(article, renderThread({ reply, box, folded, openLink: deps.openLink }));
+    keepEqual(article, renderThread({ reply, ai: aiBox(task), box, folded, openLink: deps.openLink }));
     keepEqual(extra, [note === undefined ? null : el("p", "tk-said", [note]), choices === undefined ? null : choiceBox(task.id, choices)]);
     if (opening) scroller.replaceChildren(article, extra);
     keepEqual(footer, [el("span", "tk-note", [stateText(task, now())]), bypassTag(), el("div", "tk-buttons", [...(deps.footButtons?.().map(named) ?? []), ...threadButtons(reply)])]);
@@ -243,10 +282,12 @@ export function createTasksPanel(deps: TasksPanelDeps): TasksPanel {
 
   const mode = (): TasksReply["mode"] => reply?.mode ?? "auto";
 
+  const workingAis = (): string[] => (reply?.tasks ?? []).flatMap((t) => (t.status === "working" && t.model !== undefined ? [t.model.ref] : []));
+
   function paint(): void {
     if (!shown) return;
     const minute = Math.floor(now() / 60_000);
-    const next = JSON.stringify([taskId, taskId === undefined ? [reply, query, selected, GROUPS.filter((id) => folded.has(id))] : [thread, mode(), choices, busy], note, minute]);
+    const next = JSON.stringify([taskId, taskId === undefined ? [reply, query, selected, GROUPS.filter((id) => folded.has(id))] : [thread, mode(), choices, busy, workingAis()], note, minute]);
     if (next === painted) return;
     painted = next;
     const focused = document.activeElement;
@@ -286,11 +327,14 @@ export function createTasksPanel(deps: TasksPanelDeps): TasksPanel {
     cardShown = undefined;
     added = "";
     article = el("article", "tk-thread");
+    aiMenu?.list.close();
+    aiMenu = undefined;
     latest += 1;
     desk.clear();
     paint();
     events.moved();
     background(refresh(), "tasks/panel");
+    refreshAis();
   }
 
   function back(): boolean {
@@ -310,11 +354,12 @@ export function createTasksPanel(deps: TasksPanelDeps): TasksPanel {
     if (list.kind === "ok") reply = list.reply;
     if (one?.kind === "ok") thread = one.reply;
     if (one?.kind === "gone") return openThread(undefined);
-    if (thread?.task.status !== "failed") choices = undefined;
+    if (thread?.task.status !== "failed" && thread?.task.status !== "stopped") choices = undefined;
     const lost = list.kind === "unreachable" || one?.kind === "unreachable";
     if (lost) note = NOT_REACHED;
     else if (note === NOT_REACHED) note = undefined;
     paint();
+    learnAis();
   }
 
   function schedule(): void {
@@ -335,12 +380,14 @@ export function createTasksPanel(deps: TasksPanelDeps): TasksPanel {
     open(id, on) {
       events = on;
       shown = true;
+      window.addEventListener("focus", refreshAis);
       selected = undefined;
       openThread(id);
       schedule();
     },
     pause() {
       shown = false;
+      window.removeEventListener("focus", refreshAis);
       latest += 1;
       clearTimer(timer);
     },
@@ -348,6 +395,8 @@ export function createTasksPanel(deps: TasksPanelDeps): TasksPanel {
       cardShown?.settle();
       if (shown) return;
       shown = true;
+      window.addEventListener("focus", refreshAis);
+      refreshAis();
       painted = "";
       background(refresh(), "tasks/panel");
       schedule();

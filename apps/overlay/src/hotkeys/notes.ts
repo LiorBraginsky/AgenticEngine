@@ -22,15 +22,16 @@ export function parseHotkeyProblems(raw: unknown): HotkeyProblems {
   return out;
 }
 
+export function hotkeyNote({ accelerator, taken }: HotkeyProblem): string {
+  return `${formatAccelerator(accelerator)} ${taken ? "is used by another app or by macOS. Pick another." : "can't be used as a shortcut."}`;
+}
+
 export function parseHotkeyNotes(raw: unknown): Partial<Record<HotkeyId, string>> {
   const out: Partial<Record<HotkeyId, string>> = {};
   const problems = parseHotkeyProblems(raw);
   for (const id of HOTKEY_IDS) {
     const p = problems[id];
-    if (p === undefined) continue;
-    out[id] = p.taken
-      ? `${formatAccelerator(p.accelerator)} is used by another app or by macOS. Pick another.`
-      : `${formatAccelerator(p.accelerator)} can't be used as a shortcut.`;
+    if (p !== undefined) out[id] = hotkeyNote(p);
   }
   return out;
 }

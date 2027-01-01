@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { asking, idOf, NOW, task } from "./fixtures.test-util.js";
+import { asking, THREE, idOf, NOW, task } from "./fixtures.test-util.js";
 import { foldedGroups, renderTaskList } from "./list.js";
 
 function memoryStorage(first?: string) {
@@ -8,7 +8,7 @@ function memoryStorage(first?: string) {
 }
 const render = (tasks: Parameters<typeof renderTaskList>[0]["tasks"], storage = memoryStorage()) => {
   const opened: string[] = [];
-  return { el: renderTaskList({ tasks, now: NOW, folded: foldedGroups(storage), onOpen: (t) => opened.push(t.id) }), opened };
+  return { el: renderTaskList({ tasks, now: NOW, folded: foldedGroups(storage), markOf: () => document.createElement("svg"), onOpen: (t) => opened.push(t.id) }), opened };
 };
 
 test("tasks stand in three groups, those that need the person first", () => {
@@ -42,4 +42,19 @@ test("a title is text, never markup", () => {
   const { el } = render([task(1, { title: "<b>x</b>\u202E" })]);
   expect(el.querySelector("b")).toBeNull();
   expect(el.querySelector(".tk-name")?.textContent).toBe("<b>x</b>\uFFFD");
+});
+
+test("a row says which AI does the task, and a task from before that has only its state", () => {
+  const { el } = render([task(1, { model: THREE }), task(2)]);
+  const [named, old] = [...el.querySelectorAll(".tk-row")];
+  expect(named!.querySelector(".ds-press-sub")?.textContent).toBe("Three · Working · about $0.14 so far");
+  expect(named!.querySelector(".tk-ai-mark > svg")).not.toBeNull();
+  expect(old!.querySelector(".ds-press-sub")?.textContent).toBe("Working · about $0.14 so far");
+  expect(old!.querySelector(".tk-mark")?.textContent).toBe("◌");
+});
+
+test("a task that the person did not allow to finish has no mark of a ready one", () => {
+  const { el } = render([task(1, { status: "done", notAllowed: true, endedAt: NOW })]);
+  const row = el.querySelector<HTMLElement>(".tk-row")!;
+  expect([row.dataset["status"], row.querySelector(".tk-mark")?.textContent]).toEqual(["denied", "–"]);
 });

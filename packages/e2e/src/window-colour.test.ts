@@ -293,7 +293,7 @@ async function toTheColourStep(settings: Record<string, unknown> = {}): Promise<
   const main = await e.open("main", "index.html");
   const widget = await e.open("widget", "widget.html");
   const next = widget.locator(".ob-next");
-  for (let i = 0; i < 5; i += 1) await next.click();
+  for (let i = 0; i < 4; i += 1) await next.click();
   await widget.getByText("Pick your colour").waitFor();
   return { e, palette: main.locator(".palette"), widget, next, card: widget.locator(".onboarding-card") };
 }
@@ -316,7 +316,7 @@ test("first run, with the keyboard: the stored colour is chosen, a picked one is
   expect([await circle("Coral").getAttribute("aria-pressed"), await background(card)]).toEqual(["true", CORAL_LIGHT]);
   expect([stored(e).appearance?.color, await background(page)]).toEqual([before, "oklch(0.896 0.06 240)"]);
 
-  for (let i = 0; i < 3; i += 1) await next.click();
+  for (let i = 0; i < 4; i += 1) await next.click();
   await becomes(page, CORAL_LIGHT);
   const saved = await waitFor("the colour saved by main", () => (Bun.deepEquals(stored(e).appearance?.color, before) ? undefined : stored(e).appearance));
   expect(saved).toEqual(look(inCoral(before)));
@@ -381,7 +381,7 @@ test("first run: Skip keeps a colour that was picked, and the palette wears it",
 
 test("first run: Continue without a pick stores no colour and repaints nothing", async () => {
   const { e, next } = await toTheColourStep();
-  for (let i = 0; i < 3; i += 1) await next.click();
+  for (let i = 0; i < 4; i += 1) await next.click();
   await waitFor("the other answers saved by main", () => stored(e).memory?.facts === "off" || undefined);
   expect(stored(e).appearance?.color ?? defaultColor()).toEqual(defaultColor());
   expect(e.callsOf("plugin:event|emit").map((call) => call.args["event"])).not.toContain("appearance-pref");
@@ -455,7 +455,7 @@ test("first run on a small screen: the language list opens where it can be seen,
   const widget = await e.open("widget", "widget.html");
   await widget.setViewportSize({ width: 496, height: 420 });
   const next = widget.locator(".ob-next");
-  for (let i = 0; i < 2; i += 1) await next.click();
+  await next.click();
   for (const l of ["uk", "de", "pl", "fr"]) {
     await widget.locator(".ob-add").click();
     await widget.locator(`.ob-addlang[data-language="${l}"]`).click();
@@ -509,4 +509,21 @@ test("Settings and Memory reach under the title bar, in Graphite as in a colour:
   expect(await tops()).toEqual(inGraphite);
   expect(await overTheTop()).toEqual(["drags", "drags", "drags", "drags"]);
   expect(titleBarCalls(e)).toHaveLength(2);
+}, T);
+
+test("nothing fixed lies behind a scrolled page of Settings: WebKit then leaves strips of the page unpainted", async () => {
+  const e = await openEngine();
+  const settings = await e.open("settings", "settings.html");
+  await settings.locator("#settings-root .card").first().waitFor({ state: "attached" });
+  const fixed = await settings.locator("#settings-main *").evaluateAll((all) => all.flatMap((el) => {
+    const { position, zIndex } = (globalThis as unknown as { getComputedStyle(e: unknown): { position: string; zIndex: string } }).getComputedStyle(el);
+    return position === "fixed" || position === "sticky" ? [{ name: (el as unknown as { className: string }).className, behind: Number(zIndex) < 0 }] : [];
+  }));
+  expect(fixed).toContainEqual({ name: "ds-top-strip", behind: false });
+  expect(fixed.filter(({ behind }) => behind)).toEqual([]);
+  const underTheStrip = await settings.locator('#settings-main > *, #settings-root > *, [data-cards="status"] > *').evaluateAll((all) => all.flatMap((el) => {
+    const { position, display } = (globalThis as unknown as { getComputedStyle(e: unknown): { position: string; display: string } }).getComputedStyle(el);
+    return position === "static" && display !== "contents" ? [(el as unknown as { className: string }).className] : [];
+  }));
+  expect(underTheStrip).toEqual([]);
 }, T);

@@ -1,9 +1,12 @@
 import type { SettingId } from "./index-of-settings.js";
+import type { PageId } from "./page-list.js";
+
+export type Place = SettingId | PageId | { item: string };
 
 const MARK_MS = 1800;
 const WAIT_MS = 5000;
 
-const onScreen = (el: Element): boolean => el.getClientRects().length > 0;
+export const onScreen = (el: Element): boolean => el.getClientRects().length > 0;
 
 function controlOf(row: HTMLElement): HTMLElement | undefined {
   const all = [...row.querySelectorAll<HTMLElement>("input, select, textarea, button, [tabindex='0']")]
@@ -24,13 +27,14 @@ function show(row: HTMLElement): void {
   setTimeout(() => { delete row.dataset["found"]; }, MARK_MS);
 }
 
-export function createRevealer(main: HTMLElement, title: HTMLElement): (id: SettingId, own?: HTMLElement) => void {
+export function createRevealer(main: HTMLElement, title: HTMLElement): (place: Place) => void {
   let stop = (): void => {};
 
-  return (id, own) => {
+  return (place) => {
     stop();
+    const rows = typeof place === "string" ? `[data-setting="${place}"]` : `[data-item=${JSON.stringify(place.item)}]`;
     const find = (): boolean => {
-      const row = (own === undefined ? [...main.querySelectorAll<HTMLElement>(`[data-setting="${id}"]`)] : [own]).find(onScreen);
+      const row = [...main.querySelectorAll<HTMLElement>(rows)].find(onScreen);
       if (row !== undefined) show(row);
       return row !== undefined;
     };

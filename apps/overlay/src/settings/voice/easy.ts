@@ -2,12 +2,12 @@ import { block, field, h, setting } from "../dom.js";
 import { listed, neededModels, tableLanguages } from "./choices.js";
 import type { Screen } from "./live.js";
 import { loadControl } from "./load-control.js";
-import { labelOf, languageName, languagesText, modelOf, sizeOf, sizeText } from "./models-text.js";
+import { languageName, languagesText, modelOf, shortLabel, sizeOf, sizeText } from "./models-text.js";
 import { speakerRows } from "./speaker-rows.js";
 import { helperIds, readyToTalk } from "./stage.js";
 
 function needed(s: Screen, ids: readonly string[], verb: readonly [one: string, many: string], languages: string): { title: string; hint: string; what: string } {
-  const what = listed(ids.map((id) => labelOf(s, id).replace(/ \([^)]*\)$/, "")));
+  const what = listed(ids.map((id) => shortLabel(s, id)));
   return { what, title: `${what} ${ids.length === 1 ? verb[0] : verb[1]} you`, hint: `${languages}. ${sizeText(sizeOf(s, ids))}` };
 }
 

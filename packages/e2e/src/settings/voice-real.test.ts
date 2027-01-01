@@ -8,6 +8,7 @@ import type { Page } from "playwright-core";
 import { createSecretStore } from "../../../../apps/daemon/domains/secrets/index.js";
 import { startSettingsDaemon, type TestDaemon } from "../../../../apps/daemon/src/test-daemon.test-util.js";
 import { CLEANUP_LIMIT_MS, closeBrowser, Engine, waitFor } from "../harness.js";
+import { backToVoice, openVoiceService } from "./voice-fixture.js";
 import { FAKE_WORKER_CMD } from "../verify/instances.js";
 
 const T = 90_000;
@@ -115,15 +116,16 @@ test("Manual with a voice of its own, then Cloud through a custom provider, then
   await waitFor("Manual in the file", () => (Bun.deepEquals(file(), manual) ? true : undefined));
 
   await mode("Cloud");
-  await control("service custom").click();
+  await openVoiceService(page, "custom");
   await control("service-address").fill(ADDRESS);
   await control("service-hear-model").fill("ear-1");
   await control("service-key").fill(TYPED);
   await control("service-save").click();
-  await page.locator('[data-service="custom"][data-connected="true"]').waitFor();
+  await control("change custom").waitFor();
+  await backToVoice(page);
   await control("menu cloud-hear").click();
   await page.locator('[data-pick="custom"]').click();
-  await page.getByText("Your voice goes to Custom provider.").waitFor();
+  await page.getByText("Your voice goes to Custom provider.", { exact: true }).waitFor();
   const chosen = { services: ["custom"], custom: { baseUrl: ADDRESS, hearModel: "ear-1" }, hear: { service: "custom" } };
   await waitFor("Cloud in the file", () => (Bun.deepEquals(file(), { ...manual, mode: "cloud", cloud: chosen }) ? true : undefined));
   expect(readFileSync(join(dir, "settings.json"), "utf8")).not.toContain(TYPED);

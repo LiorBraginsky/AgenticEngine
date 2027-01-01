@@ -1,4 +1,4 @@
-import type { TaskMode } from "@agentic/contracts";
+import type { TaskMode, TaskModel } from "@agentic/contracts";
 import { background, realPath, type Database, type HttpSurfaceBinding, type SandboxOpened } from "@agentic/kernel";
 import { CONNECTOR_SHARE, fittingTools, type TaskConnectors } from "../connectors/index.js";
 import { LOCAL_BUDGET_CHARS, type ModelClient, type ModelRef, type ToolSupport } from "../models/index.js";
@@ -10,7 +10,7 @@ import { visibleText } from "./card.js";
 import { commandTool } from "./command-tool.js";
 import { connectorTools, type ConnectorsPort } from "./connector-tools.js";
 import { continueRoute, messageRoute, refusal, stopRoute } from "./control-routes.js";
-import { ConversationTools, FAILURE_WORDS } from "./conversation-tools.js";
+import { ConversationTools, failureOf } from "./conversation-tools.js";
 import { fileTools } from "./file-tools.js";
 import { folderRemoveRoute, foldersRoute } from "./folders-route.js";
 import { Gate } from "./gate.js";
@@ -21,6 +21,7 @@ import { modeRoute, type ModeRouteDeps } from "./mode-route.js";
 import { pageTool, type PageNet } from "./page-tool.js";
 import { placeOf } from "./places.js";
 import { gitIdentity, toolFoldersOf } from "./person-tools.js";
+import { refKey } from "./model-answer.js";
 import { MoveConsent } from "./move-consent.js";
 import { type EngineSaysPort, TaskNews } from "./news.js";
 import { answerPlan, planState } from "./plan-consent.js";
@@ -30,7 +31,7 @@ import { readStepText } from "./texts.js";
 import { taskPrompt } from "./task-prompt.js";
 import { TaskServers } from "./task-servers.js";
 import { TaskWork } from "./task-work.js";
-import { cut, listRoute, taskRow, viewRoute } from "./view-routes.js";
+import { type AiNames, cut, listRoute, shownModel, taskModel, taskRow, viewRoute } from "./view-routes.js";
 import { webSearchTool } from "./web-search.js";
 import { openFileRoute, openWrittenMacOS, type OpenWritten } from "./written-file.js";
 
@@ -38,7 +39,7 @@ export interface TasksDeps {
   db: Database;
   home: string;
   dataDir: string;
-  rules: () => readonly string[];
+  rules: () => string;
   mode: () => TaskMode;
   saveMode: ModeRouteDeps["save"];
   model: (modelRef: string | null, taskId?: string) => ModelClient | undefined;
@@ -46,6 +47,9 @@ export interface TasksDeps {
   spent: (taskId: string) => { usd: number | null; unknown: number };
   planConsent: () => string | undefined;
   aiName: (ref: ModelRef) => string;
+  aiNames: (modelRef: string) => AiNames;
+  keyMissing: (modelRef: string) => boolean;
+  myModels: () => readonly { ref: string }[];
   overLimit?: (client: ModelClient) => boolean;
   savePlanConsent: (signInId: string) => boolean;
   connectors: ConnectorsPort & Pick<TaskConnectors, "allow" | "away">;
@@ -77,6 +81,7 @@ const WORKING_MAX = 100;
 const inOneSentence = (title: string): string => visibleText(title).replace(/[.!?…]+(?=\s)/gu, "");
 
 const NEWS: Partial<Record<Task["status"], string>> = { waiting: "needs your answer", done: "is ready", failed: "did not finish" };
+const NOT_ALLOWED = "was not allowed to finish";
 
 function openStore(db: Database): TaskStore | undefined {
   try {
@@ -98,7 +103,7 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
 
   const gate = new Gate({ store, mode, around: () => ({ home, dataDir }), allowTool: (key, tool) => deps.connectors.allow(key, tool) });
   const slot = new LocalSlot();
-  const tools = [...fileTools({ store, home }), pageTool(deps.net)];
+  const tools = [...fileTools({ store, home, mode }), pageTool(deps.net)];
   const work = new TaskWork(dataDir.path, () => gitIdentity(home));
   let opening: Promise<SandboxOpened> | undefined;
   const sandbox = (): Promise<SandboxOpened> => (opening ??= work.clean().then(deps.openSandbox));
@@ -108,7 +113,7 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
   const commands = { store, home, work, servers, mode, bypass, toolFolders };
   const offer = (task: Task, text: string): void =>
     background(deps.proactivity().offer({ trigger: { kind: "task", id: task.id, label: "Background tasks", muteKey: "all" }, text, action: { kind: "open_task", taskId: task.id, ...(task.status === "waiting" ? { asks: true as const } : {}) } }), "tasks");
-  const stateLine = (task: Task, titleChars: number): string => `“${cut(inOneSentence(task.title), titleChars)}” ${NEWS[task.status]}`;
+  const stateLine = (task: Task, titleChars: number): string => `“${cut(inOneSentence(task.title), titleChars)}” ${store.endedNotAllowed(task) ? NOT_ALLOWED : NEWS[task.status]}`;
   const tell = (task: Task): void => (task.status === "waiting" ? offer(task, stateLine(task, Infinity)) : teller.poke());
   const model = (task: Task): ModelClient | undefined => deps.model(task.modelRef, task.id);
   const wasLocal = (modelRef: string): boolean => {
@@ -139,6 +144,7 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
     toolAway: (name) => deps.connectors.away(name),
     serverLabel: deps.serverLabel,
     toolSupport: (task) => deps.toolSupport(task.modelRef),
+    keyMissing: deps.keyMissing,
     system: (task) => taskPrompt(now(), store.steps(task.id).findLast((s) => s.kind === "user")?.createdAt ?? task.createdAt, renderRules(deps.rules), hidden.get(task.id)),
     model,
     planConsent: deps.planConsent,
@@ -154,7 +160,7 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
     const { usd, unknown } = deps.spent(id);
     return { usd, unknownCalls: unknown };
   };
-  const view = { store, home, mode, cost, model, move, pausedBy: (id: string) => runner.pausedBy(id), awayFrom: (id: string) => runner.awayFrom(id) };
+  const view = { store, home, mode, cost, model, move, aiNames: deps.aiNames, pausedBy: (id: string) => runner.pausedBy(id), awayFrom: (id: string) => runner.awayFrom(id) };
   const row = (id: string): ReturnType<typeof taskRow> => taskRow(view, store.task(id)!);
   const staysHere = (task: Task): boolean => move.asks(task, deps.model(null));
   const teller = new TaskNews({
@@ -169,11 +175,18 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
     },
     staysHere,
     rules: () => renderRules(deps.rules),
-    failure: (task) => (task.reason === null ? undefined : FAILURE_WORDS[task.reason]),
+    failure: (task) => (task.reason === null ? undefined : failureOf(task.reason)),
     stateLine: (task, titleChars) => `${stateLine(task, titleChars)}.`,
     ended: offer,
     now,
   });
+  const models = (): TaskModel[] => {
+    const main = deps.model(null);
+    const stored = deps.myModels().map((m) => m.ref);
+    const now = main === undefined ? [] : [refKey(main.ref)];
+    const refs = new Set(now.some((ref) => stored.includes(ref)) ? stored : [...now, ...stored]);
+    return [...refs].map((ref) => shownModel(deps, ref));
+  };
   const control = { store, runner, row, knowsModel: deps.knowsModel };
 
   return {
@@ -183,6 +196,12 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
       lookUp: new TaskLookUp({ store, home, row: (task) => taskRow(view, task) }),
       mode,
       now,
+      modelOf: (task) => taskModel(view, task),
+      named: { models, client: (ref) => deps.model(ref), keyMissing: deps.keyMissing, toolSupport: deps.toolSupport },
+      mainRef: () => {
+        const main = deps.model(null);
+        return main === undefined ? undefined : refKey(main.ref);
+      },
       modelProblem: () => {
         const model = deps.model(null);
         return model === undefined ? "connection" : model.capabilities.tools ? undefined : "model";

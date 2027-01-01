@@ -3,11 +3,21 @@ export {
   type ButtonKind, type ButtonOptions, type FieldOptions, type GroupOptions, type IconName, type RowOptions, type Segment, type Segments,
   type Sidebar, type SidebarItem, type SidebarOptions, type StatusKind, type SwitchOptions, type Theme,
 } from "./ds.js";
-export { controlOf, dropdown, hasOpenList, type Dropdown, type DropdownGroup, type DropdownOption, type DropdownOptions, type SavingDropdownOptions } from "./dropdown/dropdown.js";
+export { controlOf, dropdown, hasOpenList, plain, type Dropdown, type DropdownGroup, type DropdownOption, type DropdownOptions, type SavingDropdownOptions } from "./dropdown/dropdown.js";
 export { pickList, type PickContent, type PickGroup, type PickList, type PickListOptions, type PickRow, type PickTrigger } from "./dropdown/pick-list.js";
 export { actionList, type ActionList, type ActionListOptions, type ActionRow } from "./dropdown/action-list.js";
 export { dimLine, type DimLine } from "./dim-line/dim-line.js";
+export { disclosure, type DisclosureOptions } from "./disclosure/disclosure.js";
 export { pressRow, type PressRowOptions } from "./press-row/press-row.js";
+export { barChart, seriesKey, type BarChartOptions, type BarColumn, type BarSeries, type SeriesTone } from "./bar-chart/bar-chart.js";
+export { jobBand, jobRow, type JobRowOptions } from "./job-band/job-band.js";
+export { letterMark } from "./letter-mark/letter-mark.js";
+export { longText, type LongText, type LongTextOptions } from "./long-text/long-text.js";
+export { showPageTitle } from "./page-title/page-title.js";
 export { chip, type ChipOptions } from "./chip/chip.js";
 export { notification, NOTIFICATION_MS, type NotificationOptions } from "./notification/notification.js";
 export { badge, type BadgeOptions } from "./badge/badge.js";
+export { shortcutTile, type ShortcutTile, type ShortcutTileOptions } from "./shortcut-tile/shortcut-tile.js";
+export { palettePicture } from "./palette-picture/palette-picture.js";
+export { tooltip, type TooltipOptions, type TooltipPoint } from "./tooltip/tooltip.js";
+export { ask, type AskOptions } from "./ask/ask.js";

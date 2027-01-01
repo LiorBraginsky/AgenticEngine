@@ -1,6 +1,5 @@
 import { betterListening, offered, rankFor, unheard } from "../../onboarding/model-rank.js";
 import { hearsFirst, listensWith, modelKnows } from "@agentic/contracts";
-import { formatSize } from "../../onboarding/language.js";
 import { button, iconButton } from "../../ui/index.js";
 import { block, h, setting } from "../dom.js";
 import { nameOf } from "../index-of-settings.js";
@@ -8,14 +7,14 @@ import type { VoiceLanguage, VoiceModel } from "../types.js";
 import { addLanguageRow } from "./add-language.js";
 import { listed, pickListening, removeLanguage, speaksWith, tableLanguages, type VoiceSettings } from "./choices.js";
 import type { Screen } from "./live.js";
-import { loadNote, type LoadQuery } from "./load.js";
-import { loadControl, loadFor } from "./load-control.js";
+import { type LoadQuery } from "./load.js";
+import { loadControl, modelNote } from "./load-control.js";
 import { inUse, tile } from "./menu.js";
 import { languageName, modelOf } from "./models-text.js";
 import { speakerPicker } from "./speaker.js";
 import { helperIds } from "./stage.js";
 
-export const DOWNLOADS_NOTE = "A model you pick here downloads right away.";
+export const DOWNLOADS_NOTE = "A model you pick here downloads right away. To delete the one in use, pick another first.";
 
 type Side = "listen" | "speak";
 const SIDE_NAMES: Readonly<Record<Side, "listens-with" | "speaks-with">> = { listen: "listens-with", speak: "speaks-with" };
@@ -45,10 +44,6 @@ function modelTile(s: Screen, side: Side, row: VoiceLanguage): HTMLElement {
     }, `menu ${key}`);
     s.fetch([id]);
   };
-  const note = (m: VoiceModel): HTMLElement => {
-    const read = (): string => loadNote(loadFor(s, { ids: [m.id] })) || (m.sizeMb > 0 ? formatSize(m.sizeMb) : "Built into macOS");
-    return s.island(read, () => h("span", { text: read() }));
-  };
   return tile(s, {
     key,
     label,
@@ -59,13 +54,13 @@ function modelTile(s: Screen, side: Side, row: VoiceLanguage): HTMLElement {
       groups: [{ rows: options.map((m, i) => ({
         id: m.id,
         label: m.label,
-        note: note(m),
+        note: modelNote(s, m),
         lead: side === "listen" ? "mic" : "wave",
         ...inUse(m.id === current),
         ...(i === 0 && m.id !== current ? { aside: "Recommended" } : {}),
         pick: () => choose(m.id),
       })) }],
-      pinned: [{ id: "all-models", label: "All voice models…", pick: () => s.openLibrary() }],
+      pinned: [{ id: "all-models", label: `${nameOf("voice-models")}…`, pick: () => s.openLibrary(side === "listen" ? "stt" : "tts") }],
     }),
   });
 }

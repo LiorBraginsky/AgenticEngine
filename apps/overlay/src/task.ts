@@ -7,7 +7,8 @@ import { DAEMON_HTTP_BASE } from "./daemon-auth.js";
 import { background } from "./lifecycle/background.js";
 import { makeWindowDraggable } from "./lifecycle/drag-window.js";
 import { clampWidgetHeight } from "./lifecycle/measure-height.js";
-import { createSerial, loadSettings } from "./settings/api.js";
+import { createSerial, settingsView } from "./settings/api.js";
+import { taskAis } from "./tasks/ais.js";
 import { createTasksApi } from "./tasks/api.js";
 import { EV_OPEN_TASK, EV_TASKS_CHANGED, taskOfWindow } from "./tasks/events.js";
 import { foldedGroups } from "./tasks/list.js";
@@ -54,9 +55,10 @@ async function main(root: HTMLElement, taskId: string): Promise<void> {
     taskId,
     api: createTasksApi(api),
     folded: foldedGroups(localStorage),
+    ais: taskAis(() => settingsView(api)),
     otherAis: async () => {
-      const loaded = await loadSettings(api);
-      return loaded.kind === "ok" ? otherAis(loaded.view) : undefined;
+      const view = await settingsView(api);
+      return view === undefined ? undefined : otherAis(view);
     },
     openLink: (url) => background(openLink(api, url), "task"),
     copy: (text) => background(navigator.clipboard.writeText(text), "task"),

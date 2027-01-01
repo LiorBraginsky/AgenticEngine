@@ -1,13 +1,13 @@
-import type { TaskCard, TaskRow } from "@agentic/contracts";
+import type { TaskCard, TaskModel, TaskRow } from "@agentic/contracts";
 import { el, freeText, pressRow } from "../ui/index.js";
-import { agoText, lineOf, lineText } from "./words.js";
+import { agoText, lineOf, lineText, lookOf } from "./words.js";
 
 export const GROUPS = ["needs", "working", "done"] as const;
 export type GroupId = (typeof GROUPS)[number];
 
 const TITLES: Readonly<Record<GroupId, string>> = { needs: "Needs you", working: "Working", done: "Done" };
 export const groupTitle = (id: GroupId, count: number): string => `${TITLES[id]} · ${count}`;
-const MARKS: Readonly<Record<TaskRow["status"], string>> = { waiting: "◐", failed: "!", working: "◌", done: "✓", stopped: "–" };
+const MARKS: Readonly<Record<ReturnType<typeof lookOf>, string>> = { waiting: "◐", failed: "!", working: "◌", done: "✓", stopped: "–", denied: "–" };
 
 export function groupOf(task: TaskRow): GroupId {
   if (task.status === "waiting" || task.status === "failed") return "needs";
@@ -58,20 +58,21 @@ export interface TaskListOptions {
   tasks: readonly TaskRow[];
   now: number;
   folded: FoldedGroups;
+  markOf(model: TaskModel): Element;
   onOpen(task: TaskRow): void;
 }
 
-export function taskRow(task: TaskRow, { now, onOpen }: Pick<TaskListOptions, "now" | "onOpen">): HTMLElement {
-  const mark = el("span", "tk-mark", [MARKS[task.status]]);
+export function taskRow(task: TaskRow, { now, markOf, onOpen }: Pick<TaskListOptions, "now" | "markOf" | "onOpen">): HTMLElement {
+  const mark = task.model === undefined ? el("span", "tk-mark", [MARKS[lookOf(task)]]) : el("span", "tk-ai-mark", [markOf(task.model)]);
   mark.setAttribute("aria-hidden", "true");
   return pressRow({
     title: freeText(el("span", "tk-name", [lineText(task.title)])),
-    sub: lineOf(task),
+    sub: [...(task.model === undefined ? [] : [lineText(task.model.name)]), lineOf(task)].join(" · "),
     lead: mark,
     aside: agoText(task.endedAt ?? task.updatedAt, now),
     look: "tile",
     className: "tk-row",
-    attrs: { "data-task": task.id, "data-status": task.status },
+    attrs: { "data-task": task.id, "data-status": lookOf(task) },
     onClick: () => onOpen(task),
   });
 }

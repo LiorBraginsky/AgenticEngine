@@ -11,6 +11,7 @@ export interface FeedMarker {
 
 export interface FeedTask {
   readonly status: TaskStatus;
+  readonly look?: TaskStatus | "denied";
   readonly line: string;
   open(): void;
   readonly file?: { readonly name: string; readonly opens: boolean; open(): Promise<boolean> };
@@ -18,7 +19,7 @@ export interface FeedTask {
 
 export const isNews = (status: TaskStatus): boolean => status === "done" || status === "failed" || status === "waiting";
 
-export const placesOf = (markers: readonly FeedMarker[]): string => JSON.stringify(markers.map((m) => [m.key, m.at, m.text, m.task?.status, m.task?.file?.name]));
+export const placesOf = (markers: readonly FeedMarker[]): string => JSON.stringify(markers.map((m) => [m.key, m.at, m.text, m.task?.look ?? m.task?.status, m.task?.file?.name]));
 
 export interface FeedMarkers {
   list(): readonly FeedMarker[];

@@ -5,8 +5,6 @@
   --ds-text-reading:  14px;
   --ds-text-heading:  15px;
   --ds-text-large:    20px;
-  --ds-text-headline: 26px;
-  --ds-text-figure:   40px;
 
   --ds-radius-mark:   4px;
   --ds-radius-item:   8px;
@@ -27,6 +25,16 @@
   --ds-press-ring:    1.5px;
   --ds-press-dot:     4px;
   --ds-press-tick:    var(--ds-text-tiny);
+  --ds-list-radius:   var(--ds-radius-group);
+  --ds-list-inset:    12px;
+
+  --ds-btn-fade:      240ms;
+  --ds-btn-fade-main: 450ms;
+  --ds-btn-fall:      150ms;
+  --ds-btn-draw:      280ms;
+  --ds-btn-shake:     300ms;
+  --ds-btn-lift:      0 2px 10px;
+  --ds-btn-lift-main: 0 2px 12px;
 
   --ds-blur:          blur(30px) saturate(1.6);
   --ds-blur-light:    blur(20px);

@@ -1,0 +1,225 @@
+[
+  {
+    "name": "list_windows",
+    "title": "List open windows",
+    "description": "Lists the apps that have windows open on this Mac, with the titles of their windows. Engine's own window is never listed.",
+    "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false },
+    "annotations": { "readOnlyHint": true },
+    "_meta": { "engine": { "conversationOnly": true } }
+  },
+  {
+    "name": "read_window",
+    "title": "Read the window in front",
+    "description": "Reads the window in front so that you can act in it: every part gets an element id and a name. Engine's own windows are never read. Call it first whenever the user asks you to do something in an app or on the screen (\"send this\", \"attach a file here\", \"open the second tab\"): look at what they have in front of them, do not ask back what they mean. Call it before press, press_final, type_text or scroll, and again when you have not seen the window for a while. The actions below answer with the window as it is after them, with new element ids: go on from that answer, do not call read_window after each of them. Call it without a word before it: never say that you will look. To only explain what is on the screen, use another tool if you have one.",
+    "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false },
+    "annotations": { "readOnlyHint": true },
+    "_meta": { "engine": { "conversationOnly": true } }
+  },
+  {
+    "name": "switch_to",
+    "title": "Switch to a window",
+    "description": "Brings an open app, or one of its windows, to the front and answers with the window, also from another desktop. If you know the app's name, call it without list_windows first. If the window you need is already the one you see, do not call it: go on in that window.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "app": { "type": "string", "maxLength": 200, "description": "The app's name." },
+        "window": { "type": "string", "maxLength": 600, "description": "The window's title, or a part of it. Leave out for the app's last used window." }
+      },
+      "required": ["app"],
+      "additionalProperties": false
+    },
+    "annotations": { "readOnlyHint": false, "destructiveHint": false },
+    "_meta": { "engine": { "conversationOnly": true } }
+  },
+  {
+    "name": "close_window",
+    "title": "Close a window",
+    "description": "Closes one window of an open app, as its red button does; the app itself stays open. Use it when the user asks to close a window. Use the names from list_windows. Engine's own window is never in list_windows: when the user means Engine or its chat, do not close another app's window instead.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "app": { "type": "string", "maxLength": 200, "description": "The app's name." },
+        "window": { "type": "string", "maxLength": 600, "description": "The window's title, or a part of it. Leave out for the app's last used window." }
+      },
+      "required": ["app"],
+      "additionalProperties": false
+    },
+    "annotations": { "readOnlyHint": false, "destructiveHint": false },
+    "_meta": { "engine": { "conversationOnly": true } }
+  },
+  {
+    "name": "open_app",
+    "title": "Open an app",
+    "description": "Opens an installed app by its name and answers with its window.",
+    "inputSchema": {
+      "type": "object",
+      "properties": { "app": { "type": "string", "maxLength": 200, "description": "The app's name." } },
+      "required": ["app"],
+      "additionalProperties": false
+    },
+    "annotations": { "readOnlyHint": false, "destructiveHint": false },
+    "_meta": { "engine": { "conversationOnly": true } }
+  },
+  {
+    "name": "press",
+    "title": "Press",
+    "description": "Presses a button, link, tab, checkbox or menu in the window you read with read_window. Do NOT use it for a press that sends, publishes, pays, buys, deletes, or cannot be taken back: that is press_final. When text is waiting in a field, it presses nothing and says so.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "app": { "type": "string", "maxLength": 200, "description": "The app, as read_window named it." },
+        "name": { "type": "string", "maxLength": 200, "description": "The element's name, exactly as read_window gave it. The user sees it when they are asked." },
+        "element": { "type": "string", "maxLength": 32, "description": "The element's id from read_window." }
+      },
+      "required": ["app", "name", "element"],
+      "additionalProperties": false
+    },
+    "annotations": { "readOnlyHint": false, "destructiveHint": false },
+    "_meta": { "engine": { "conversationOnly": true, "step": "any" } }
+  },
+  {
+    "name": "press_checked",
+    "title": "Press after a second look",
+    "description": "Engine itself calls this after it has checked that a press can be taken back.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "app": { "type": "string", "maxLength": 200 },
+        "name": { "type": "string", "maxLength": 200 },
+        "element": { "type": "string", "maxLength": 32 }
+      },
+      "required": ["app", "name", "element"],
+      "additionalProperties": false
+    },
+    "annotations": { "readOnlyHint": false, "destructiveHint": false },
+    "_meta": { "engine": { "conversationOnly": true }, "ui": { "visibility": [] } }
+  },
+  {
+    "name": "press_final",
+    "title": "Press something that cannot be taken back",
+    "description": "Like press, but for a press that sends, publishes, pays, buys, deletes, or cannot be taken back, and when press says that it may send something. If you are not sure which one it is, use this one. Engine asks the user when that is needed: call it at once, never ask with words first.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "app": { "type": "string", "maxLength": 200, "description": "The app, as read_window named it." },
+        "name": { "type": "string", "maxLength": 200, "description": "The element's name, exactly as read_window gave it. The user sees it when they are asked." },
+        "element": { "type": "string", "maxLength": 32, "description": "The element's id from read_window." }
+      },
+      "required": ["app", "name", "element"],
+      "additionalProperties": false
+    },
+    "annotations": { "readOnlyHint": false, "destructiveHint": true },
+    "_meta": { "engine": { "conversationOnly": true, "step": "last" } }
+  },
+  {
+    "name": "press_enter",
+    "title": "Press Enter",
+    "description": "Presses Enter in a search field, of an app or of a web page, or in a browser's address field, to search for the words in it or open the web address. To search, use this one, not press_enter_final: in a field that is not for searching it presses nothing and says so.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "app": { "type": "string", "maxLength": 200, "description": "The app, as read_window named it." },
+        "name": { "type": "string", "maxLength": 200, "description": "The field's name, exactly as read_window gave it. The user sees it when they are asked." },
+        "element": { "type": "string", "maxLength": 32, "description": "The field's id from the newest answer that shows the window." }
+      },
+      "required": ["app", "name", "element"],
+      "additionalProperties": false
+    },
+    "annotations": { "readOnlyHint": false, "destructiveHint": false },
+    "_meta": { "engine": { "conversationOnly": true, "step": "last" } }
+  },
+  {
+    "name": "press_enter_final",
+    "title": "Press Enter where it may send something",
+    "description": "Presses Enter in a field that is not for searching, where it may send, submit or buy: a message, a comment, a form. Engine asks the user when that is needed: call it at once when the text is in the field, never ask with words first. Not for a recipient or a tag: type_text with take does that.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "app": { "type": "string", "maxLength": 200, "description": "The app, as read_window named it." },
+        "name": { "type": "string", "maxLength": 200, "description": "The field's name, exactly as read_window gave it. The user sees it when they are asked." },
+        "element": { "type": "string", "maxLength": 32, "description": "The field's id from the newest answer that shows the window." },
+        "text": { "type": "string", "maxLength": 4000, "description": "The whole text that is in the field now. The user sees it when they are asked." }
+      },
+      "required": ["app", "name", "element", "text"],
+      "additionalProperties": false
+    },
+    "annotations": { "readOnlyHint": false, "destructiveHint": true },
+    "_meta": { "engine": { "conversationOnly": true, "step": "last" } }
+  },
+  {
+    "name": "type_text",
+    "title": "Type text",
+    "description": "Types text into a field of the window you read with read_window. It does not press Enter: a new line is made only in a field of several lines of an app; elsewhere, also in web pages, it becomes a space. To open an address or to search, call press_enter after it. It never types into a password field: ask the user to type passwords themselves.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "app": { "type": "string", "maxLength": 200, "description": "The app, as read_window named it." },
+        "name": { "type": "string", "maxLength": 200, "description": "The field's name, exactly as read_window gave it." },
+        "element": { "type": "string", "maxLength": 32, "description": "The field's id from read_window." },
+        "text": { "type": "string", "maxLength": 4000, "description": "What to type." },
+        "replace": { "type": "boolean", "description": "true replaces what is in the field; otherwise the text goes where the cursor is." },
+        "take": { "type": "boolean", "description": "true also makes the field take what was typed, as Tab does: for a recipient, a tag or a value in a form. Afterwards check what the field took: the app may choose a suggestion." }
+      },
+      "required": ["app", "name", "element", "text"],
+      "additionalProperties": false
+    },
+    "annotations": { "readOnlyHint": false, "destructiveHint": false },
+    "_meta": { "engine": { "conversationOnly": true, "step": "any" } }
+  },
+  {
+    "name": "scroll",
+    "title": "Scroll",
+    "description": "Scrolls the part of the window that holds this element, to see what is above or below.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "app": { "type": "string", "maxLength": 200, "description": "The app, as read_window named it." },
+        "name": { "type": "string", "maxLength": 200, "description": "The element's name, exactly as read_window gave it." },
+        "element": { "type": "string", "maxLength": 32, "description": "The element's id from read_window." },
+        "direction": { "type": "string", "enum": ["up", "down"] },
+        "pages": { "type": "integer", "minimum": 1, "maximum": 5, "description": "How many screenfuls. 1 if left out." }
+      },
+      "required": ["app", "name", "element", "direction"],
+      "additionalProperties": false
+    },
+    "annotations": { "readOnlyHint": false, "destructiveHint": false },
+    "_meta": { "engine": { "conversationOnly": true, "step": "last" } }
+  },
+  {
+    "name": "look_final",
+    "title": "Look before a card",
+    "description": "Engine itself calls this before it asks the user: it tells what a press would do and where, and presses nothing.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "app": { "type": "string", "maxLength": 200 },
+        "name": { "type": "string", "maxLength": 200 },
+        "element": { "type": "string", "maxLength": 32 },
+        "text": { "type": "string", "maxLength": 4000 }
+      },
+      "required": ["app", "name", "element"],
+      "additionalProperties": false
+    },
+    "annotations": { "readOnlyHint": true },
+    "_meta": { "engine": { "conversationOnly": true }, "ui": { "visibility": [] } }
+  },
+  {
+    "name": "press_same_place",
+    "title": "Send in the same chat",
+    "description": "Engine itself calls this to send only while the window still shows the chat that the user allowed.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "app": { "type": "string", "maxLength": 200 },
+        "name": { "type": "string", "maxLength": 200 },
+        "element": { "type": "string", "maxLength": 32 },
+        "text": { "type": "string", "maxLength": 4000 },
+        "place": { "type": "string", "maxLength": 32 }
+      },
+      "required": ["app", "name", "element", "place"],
+      "additionalProperties": false
+    },
+    "annotations": { "readOnlyHint": false, "destructiveHint": true },
+    "_meta": { "engine": { "conversationOnly": true }, "ui": { "visibility": [] } }
+  }
+]

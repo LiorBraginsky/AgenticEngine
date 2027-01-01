@@ -2,6 +2,7 @@ import { Database } from "bun:sqlite";
 import { afterEach, describe, expect, test } from "bun:test";
 import { ModelLedger } from "../../ledger.js";
 import { SpeechServices, type ConnectFn } from "../../speech.js";
+import { CHAT_CONNECTIONS } from "../chat/index.js";
 import { SPEECH_ADAPTERS } from "./index.js";
 
 const PCM = new Int16Array([1, -2, 300]);
@@ -251,4 +252,63 @@ describe("Soniox", () => {
     await t.speech.voices("soniox", "", "p2", {});
     expect(t.sent[1]?.url.searchParams.get("cursor")).toBe("p2");
   });
+});
+
+describe("OpenAI", () => {
+  const refusal = (status: number) => new Response("{}", { status });
+  const hints = (one: Sent | undefined) => (one?.body as FormData).getAll("languages[]");
+  const hintless = (one: Sent) => hints(one).length === 0;
+
+  function hearing(answer: (sent: Sent) => Response) {
+    const t = answering(answer);
+    return { sent: t.sent, hear: (...languages: string[]) => t.speech.hearing("openai", { languages }, {})?.hear(PCM) };
+  }
+
+  test("hears with the expected languages as a hint, and sends no field without them", async () => {
+    const t = hearing(() => Response.json({ text: "привіт", languages: [{ code: "uk" }] }));
+    expect(await t.hear("uk", "en")).toEqual({ text: "привіт", lang: "uk" });
+    await t.hear();
+    expect(t.sent.map(hints)).toEqual([["uk", "en"], []]);
+    expect((t.sent[0]?.body as FormData).has("language")).toBe(false);
+  });
+
+  test("a refused hint costs one more try; later phrases go once, and another set is tried again", async () => {
+    const t = hearing((one) => (hintless(one) ? Response.json({ text: "hi" }) : refusal(400)));
+    expect(await t.hear("en", "kn")).toEqual({ text: "hi", lang: "" });
+    await t.hear("en", "kn");
+    await t.hear("en", "ta");
+    expect(t.sent.map(hints)).toEqual([["en", "kn"], [], [], ["en", "ta"], []]);
+  });
+
+  test("a phrase refused with and without the hint fails, and the hint is not blamed", async () => {
+    const t = hearing(() => refusal(400));
+    await expect(t.hear("en", "te")).rejects.toMatchObject({ code: "failed" });
+    await expect(t.hear("en", "te")).rejects.toMatchObject({ code: "failed" });
+    await expect(t.hear()).rejects.toMatchObject({ code: "failed" });
+    expect(t.sent.map(hints)).toEqual([["en", "te"], [], ["en", "te"], [], []]);
+  });
+
+  test.each([[401, "refused"], [429, "limit"], [500, "failed"]] as const)("an answer %p to a hint is not asked again", async (status, code) => {
+    const t = hearing(() => refusal(status));
+    await expect(t.hear("en", "pl")).rejects.toMatchObject({ code });
+    expect(t.sent.map(hints)).toEqual([["en", "pl"]]);
+  });
+});
+
+test("a custom server gets no hint: it may not know the field", async () => {
+  const t = answering(() => Response.json({ text: "hi" }));
+  await t.speech.hearing("custom", { languages: ["uk", "en"] }, { custom: { baseUrl: "http://127.0.0.1:9/v1" } })?.hear(PCM);
+  expect([...(t.sent[0]?.body as FormData).keys()]).toEqual(["file", "model", "response_format"]);
+});
+
+test("a voice service has the name people know the same service by where its model talks", () => {
+  const names = Object.fromEntries(SPEECH_ADAPTERS.map((a) => [a.id, a.label]));
+  expect(names).toMatchObject({ google: "Gemini", openai: "ChatGPT", xai: "Grok" });
+  const pairs = CHAT_CONNECTIONS.flatMap(({ access, rows }) => {
+    const speech = SPEECH_ADAPTERS.find((a) => access.kind === "key" && a.secret(undefined) === access.secret);
+    const name = rows.find((r) => r.name !== undefined)?.name;
+    return speech === undefined || name === undefined ? [] : [{ talks: name, speaks: speech.label }];
+  });
+  expect(pairs.length).toBeGreaterThan(1);
+  expect(pairs.filter((p) => p.talks !== p.speaks)).toEqual([]);
 });

@@ -19,11 +19,11 @@ export function renderProactiveCard(host: HTMLElement, item: OutboxItem, h: Card
   card.dataset["proactiveId"] = item.id;
 
   const head = el("div", "proactive-head");
-  head.append(el("span", "proactive-kind", [item.trigger.label ? `${KIND_LABEL[item.trigger.kind]} · ${item.trigger.label}` : KIND_LABEL[item.trigger.kind]]));
-  head.append(closeButton(() => {
+  head.append(el("span", "proactive-state", [el("span", "proactive-kind", [item.trigger.label ? `${KIND_LABEL[item.trigger.kind]} · ${item.trigger.label}` : KIND_LABEL[item.trigger.kind]])]));
+  head.append(el("span", "proactive-tools", [closeButton(() => {
     background(h.event("dismissed"), "proactive/card");
     h.close();
-  }));
+  })]));
   card.append(head);
   card.append(freeText(el("p", "proactive-text", [item.text])));
 
@@ -58,7 +58,7 @@ export function cardParts(item: OutboxItem, h: CardHandlers, never = "Never spea
         background(h.event("say").then((r) => {
           if (r === "voice_off") say("Turn voice on to hear it.");
           else if (r === "busy") say("Engine is talking. Try again in a moment.");
-          else if (r === "say_off") say("Speak first is off in Settings → Tasks.");
+          else if (r === "say_off") say("Speak first is off in Settings → Voice and language.");
           else if (r === "failed") say("Couldn't say it.");
           sayBtn.disabled = r === "ok";
         }), "proactive/card");
@@ -89,7 +89,7 @@ export function cardParts(item: OutboxItem, h: CardHandlers, never = "Never spea
   };
   if (item.action?.kind === "open_limits" && item.action.ask) {
     doButton("Open Limits", { kind: "open_limits" }, "open", "Couldn't open it.", "normal");
-    doButton("Go on this month", { kind: "go_on_this_month", ...item.action.ask }, "action", "Couldn't save that. Try Settings → Limits.");
+    doButton("Go on this month", { kind: "go_on_this_month", ...item.action.ask }, "action", "Couldn't save that. Try Settings → Spending.");
   } else if (item.action) {
     doButton(ACTION_LABEL[item.action.kind], item.action, "action", item.action.kind === "start_ritual" ? "Couldn't start it." : "Couldn't open it.");
   }
@@ -114,7 +114,7 @@ export function cardParts(item: OutboxItem, h: CardHandlers, never = "Never spea
     }),
   );
   const mayBeSaid = item.canSay || item.trigger.kind === "task";
-  if (mayBeSaid) links.append(link("Don't speak today", "mute_today", closeOr("mute_today", "Couldn't mute. Try Settings → Tasks.")));
-  if (mayBeSaid && item.trigger.kind !== "reminder") links.append(link(never, "never", closeOr("never", "Couldn't save that. Try Settings → Tasks.")));
+  if (mayBeSaid) links.append(link("Don't speak today", "mute_today", closeOr("mute_today", "Couldn't mute. Try Settings → Voice and language.")));
+  if (mayBeSaid && item.trigger.kind !== "reminder") links.append(link(never, "never", closeOr("never", "Couldn't save that. Try Settings → Voice and language.")));
   return { say, note, links, why, actions };
 }

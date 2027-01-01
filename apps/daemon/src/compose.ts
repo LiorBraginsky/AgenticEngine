@@ -1,18 +1,22 @@
 import { defaultSignalSource, proactiveRoutes, Proactivity, type ProactivityPort, type SignalSource, speakFirstVoice } from "../domains/proactivity/index.js";
-import type { NowReply } from "@agentic/contracts";
 import { background, createRouter, openSandbox, serve, TokenStore, Upgrade } from "@agentic/kernel";
 import { type AgentProvider, buildInjector, createBrainProvider, type EngineToolPort, OutsideText, RuleTool } from "../domains/providers/index.js";
-import { BLOCK_CHARS_MAX, buildEmbeddingProvider, buildMemoryProvider, ConsolidationHook, ConversationPages, createSummaryModel, currentConversationId, DayRecords, type DayRecordsOptions, EmbeddingDrain, type EmbeddingProvider, EngineSays, FactsBlocks, Hatch, HybridRanker, IdleConsolidator, lastRepliesToSpeech, LOCAL_BLOCK_CHARS_MAX, MemoryActionPort, memoryIdleMsFromEnv, type MemoryProvider, memoryRoutes, MemoryStore, PageForgetter, PageKeeper, type PageLine, registerDistiller, recordSearch, RuleBasedScanner, type SummariesSetting, SwappableMemoryProvider, ThreadLifecycle, WriteGate } from "../domains/memory/index.js";
+import { BLOCK_CHARS_MAX, buildEmbeddingProvider, buildMemoryProvider, ConsolidationHook, ConversationPages, createSummaryModel, currentConversationId, DayRecords, type DayRecordsOptions, EmbeddingDrain, type EmbeddingProvider, EngineSays, FactsBlocks, Hatch, HybridRanker, IdleConsolidator, lastRepliesToSpeech, LOCAL_BLOCK_CHARS_MAX, MemoryActionPort, memoryIdleMsFromEnv, type MemoryProvider, memoryRoutes, MemoryStore, PageForgetter, PageKeeper, registerDistiller, recordSearch, RuleBasedScanner, type SummariesSetting, SwappableMemoryProvider, ThreadLifecycle, WriteGate } from "../domains/memory/index.js";
 import { NO_PROACTIVITY, PrepWorker, RitualScheduler, ritualsRoutes, RitualTools, SqliteRitualStore } from "../domains/rituals/index.js";
 import { billingOf, BrainToolDetector, createRoleModelClient, type ModelClient, ModelLedger, type ModelRef, ModelServer, parseModelRef, roleTarget, SPEECH_ADAPTERS, SpeechServices, subscriptionSignedIn } from "../domains/models/index.js";
 import { ConnectorManager, ConnectorStore, connectorsRoutes, createKeychainConnectorSecrets, ENGINE_EXAMPLES_FLAG, openLinkMacOS, type OpenLinkFn, runEngineExamplesServer, TaskConnectors } from "../domains/connectors/index.js";
-import { aiName, applySettingsUnderEnv, envBeforeSettings, type KeyState, type LayerResult, newlyChosenModels, noLongerChosenModels, EngineModelLibrary, localServerLabel, MonthLimitsWatch, relayerSettings, voicePlan, RuleBook, SettingChanges, SettingsStore, VoiceConnections, voiceModelsNeeded, settingsRoutes, uvDownloader, uvLibraries, VoiceModelLibrary } from "../domains/settings/index.js";
+import { aiName, namesOf, applySettingsUnderEnv, envBeforeSettings, type KeyState, type LayerResult, newlyChosenModels, noLongerChosenModels, EngineModelLibrary, localServerLabel, MonthLimitsWatch, relayerSettings, voicePlan, RuleBook, SettingChanges, SettingsStore, VoiceConnections, voiceModelsNeeded, settingsRoutes, uvDownloader, uvLibraries, VoiceModelLibrary } from "../domains/settings/index.js";
 import { createSecretStore, resolveSecret, type ApiKeyName, type SetResult } from "../domains/secrets/index.js";
 import { askToAddLanguage, AddLanguageTool, DEFAULT_WORKER_SCRIPT, EndConversationTool, languageChangeKey, type LanguageWindow, ReplyTap, VoiceHub, voiceHubOptionsFromEnv, voiceSample } from "../domains/voice/index.js";
 import { APPROVE_SERVER_FLAG, ClaudeCodeBridge, runApproveServer } from "../domains/bridge/index.js";
 import { type EngineTools, externalAgentSockets, NO_QUESTION_WAITING, wireExternalAgents } from "./features.js";
 import { createTasks, type Tasks } from "../domains/tasks/index.js";
+import { createScreen, type Screen } from "../domains/screen/index.js";
 import { type FetchFn, homeDir, TurnTrace } from "@agentic/kernel";
+import { onePort } from "./engine-planes.js";
+import { wireMacControl } from "./mac-control.js";
+import { pageNow } from "./page-now.js";
+import { describeBrain } from "./who-answers.js";
 import { installCrashHandlers, installLogGuard, maxLogBytesFromEnv } from "./log-guard.js";
 import { makeShutdown, parseParentPid, settlePending, trackPending, watchParent } from "./lifecycle.js";
 
@@ -24,7 +28,7 @@ export function requestFailed(err: unknown): Response {
 }
 
 export { DAEMON_PORT } from "@agentic/contracts";
-import { addedLanguages, DAEMON_PORT, HELD_GROUPS, type HeldGroup, parseDaemonPort, speakerOf, VOICE_PRINTS } from "@agentic/contracts";
+import { addedLanguages, DAEMON_PORT, HELD_GROUPS, type HeldGroup, parseDaemonPort, speakerOf, type UsageQuery, VOICE_PRINTS } from "@agentic/contracts";
 
 import { openDataDir } from "@agentic/kernel";
 import { createSocketHandlers, type SocketData } from "./conversation-socket.js";
@@ -139,7 +143,7 @@ export function startDaemon(
     db: store.rawDb(),
     home: homeDir(),
     dataDir,
-    rules: () => ruleBook.rules(),
+    rules: () => ruleBook.text(),
     mode: () => settingsStore.get().tasks.mode,
     saveMode: (mode) => settingsStore.save({ ...settingsStore.get(), tasks: { ...settingsStore.get().tasks, mode } }).ok,
     model: (modelRef, taskId) => {
@@ -161,10 +165,27 @@ export function startDaemon(
     connectors: new TaskConnectors(connectorStore, connectorManager),
     serverLabel: localServerLabel,
     aiName,
+    aiNames: (modelRef) => ({ ...namesOf(modelRef, settingsStore.get().myModels), local: roleTarget("brain", envWithBrain(env, modelRef)).ref.local === true }),
+    myModels: () => settingsStore.get().myModels ?? [],
+    keyMissing: (modelRef) => {
+      const { secret } = roleTarget("brain", envWithBrain(env, modelRef));
+      return secret !== null && (opts.keyStatus ?? keychainStatus)(secret) === "missing";
+    },
     toolSupport: (modelRef) => toolDetector?.supportOf(envWithBrain(env, modelRef)) ?? Promise.resolve("no"),
     proactivity,
     says: new EngineSays(store, gate),
     openSandbox: () => openSandbox({ dataDir, enginePort: boundPort }),
+  });
+  const screen: Screen | undefined = createScreen({
+    helper: env["AGENTIC_SCREEN_HELPER"],
+    appPid: parseParentPid(env["AGENTIC_PARENT_PID"]),
+    spoken: (clientSessionId) => voiceHub.spoken(clientSessionId),
+  });
+  const { voiceMoment, conversationOver } = wireMacControl({
+    approvals: connectorManager.approvals,
+    judge: () => ledger.record(opts.brainModel ?? createRoleModelClient("brain", { env }), { activity: "conversation" }),
+    screen: () => screen,
+    settings: () => settingsStore,
   });
   const endedTasks = (fromMs: number, toMs: number): ReturnType<Tasks["ended"]> => tasks?.ended(fromMs, toMs) ?? [];
   connectorStore.onRemoved((id) => tasks?.connectorRemoved(id));
@@ -174,21 +195,12 @@ export function startDaemon(
     ...(engineTools.endConversation ? [engineTools.endConversation] : []),
     ...(engineTools.addLanguage ? [engineTools.addLanguage] : []),
     ...(tasks ? [tasks.tools] : []),
+    ...(screen ? [screen.tools] : []),
     ritualTools,
     ruleTool,
   ];
-  const engineToolPort: EngineToolPort = {
-    tools: () => enginePlanes().flatMap((p) => p.tools()),
-    handles: (name) => enginePlanes().some((p) => p.handles(name)),
-    call: (name, input, turn) =>
-      enginePlanes().find((p) => p.handles(name))?.call(name, input, turn) ??
-      Promise.resolve({ content: JSON.stringify({ ok: false, error: "not ready" }) }),
-    returnsOwnWords: (name) => enginePlanes().some((p) => p.returnsOwnWords?.(name) === true),
-    onlyReads: (name) => enginePlanes().some((p) => p.onlyReads?.(name) === true),
-    promptSection: (threadId, tools) =>
-      [tasks?.tools, ritualTools].map((p) => p?.promptSection?.(threadId, tools) ?? "").filter((s) => s !== "").join("\n\n"),
-  };
-  const brainDeps = { memoryActionPort, connectorToolPort: connectorManager, engineToolPort, rules: () => ruleBook.rules(), automaticFacts: () => settingsStore.get().memory.facts, outsideText, ledger };
+  const engineToolPort = onePort(enginePlanes);
+  const brainDeps = { memoryActionPort, connectorToolPort: connectorManager, engineToolPort, rules: () => ruleBook.text(), automaticFacts: () => settingsStore.get().memory.facts, outsideText, ledger };
   const buildProvider = (): AgentProvider =>
     provider ??
     (opts.brainModel
@@ -196,15 +208,9 @@ export function startDaemon(
       : buildInjector(env, brainDeps));
   const trace = opts.trace ?? new TurnTrace({ dataDir });
   const providerModel = new WeakMap<AgentProvider, string | null>();
-  const describeBrain = (p: AgentProvider): string | null => {
-    if (p.id === "mock") return null;
-    if (opts.brainModel) return `${opts.brainModel.ref.provider}:${opts.brainModel.ref.model}`;
-    const t = roleTarget("brain", env);
-    return t.configError ? `unconfigured (${t.configError})` : `${t.ref.provider}:${t.ref.model}${t.ref.endpoint ? `@${t.ref.endpoint}` : ""}`;
-  };
   const buildTracedProvider = (): AgentProvider => {
     const p = buildProvider();
-    providerModel.set(p, describeBrain(p));
+    providerModel.set(p, describeBrain(p, opts.brainModel?.ref, env));
     console.log(`[engine] who answers now: ${p.id === "mock" ? "OFFLINE TEST AGENT (mock)" : `${p.id} ${providerModel.get(p) ?? "?"}`}`);
     return p;
   };
@@ -230,21 +236,14 @@ export function startDaemon(
   const localBrain = (): boolean => roleTarget("brain", env).ref.local === true;
   const lifecycle = new ThreadLifecycle(store, gate, memProvider, whenIdle, undefined, new FactsBlocks(() => (localBrain() ? LOCAL_BLOCK_CHARS_MAX : BLOCK_CHARS_MAX)), (threadId) => pageKeeper?.forTurn(threadId), recordSearch({ store, embedding, setting: () => ({ ...summariesSetting(), ...(localBrain() ? { on: false } : {}) }) }));
 
-  const currentLines = (): readonly PageLine[] => {
-    const thread = currentConversation();
-    return thread === null ? [] : (pages?.read(thread)?.lines ?? []);
-  };
-  const now = {
-    read: (): NowReply => {
-      const { on } = summariesSetting();
-      const lines = on ? currentLines() : [];
-      return { on, lines: lines.map(({ id, section, text, day }) => ({ id, section, text, day })) };
-    },
-    remove: (lineId: string, text: string): boolean =>
-      currentLines().some((l) => l.id === lineId && l.text === text) && pages !== null && pages.removeLines([lineId]) > 0,
-  };
+  const now = pageNow(pages, currentConversation, () => summariesSetting().on);
   const memoryDeps = { hatch, store, tokenStore, now, recalledFacts: (id: string) => lifecycle.recalledFacts(id), rememberedFacts: (id: string) => lifecycle.rememberedFacts(id) };
   const settingsStore = opts.settings ?? new SettingsStore(dataDir);
+  const tellScreen = (now: ReturnType<typeof settingsStore.get>): void => {
+    screen?.see(now.seeScreen !== false);
+    screen?.dress(now.appearance);
+  };
+  tellScreen(settingsStore.get());
   const secretStore = createSecretStore();
   const bootLayer = opts.bootLayer ?? { applied: [], overriddenByEnv: [] };
   let appliedSettings = settingsStore.get();
@@ -278,11 +277,12 @@ export function startDaemon(
     settings: settingsStore,
     rules: ruleBook,
     changes: settingChanges,
+    logsDir: `${dataDir}/logs`,
     engineModels,
     whoAnswers: () => ({ agent: activeProvider.id, brain: providerModel.get(activeProvider) ?? null }),
     recentTurns: () => trace.recent(),
-    usage: (from: number) => {
-      const usage = ledger.usage(from);
+    usage: (from: number, by?: UsageQuery["by"]) => {
+      const usage = by === "day" ? ledger.usageByDay(from) : ledger.usage(from);
       return usage && { ...usage, paid: HELD_GROUPS.filter(groupPaid) };
     },
     speechModels: () => voiceHub.speechModels(),
@@ -306,7 +306,7 @@ export function startDaemon(
     },
     setKey: opts.setKey ?? (process.platform === "darwin" ? (n: ApiKeyName, v: string) => secretStore.set(n, v) : undefined),
     voiceModels,
-    localSample: (model: string, voice: string | undefined) => Promise.resolve(voiceSample(model, voice)),
+    localSample: (model: string, voice: string | undefined) => voiceSample(model, voice),
   };
 
   const replyTap = new ReplyTap();
@@ -342,6 +342,8 @@ export function startDaemon(
     replies: replyTap,
     ...(claudeCodeBridge ? { bridge: claudeCodeBridge } : {}),
     trace,
+    onMoment: voiceMoment,
+    ...(screen ? { cues: screen.cues } : {}),
     card: {
       waiting: (startedAt) => {
         const thread = currentConversation();
@@ -378,6 +380,7 @@ export function startDaemon(
   engineTools.endConversation = new EndConversationTool(voiceHub);
   engineTools.addLanguage = new AddLanguageTool({
     get enabled() { return voiceHub.enabled; },
+    added: () => addedLanguages(settingsStore.get().voice),
     window: languageWindow,
   });
   const speakFirst = new Proactivity({
@@ -423,6 +426,7 @@ export function startDaemon(
   const baseEnv = envBeforeSettings(env, bootLayer);
   let rebuildPending = false;
   const unsubscribeFacts = settingsStore.subscribe((next, prev) => {
+    tellScreen(next);
     if (next.memory.facts === "on" && prev.memory.facts !== "on") store.startDistillingFromNow();
     if (next.memory.summaries !== prev.memory.summaries) pageKeeper?.settingChanged();
   });
@@ -502,6 +506,7 @@ export function startDaemon(
       trace,
       providerModel,
       conversationTurn: () => tasks?.conversationTurn() ?? (() => {}),
+      conversationOver,
       activeProvider: () => activeProvider,
       memoryActionsActive: () => memoryActionsActive,
     }),
@@ -540,6 +545,7 @@ export function startDaemon(
     external?.stop();
     speakFirst.stop();
     voiceHub.stop();
+    screen?.stop();
     modelServer.stop();
     const downloadsDone = voiceModels.close();
     replyTap.clear();

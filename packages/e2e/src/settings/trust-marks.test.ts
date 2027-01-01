@@ -39,9 +39,9 @@ test("on Listens the row under the pointer is lit to its end, and presses wherev
   const del = row.getByRole("button", { name: /^Delete/ });
   const lit = (): Promise<string[]> => row.evaluate((n) => [n, n.querySelector(".ds-press")!].map((x) => n.ownerDocument.defaultView!.getComputedStyle(x).backgroundImage === "none" ? "plain" : "lit"));
   expect(await lit()).toEqual(["plain", "plain"]);
+  const [whole, end] = [(await row.boundingBox())!, (await del.boundingBox())!];
   await del.hover();
   expect(await lit()).toEqual(["lit", "plain"]);
-  const [whole, end] = [(await row.boundingBox())!, (await del.boundingBox())!];
   expect(whole.x + whole.width).toBeGreaterThanOrEqual(end.x + end.width);
   await del.click();
   await s.getByRole("alertdialog").getByRole("button", { name: "Cancel" }).click();

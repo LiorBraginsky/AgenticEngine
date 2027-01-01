@@ -250,7 +250,7 @@ describe("onboarding: who does the thinking", () => {
 });
 
 describe("onboarding: voice and the two shortcuts", () => {
-  type Stored = { usage?: string; hotkeys?: { voice?: string; palette?: string }; voice?: { enabled?: boolean } };
+  type Stored = { usage?: string; hotkeys?: { voice?: string; palette?: string }; voice?: { enabled?: boolean; tts?: { languages?: Record<string, string> } } };
   const saved = (e: Engine): Stored => settingsJson(e) as Stored;
   const micOpened = (e: Engine): boolean => e.callsOf("set_pill_mode").some((c) => c.args["on"] === true) || e.callsOf("note_event").some((c) => c.args["name"] === "mic-opened");
   const goTo = async (widget: Page, words: string): Promise<void> => {
@@ -327,6 +327,28 @@ describe("onboarding: voice and the two shortcuts", () => {
     await waitFor("main opening the command window", () => e.callsOf("open_window").some((c) => c.from === "main" && c.args["label"] === "main") || undefined);
     expect(e.calls.some((c) => c.cmd === "plugin:event|emit_to" && c.args.event === "usage-chosen")).toBe(false);
     expect([saved(e).voice?.enabled ?? false, micOpened(e)]).toEqual([false, false]);
+  }, T);
+
+  test("Skip keeps the language just added and downloads nothing while voice is off", async () => {
+    const e = await start();
+    const main = await e.open("main", "index.html");
+    const widget = await e.open("widget", "widget.html");
+    const asked: string[] = [];
+    await e.context.route((u) => u.pathname.startsWith("/settings/voice-models"), async (route) => {
+      if (route.request().method() === "OPTIONS") return route.fallback();
+      if (route.request().method() === "POST") asked.push((route.request().postDataJSON() as { model: string }).model);
+      return route.fulfill({ response: await route.fetch({ url: `http://127.0.0.1:${e.port}/settings/voice-models`, method: "GET" }) });
+    });
+    await widget.locator(".ob-next").click();
+    await widget.locator(".ob-add").click();
+    await widget.locator('.ob-addlang[data-language="de"]').click();
+    await widget.locator('[data-language="de"] .ob-remove').waitFor();
+    const applied = e.callsOf("apply_hotkeys").length;
+    await widget.locator(".ob-skip").click();
+    await waitFor("the choice saved by main", () => e.callsOf("apply_hotkeys").length > applied || undefined);
+    await settled(main);
+    expect(Object.keys(saved(e).voice?.tts?.languages ?? {})).toContain("de");
+    expect([asked, saved(e).voice?.enabled ?? false]).toEqual([[], false]);
   }, T);
 
   test("Continue, Back and Skip keep voice on: nothing in the first run turns it off", async () => {

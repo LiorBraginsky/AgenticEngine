@@ -6,7 +6,7 @@ export type Place = SettingId | PageId | { item: string };
 const MARK_MS = 1800;
 const WAIT_MS = 5000;
 
-const onScreen = (el: Element): boolean => el.getClientRects().length > 0;
+export const onScreen = (el: Element): boolean => el.getClientRects().length > 0;
 
 function controlOf(row: HTMLElement): HTMLElement | undefined {
   const all = [...row.querySelectorAll<HTMLElement>("input, select, textarea, button, [tabindex='0']")]

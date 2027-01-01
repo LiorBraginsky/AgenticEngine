@@ -41,7 +41,7 @@ export function mountReset(host: HTMLElement, deps: ResetDeps): void {
     go.dataset["action"] = "reset-confirm";
     const cancel = button("Cancel", { onClick: idle });
     cancel.dataset["action"] = "reset-cancel";
-    host.replaceChildren(h("div", { className: "reset-ask" }, [
+    host.replaceChildren(h("div", { className: "reset-ask", attrs: { "data-question": "" } }, [
       h("h3", { text: "Reset Engine?" }),
       h("p", { className: "warn", text: `This erases everything Engine knows about you on this Mac: ${GOES} ${STAYS} Engine restarts with onboarding.` }),
       h("div", { className: "row" }, [go, cancel]),

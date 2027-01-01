@@ -142,3 +142,11 @@ test("turning on gives the permission for the work, but not when the person pres
   expect(gate.work.covers("t", record.id, store.instanceOf(record.id))).toBe(true);
   expect(await gate.run(turnOn("unknown"), 20_000)).toMatchObject({ ok: false, error: "not_found" });
 });
+
+test("a permission given on a card begins at once, so a Stop right after it ends it", async () => {
+  const id = await added();
+  const running = gate.run({ ...send(id), toolName: "press", kind: "work" }, 20_000);
+  gate.work.end();
+  await running;
+  expect(gate.work.covers("t", id, undefined)).toBe(false);
+});

@@ -109,6 +109,7 @@ const palette = createPalette(getElement<HTMLElement>("palette-host"), {
   onCopy: (text) => { navigator.clipboard.writeText(text).catch(() => {}); },
   talkingToClaudeCode: () => voiceRef.current?.target === "claude_code",
   busy: () => inFlight,
+  control: { active: () => controlsNow(memoryApi), stop: () => stopWork(memoryApi) },
 });
 const input = palette.input;
 let orbHandle: WebviewWindow | null = null;
@@ -144,7 +145,7 @@ function paintPalettePresence(): void {
 function palettePresenceEvent(event: PresenceEvent): void {
   palettePresence = reducePresence(palettePresence, event, Date.now());
   paintPalettePresence();
-  if (palettePresence.state === "thinking") paletteTick ??= setInterval(paintPalettePresence, 1000);
+  if (palettePresence.state === "thinking") paletteTick ??= setInterval(() => { paintPalettePresence(); if (paletteVisible) palette.lookAtControl(); }, 1000);
   else if (paletteTick !== undefined) { clearInterval(paletteTick); paletteTick = undefined; }
 }
 

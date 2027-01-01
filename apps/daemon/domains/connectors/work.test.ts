@@ -49,6 +49,20 @@ test("the light goes out at Stop, not when the call under way has ended, and the
   await work.during("t", "mac", async () => expect(heard.at(-1)).toBe("acting"));
 });
 
+test("new work lights up although a call of another connector from before the stop is still open", async () => {
+  const { promise, resolve } = Promise.withResolvers<void>();
+  const open = work.during("t", "mail", () => promise);
+  work.end("mac");
+  expect([heard.at(-1), work.active]).toStrictEqual(["off", false]);
+  await work.during("t", "mac", async () => {
+    work.worksAt(PLACE);
+    expect([heard.slice(-2), work.active]).toStrictEqual([["acting", "place"], true]);
+  });
+  expect(heard.at(-1)).toBe("off");
+  resolve();
+  await open;
+});
+
 test("the end of one connector's work leaves the permission and the calls of another", async () => {
   work.allow("t", "mac", "1");
   work.allow("t", "mail", "1");

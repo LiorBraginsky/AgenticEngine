@@ -16,7 +16,7 @@ export class Work {
   private readonly permissions: Permissions;
   private readonly interruptions = new Interruptions();
   private readonly acting = new Map<string, number>();
-  private stopped = false;
+  private readonly stopped = new Set<string>();
   private told: WorkState = "off";
   private timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -39,7 +39,7 @@ export class Work {
 
   async during<T>(threadId: string | undefined, connectorId: string, act: () => Promise<T>): Promise<T> {
     this.permissions.dropIfIdle(threadId, connectorId);
-    if (this.acting.size === 0) this.stopped = false;
+    if (!this.acting.has(connectorId)) this.stopped.delete(connectorId);
     this.acting.set(connectorId, (this.acting.get(connectorId) ?? 0) + 1);
     this.tell();
     try {
@@ -75,7 +75,7 @@ export class Work {
 
   end(only?: string): void {
     this.interruptions.stop();
-    this.stopped = true;
+    for (const id of this.acting.keys()) this.stopped.add(id);
     this.onPlace?.(null);
     this.onStop?.();
     const used = new Set([...this.acting.keys(), ...this.permissions.connectorIds].filter((id) => only === undefined || id === only));
@@ -85,7 +85,7 @@ export class Work {
   }
 
   private get acts(): boolean {
-    return this.acting.size > 0 && !this.stopped;
+    return [...this.acting.keys()].some((id) => !this.stopped.has(id));
   }
 
   private tell(): void {

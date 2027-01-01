@@ -1,7 +1,7 @@
 import { DEFAULT_STT, recommendedVoice, voiceMode, type MyModel, type VoiceMode, type VoiceServiceView } from "@agentic/contracts";
 import { formatSize } from "../onboarding/language.js";
 import type { TroubleOf } from "./answers-now.js";
-import { keyOf, myModels, pausedText, talkingRef, talkWith } from "./my-models.js";
+import { keyOf, losesKey, myModels, pausedText, talkingRef, talkWith } from "./my-models.js";
 import { DOES, helpersOf, isAsApplied, labelOf, PARTS, putBack, rememberingNow, same, serviceNow, thinkingNow, type Fact, type Known, type Offer, type Part, type Touched, type VoicePart } from "./one-key.js";
 import { nameIn, offerOf, whyMute } from "./service-offer.js";
 import { addServer, SERVER_TAKEN, serverOf } from "./setup-servers.js";
@@ -47,6 +47,15 @@ export function takenBack(now: EngineSettings, { parts, touched }: Change): Engi
   putBack(back, touched);
   if (back.myModels?.some((m) => m.paused === true && [back.models.brain, back.models.memory].includes(m.ref)) === true) return undefined;
   return VOICE_PARTS.every((p) => parts.includes(p) || same(voiceWork(now.voice, p), voiceWork(back.voice, p))) ? back : undefined;
+}
+
+const hasNoKey = ({ view }: Known, service: VoiceServiceView | undefined): boolean => view.status.keys.some((key) => key.provider === service?.keyProvider && key.state === "missing");
+
+export function undoOf(k: Known, change: Change): EngineSettings | undefined {
+  const { settings } = k.view;
+  const back = takenBack(settings, change);
+  if (back === undefined || losesKey(k.view, back)) return undefined;
+  return VOICE_PARTS.some((p) => serviceNow(settings.voice, k.services, p) !== serviceNow(back.voice, k.services, p) && hasNoKey(k, serviceNow(back.voice, k.services, p))) ? undefined : back;
 }
 
 function hearHere(voice: VoiceSettings, model: string): void {
@@ -170,11 +179,15 @@ export function pressJob(next: EngineSettings, k: Known, provider: string, press
   if (offer === undefined) return NOT_READ;
   if (on) return switchOn(next, ready, offer, part);
   const { last } = context;
-  const exact = last?.press.part === part && last.press.on ? takenBack(next, { parts: [part], touched: last.touched }) : undefined;
+  const exact = last?.press.part === part && last.press.on ? undoOf(ready, { parts: [part], touched: last.touched }) : undefined;
   const refused = switchOff(next, ready, provider, part, context);
   if (refused !== undefined || exact === undefined) return refused;
   if (doerId(k.view, part, exact) === doerId(k.view, part, next)) Object.assign(next, exact);
   return undefined;
+}
+
+export function giveBack(next: EngineSettings, k: Known, provider: string, parts: readonly Part[], context: Context): void {
+  for (const part of parts) switchOff(next, { ...k, view: { ...k.view, settings: structuredClone(next) } }, provider, part, context);
 }
 
 export function giveJobs(next: EngineSettings, k: Known, provider: string, parts: readonly Part[], context: Context): string | undefined {

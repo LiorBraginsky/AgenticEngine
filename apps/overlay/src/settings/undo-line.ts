@@ -1,7 +1,7 @@
 import { button } from "../ui/index.js";
 import type { SettingsApiDeps } from "./api.js";
 import { h } from "./dom.js";
-import { change, restsInUse, type Edit, type ListChange } from "./my-models.js";
+import { change, losesKey, restsInUse, type Edit, type ListChange } from "./my-models.js";
 import { isAsApplied, putBack, touchedBy, type Touched } from "./one-key.js";
 import type { EngineSettings, SettingsView } from "./types.js";
 
@@ -26,11 +26,16 @@ export async function press(api: SettingsApiDeps, edit: Edit, said: string, onDo
   return r;
 }
 
-function canUndo(view: SettingsView, { touched }: Done): boolean {
-  if (!isAsApplied(view.settings, touched)) return false;
+function wayBack(view: SettingsView, { touched }: Done): EngineSettings | undefined {
+  if (!isAsApplied(view.settings, touched)) return undefined;
   const back = structuredClone(view.settings);
   putBack(back, touched);
-  return !restsInUse(view, back);
+  return restsInUse(view, back) ? undefined : back;
+}
+
+function canUndo(view: SettingsView, done: Done): boolean {
+  const back = wayBack(view, done);
+  return back !== undefined && !losesKey(view, back);
 }
 
 export const undoing = (done: Done): Edit => (next, latest) => {
@@ -53,7 +58,8 @@ export function undoLine(onUndo: (done: Done) => void): UndoLine {
     el,
     show(view, done, isBusy) {
       last = isBusy || done === undefined || !canUndo(view, done) ? undefined : done;
-      const text = isBusy || (last === undefined && done?.touched.length !== 0) ? "" : done?.said ?? "";
+      const isTrue = done !== undefined && (done.touched.length === 0 || wayBack(view, done) !== undefined);
+      const text = isBusy || !isTrue ? "" : done?.said ?? "";
       if (said.textContent !== text) said.textContent = text;
       if (last === undefined) back.remove();
       else if (back.parentElement !== el) el.append(back);

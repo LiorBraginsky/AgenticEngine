@@ -95,6 +95,8 @@ export const models: SettingsPage = {
       onKeys: (keys) => ctx.controller().seeKeys(keys),
       onSaved: () => { refresh(); load(); },
       draft: () => ctx.controller().draft(),
+      forgetUndo: () => ctx.controller().forgetUndo(),
+      tasks: () => tasks,
       flush: async () => {
         await ctx.controller().flush();
         return !ctx.controller().unsaved();

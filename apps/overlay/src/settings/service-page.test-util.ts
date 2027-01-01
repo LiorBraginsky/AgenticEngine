@@ -1,3 +1,4 @@
+import type { TaskRow } from "@agentic/contracts";
 import type { SettingsApiDeps } from "./api.js";
 import { createSettingsController, type SettingsController, type SettingsControllerDeps } from "./controller.js";
 import { watchRetention, type RetentionWatch } from "./data-retention.js";
@@ -28,7 +29,7 @@ export interface ModelsHarness {
 
 export const tick = async (): Promise<void> => { for (let i = 0; i < 120; i++) await Promise.resolve(); };
 
-export async function openModels(api: SettingsApiDeps, { browse, voice, proactive, isOpen = true }: { browse?: BrowseModels; voice?: SettingsControllerDeps["voice"]; proactive?: SettingsControllerDeps["proactive"]; isOpen?: boolean } = {}): Promise<ModelsHarness> {
+export async function openModels(api: SettingsApiDeps, { browse, voice, proactive, isOpen = true, tasks = [] }: { browse?: BrowseModels; voice?: SettingsControllerDeps["voice"]; proactive?: SettingsControllerDeps["proactive"]; isOpen?: boolean; tasks?: readonly TaskRow[] } = {}): Promise<ModelsHarness> {
   const root = document.createElement("main");
   document.body.append(root);
   const went: string[] = [];
@@ -38,7 +39,7 @@ export async function openModels(api: SettingsApiDeps, { browse, voice, proactiv
   const macModels = document.createElement("section");
   const retention = watchRetention(api);
   const oneKey = createOneKey({ api, onModels: () => undefined, onChange: tell, openThinks: () => go("thinks"), openSpeaks: () => go("speaks"), troubleOf: (provider) => retention.stateOf(provider).trouble?.kind, onSaved: () => controller.load() });
-  const page = createServicePage({ api, oneKey, retention, macModels, open: go, rename: (to, item) => went.push(`${to} ${item.id}`), onKeys: (keys) => controller.seeKeys(keys), onSaved: () => { void controller.load(); }, draft: () => controller.draft(), flush: async () => {
+  const page = createServicePage({ api, oneKey, retention, macModels, open: go, rename: (to, item) => went.push(`${to} ${item.id}`), onKeys: (keys) => controller.seeKeys(keys), onSaved: () => { void controller.load(); }, draft: () => controller.draft(), forgetUndo: () => controller.forgetUndo(), tasks: () => tasks, flush: async () => {
     await controller.flush();
     return !controller.unsaved();
   } });

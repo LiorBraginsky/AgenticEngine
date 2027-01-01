@@ -256,6 +256,12 @@ export function restsInUse(view: SettingsView, settings: EngineSettings): boolea
   return settings.myModels?.some((m) => m.paused === true && mustStayOn(then, m.ref)) === true;
 }
 
+export function losesKey(view: SettingsView, settings: EngineSettings): boolean {
+  const jobs = (s: EngineSettings): (string | null)[] => [talkingRef(view, s), s.models.memory];
+  const now = jobs(view.settings);
+  return jobs(settings).some((ref, job) => ref !== null && ref !== now[job] && problemOf({ ...view, settings }, ref) !== undefined);
+}
+
 export function pausing({ ref, name }: MyModel, on: boolean): Edit {
   const mark = marking(ref, (m) => (on ? { ...m, paused: true } : without(m, "paused")));
   return (next, latest) => {

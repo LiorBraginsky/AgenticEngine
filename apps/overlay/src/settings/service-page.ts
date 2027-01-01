@@ -1,11 +1,14 @@
-import { button, pressRow, status } from "../ui/index.js";
-import type { SettingsApiDeps } from "./api.js";
+import type { TaskRow } from "@agentic/contracts";
+import { ask, button, pressRow, status } from "../ui/index.js";
+import { background } from "../lifecycle/background.js";
+import { deleteKey, settingsView, type SettingsApiDeps } from "./api.js";
 import { CUSTOM_ENDPOINT } from "./custom-server.js";
 import { dataLine, dataOf } from "./data-line.js";
 import { accountOf, dataConditionOf, dataNotice, termsNote, TROUBLE_NAMES, typedNotice } from "./data-notice.js";
 import type { RetentionWatch } from "./data-retention.js";
 import { block, field, h, keeper, refill, setting } from "./dom.js";
 import { isKeylessServer, KEY_PROBLEMS, keyItem, LOCAL, macServers, NEW_SERVER, sentItem, serverNameOf, serverPageId, serviceAt, serviceItem, serviceMark, usesLocal } from "./model-service.js";
+import { afterLeaving, disconnectWords, isUsed, notDeleted, stuckText, type Leave } from "./leave-service.js";
 import { newServerForm } from "./new-server-form.js";
 import { myModels } from "./my-models.js";
 import type { OneKey } from "./one-key-row.js";
@@ -15,6 +18,7 @@ import { mountProviderSetup, optionFor, type ProviderSetup, type SetupWay } from
 import { parseRef } from "./refs.js";
 import type { KeyTrouble } from "./remote-models.js";
 import { createServerCard } from "./server-card.js";
+import { addressOf } from "./setup-servers.js";
 import { answersAfter, answersInstead, beforeKey, isVoicePage, planUse, serviceIn, whatItGets } from "./service-offer.js";
 import type { EngineSettings, KeyStatus, SettingsView } from "./types.js";
 import type { Callbacks } from "./ui-types.js";
@@ -28,7 +32,7 @@ const SWITCHES: readonly string[] = ["local", "custom", "sign-in", "remote"];
 
 export interface ServicePageDeps {
   api: SettingsApiDeps;
-  oneKey: Pick<OneKey, "draw" | "known" | "hasServices" | "reload" | "ask" | "endAsk">;
+  oneKey: Pick<OneKey, "draw" | "known" | "hasServices" | "reload" | "ask" | "endAsk" | "leaving" | "stop" | "release">;
   retention: RetentionWatch;
   macModels: HTMLElement;
   open(page: PageId, item?: PageItem): void;
@@ -37,6 +41,8 @@ export interface ServicePageDeps {
   onSaved(): void;
   draft(): EngineSettings | null;
   flush(): Promise<boolean>;
+  forgetUndo(): void;
+  tasks(): readonly TaskRow[];
 }
 
 export interface ServicePage {
@@ -53,6 +59,13 @@ interface At {
   id: string;
 }
 
+interface Left {
+  id: string;
+  isBusy: boolean;
+  isGone: boolean;
+  problem?: string;
+}
+
 interface Done {
   id: string;
   choice: string;
@@ -61,7 +74,7 @@ interface Done {
   trouble: KeyTrouble["kind"] | undefined;
 }
 
-export function createServicePage({ api, oneKey, retention, macModels, open: openPage, rename, onKeys, onSaved, draft, flush }: ServicePageDeps): ServicePage {
+export function createServicePage({ api, oneKey, retention, macModels, open: openPage, rename, onKeys, onSaved, draft, flush, forgetUndo, tasks }: ServicePageDeps): ServicePage {
   const bodies: Readonly<Record<ServicePart, HTMLElement>> = { service: h("div", { className: "st-page" }), "service-key": h("div", { className: "st-page" }), "service-data": h("div", { className: "st-page" }) };
   const form = h("section", { className: "card sp-form" });
   const once = keeper();
@@ -72,6 +85,7 @@ export function createServicePage({ api, oneKey, retention, macModels, open: ope
   let isWaiting = false;
   let isSettingUpMac = false;
   let done: Done | undefined;
+  let left: Left | undefined;
   let visit = 0;
   const renamed = new Map<string, string>();
 
@@ -219,11 +233,76 @@ export function createServicePage({ api, oneKey, retention, macModels, open: ope
     return notice.line.hidden ? null : notice.line;
   }
 
+  function stopRow(v: SettingsView, id: string, way: Leave | undefined): HTMLElement | null {
+    if (way === undefined || !isUsed(way)) return null;
+    const { name } = serviceAt(v, id);
+    const facts = way.isAnswerless ? ["No other model is left to answer you, so this opens Thinks, where you choose one."] : [afterLeaving(oneKey.known(v), way), stuckText(name, way), way.taskModels.length === 0 ? "" : `${name} gets no new tasks. The ones it does now go on.`].filter((t) => t !== "");
+    return field("Stop using", button("Stop using", { disabled: left?.isBusy === true, onClick: () => oneKey.stop(id), attrs: { name: "stop-using", "aria-label": `Stop using ${name}` } }), "The key stays in your Keychain", false, [{ title: "What changes", text: facts.join(" ") }]);
+  }
+
+  function disconnectRow(v: SettingsView, key: KeyStatus): HTMLElement | null {
+    if (v.keyEntry !== true) return null;
+    if (key.inEnv === true) return h("p", { className: "hint", attrs: { "data-note": "in-env" }, text: `A key still comes from ${key.name} in the environment. Remove it there.` });
+    const isBusy = left?.isBusy === true;
+    const { name } = serviceAt(v, key.provider);
+    return field("Disconnect", button(isBusy && left?.id === key.provider ? "Disconnecting…" : "Disconnect", { kind: "danger", disabled: isBusy, onClick: () => askToDisconnect(key.provider), attrs: { name: "disconnect", "aria-label": `Disconnect ${name}` } }), "Deletes the key from this Mac");
+  }
+
   function keyBlock(v: SettingsView, id: string): HTMLElement | null {
     const key = keyFor(v, id);
     if (key === undefined) return null;
-    return once("key", [id, key, v.keyEntry, retention.stateOf(id), accountOf(v, id)], () => setting("services", block("Key", [keyRow(v, key), accountLine(v, id)])));
+    const isRead = oneKey.hasServices();
+    const way = isRead ? oneKey.leaving(id, false) : undefined;
+    const problem = left?.id === id ? left.problem : undefined;
+    return once("key", [id, key, v.keyEntry, retention.stateOf(id), accountOf(v, id), isRead, left, way === undefined ? "" : [isUsed(way), afterLeaving(oneKey.known(v), way), way]], () => setting("services", block("Key", [
+      keyRow(v, key), accountLine(v, id),
+      ...(isRead ? [stopRow(v, id, way), disconnectRow(v, key)] : []),
+      problem === undefined ? null : h("p", { className: "error", attrs: { role: "alert", tabindex: "-1", "data-note": "not-disconnected" }, text: problem }),
+    ])));
   }
+
+  function askToDisconnect(id: string): void {
+    background((async () => {
+      await flush();
+      const seen = view;
+      const way = oneKey.leaving(id, true);
+      if (seen === undefined || way === undefined || at?.id !== id || left?.isBusy === true) return;
+      ask({ ...disconnectWords(oneKey.known(seen), id, way, tasks()), onYes: () => background(disconnect(seen, id), "settings/service-page") });
+    })(), "settings/service-page");
+  }
+
+  async function disconnect(seen: SettingsView, id: string): Promise<void> {
+    const { name } = serviceAt(seen, id);
+    const item = keyFor(seen, id)?.name ?? "";
+    done = undefined;
+    const mine: Left = (left = { id, isBusy: true, isGone: false });
+    draw();
+    try {
+      const why = await oneKey.release(id, seen.settings, async (way) => {
+        forgetUndo();
+        const r = await deleteKey(api, id, addressOf(id, seen));
+        const now = r.kind === "ok" ? r.view : await settingsView(api);
+        mine.isGone = r.kind === "ok" || (r.kind === "unreachable" && now !== undefined && !hasKey(now, id));
+        if (!mine.isGone && r.kind !== "ok") mine.problem = notDeleted(r, { name, item, isLetGo: !way.isAnswerless && way.stuck.length === 0 });
+        if (now !== undefined) onKeys((view = now).status.keys);
+        retention.keyChanged(id);
+        await oneKey.reload();
+        return mine.isGone;
+      });
+      if (why !== undefined) mine.problem = `Nothing is deleted. ${why}`;
+    } finally {
+      mine.isBusy = false;
+      onSaved();
+      draw();
+      if (at?.id === id) bodies.service.querySelector<HTMLElement>('[data-note="disconnected"], [data-note="not-disconnected"]')?.focus();
+    }
+  }
+
+  const leftNote = (v: SettingsView, id: string): HTMLElement | null => (left?.id !== id || !left.isGone || hasKey(v, id) ? null : once("left", id, () =>
+    h("p", { className: "vm-ok", attrs: { role: "status", tabindex: "-1", "data-note": "disconnected" }, text: `✓ Disconnected. Your ${serviceAt(v, id).name} key is gone from the Keychain on this Mac.` })));
+
+  const planOnly = (v: SettingsView, id: string): HTMLElement | null => (planUse(v, id) !== "alone" ? null : once("plan-only", id, () =>
+    h("p", { className: "hint", attrs: { "data-note": "plan-only" }, text: "You use your plan, there is no key here." })));
 
   function connectedParts(v: SettingsView, id: string): (HTMLElement | null)[] {
     const key = keyFor(v, id);
@@ -299,8 +378,8 @@ export function createServicePage({ api, oneKey, retention, macModels, open: ope
     if (isVoice(v, id)) return voicePage.parts(v, part, id, dataRow(v, id), cb?.voice?.browse);
     if (id === LOCAL && !isSettingUpMac) return [macModels];
     if (part === "service-key") return formParts(v, now);
-    if (isEditing) return [dataRow(v, id), ...formParts(v, now)];
-    return [doneNote(v, id), dataRow(v, id), ...(hasKey(v, id) ? connectedParts(v, id) : formParts(v, now))];
+    if (isEditing) return [leftNote(v, id), planOnly(v, id), dataRow(v, id), ...formParts(v, now)];
+    return [doneNote(v, id), leftNote(v, id), dataRow(v, id), ...(hasKey(v, id) ? connectedParts(v, id) : formParts(v, now))];
   }
 
   const isUntouched = (): boolean => setup.screen() === "key" && form.querySelector('[data-note="key"]') === null && form.querySelector("input")?.value === "";
@@ -345,6 +424,7 @@ export function createServicePage({ api, oneKey, retention, macModels, open: ope
     open(part, item) {
       if (item === undefined || (at?.part === part && at.id === item.id)) return;
       if (done?.id !== item.id) done = undefined;
+      if (left?.isBusy !== true && left?.problem === undefined) left = undefined;
       oneKey.endAsk();
       at = { part, id: item.id };
       visit += 1;

@@ -53,6 +53,7 @@ export interface SettingsController {
   setHotkeyNotes(notes: UiState["hotkeyNotes"]): void;
   flush(): Promise<void>;
   undo(): boolean;
+  forgetUndo(): void;
 }
 
 interface UndoEntry {
@@ -368,6 +369,13 @@ export function createSettingsController(deps: SettingsControllerDeps): Settings
     },
     flush,
     undo,
+    forgetUndo() {
+      undoStack.length = 0;
+      joins = null;
+      if (ui.toast === null || ui.toast.kind === "error") return;
+      showToast(null);
+      updateToast(deps.root, ui, cb);
+    },
     leave() {
       isLeft = true;
       if (ui.toast?.kind === "error") return;

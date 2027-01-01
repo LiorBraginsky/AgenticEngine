@@ -1,6 +1,7 @@
 import { test, expect } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { z } from "zod";
 import { MAC_HELPERS, SIDECAR_NAME, bunTargetFor, parseRustHostTriple, sidecarPaths } from "./build-sidecar-lib.js";
 
 test("parseRustHostTriple reads the host line of rustc -vV", () => {
@@ -60,4 +61,15 @@ test("every program of ours in the app has a name that starts with Engine, and t
     expect(name).toMatch(/^Engine [A-Z]/);
     expect(read("src/sidecar.rs")).toContain(`"${name}"`);
   }
+});
+
+test("the app asks for the oldest macOS that every part of local voice runs on", () => {
+  const root = resolve(import.meta.dir, "../../..");
+  const Lock = z.object({ package: z.array(z.object({ name: z.string(), wheels: z.array(z.object({ url: z.string() })).default([]) })) });
+  const { package: parts } = Lock.parse(Bun.TOML.parse(readFileSync(join(root, "packages/voice-worker/voice_worker.py.lock"), "utf8")));
+  const oldestFor = (urls: string[]): number => Math.min(...urls.flatMap((url) => /macosx_(\d+)_\d+_(?:arm64|universal2)/.exec(url)?.[1] ?? []).map(Number));
+  const needed = parts.map((p) => oldestFor(p.wheels.map((w) => w.url))).filter(Number.isFinite);
+  expect(needed.length).toBeGreaterThan(10);
+  const conf = JSON.parse(readFileSync(join(root, "apps/overlay/src-tauri/tauri.bundle.conf.json"), "utf8")) as { bundle: { macOS: { minimumSystemVersion?: string } } };
+  expect(conf.bundle.macOS.minimumSystemVersion).toBe(`${Math.max(...needed)}.0`);
 });

@@ -565,6 +565,11 @@ describe("with two monitors, what is called comes to the pointer, and what is op
       await main.locator(".pl-item", { has: main.locator(".pl-item-title", { hasText: /^Memory$/ }) }).click();
       await main.locator(".pl-mem-window").click();
     }, (e) => e.calls.findIndex((c) => c.cmd === "open_window" && c.args.label === "memory")],
+    ["Settings by ⌘, in Memory's Right now", async (main) => {
+      await main.locator(".pl-item", { has: main.locator(".pl-item-title", { hasText: /^Memory$/ }) }).click();
+      await main.locator(".mem-section[data-section='now']").click();
+      await main.keyboard.press("Meta+,");
+    }, settingsAt],
     ["the small Tasks window", async (main) => {
       await main.locator(".pl-item-title", { hasText: "Tasks" }).click();
       await main.locator(".pl-actions-btn").click();

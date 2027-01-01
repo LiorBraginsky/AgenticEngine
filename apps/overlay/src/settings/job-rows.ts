@@ -5,6 +5,7 @@ import type { DropdownOption } from "../ui/index.js";
 import { downloadsFor, movesOf, type JobPress } from "./job-switch.js";
 import { BRAIN_VAR } from "./my-models.js";
 import { DOES, doerOf, followsThinking, isForced, labelOf, MEMORY_VAR, PARTS, serviceNow, speechGoesTo, type Fact, type Known, type Offer, type Part, type VoicePart } from "./one-key.js";
+import { offerOf, partsOnPlan } from "./service-offer.js";
 import type { EngineSettings, VoiceLanguage } from "./types.js";
 import { listed, speaksWith, tableLanguages } from "./voice/choices.js";
 import { isUnlisted, ownRowLanguages, unlistedNote } from "./voice/cloud-choice.js";
@@ -63,20 +64,27 @@ function switchRow(k: Known, offer: Offer, part: Part, simulate: Simulate): JobR
   const row = { id: part, title: TITLES[part], isOn, isUsed: isOn };
   const now = doerOf(k, part);
   const next = simulate({ part, on: !isOn });
-  if (next === undefined) return { ...row, short: SENDS[part], isStuck: true, aside: part === "thinks" && isOn ? "Off: choose another model" : now ?? "", facts: [{ title: "Turning it off", text: "No other model can answer you, so this opens Thinks, where you choose one." }] };
+  if (next === undefined) return { ...row, short: SENDS[part], isStuck: true, aside: part === "thinks" && isOn ? "Off: choose another model" : now ?? "", facts: [{ title: "Turning it off", text: "No other model is left to answer you, so this opens Thinks, where you choose one." }] };
   const after = { ...k, view: { ...k.view, settings: next } };
   const then = doerOf(after, part);
   const { facts, dropped } = movesOf(k, next);
   const load = downloadsFor(k, k.view.settings.voice, next.voice, part);
   const isSame = then === now;
-  const what = isSame ? `Memory follows the model that thinks, so ${offer.service.label} still remembers.` : `${capital(then ?? "nothing")}${now === undefined ? "" : ` instead of ${now}`}.`;
+  const { label, keyProvider = "" } = offer.service;
+  const isMemoryToo = part === "thinks" && !isOn && !offer.uses.has("remembers") && offerOf(after, keyProvider)?.uses.has("remembers") === true;
+  const notes = [
+    dropped === undefined ? "" : `${TITLES[part]} drops your ${dropped}.`,
+    isMemoryToo ? `Thinks turns Remembers on too, so talks and facts go to ${label}.` : "",
+    !isOn && partsOnPlan(k.view, keyProvider).includes(part) ? `${TITLES[part]} moves from your plan to your key.` : "",
+  ].filter((t) => t !== "");
+  const what = isSame ? `Memory follows the model that thinks, so ${label} still remembers.` : `${capital(then ?? "nothing")}${now === undefined ? "" : ` instead of ${now}`}.`;
   const download = downloadText(part, load, bare(then) ?? "", k.models?.canDownload === true);
   const size = load.size === undefined ? (load.isGoing ? `${isOn ? "Off: " : ""}still downloading` : undefined) : `${isOn ? "Off: " : ""}${load.size} ${isOn ? "download" : "to download"}`;
   const short = size !== undefined ? `${SENDS_SHORT[part]}. ${capital(size)}` : part === "speaks" && !isOn ? unlistedIn(k, offer) || SENDS[part] : SENDS[part];
   return {
     ...row, short, facts: [{ title: isOn ? "Turning it off" : "Turning it on", text: [what, download].filter((t) => t !== undefined).join(" ") }, ...facts],
     aside: isOn ? `Off: ${isSame ? "follows Thinks" : bare(then) ?? "nothing"}` : bare(now) ?? "",
-    ...(dropped === undefined ? {} : { note: `${TITLES[part]} drops your ${dropped}.` }),
+    ...(notes.length === 0 ? {} : { note: notes.join(" ") }),
   };
 }
 

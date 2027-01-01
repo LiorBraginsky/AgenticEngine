@@ -4,7 +4,7 @@ import type { TroubleOf } from "./answers-now.js";
 import { loadSettings, type SettingsApiDeps } from "./api.js";
 import { field, h, heading, keeper, put, setting, yesNo } from "./dom.js";
 import { BY_SERVICE, easyNote, HERE, jobRows, saidAfter, type JobRow } from "./job-rows.js";
-import { downloadsFor, pressJob, seeView, thinksInstead, type Context, type Earlier, type JobPress } from "./job-switch.js";
+import { downloadsFor, pressJob, sawOff, seeView, thinksInstead, type Context, type Earlier, type JobPress } from "./job-switch.js";
 import { change, type ListChange } from "./my-models.js";
 import { isAsApplied, labelOf, missingNow, PARTS, putBack, touchedBy, type Known, type Offer, type Part, type Touched } from "./one-key.js";
 import { named, offerOf, partsOf, payerLine } from "./service-offer.js";
@@ -131,6 +131,11 @@ export function createOneKey({ api, onSaved, onModels, openThinks, troubleOf, on
     fresh = setTimeout(() => said.parentElement?.classList.remove("is-fresh"), FRESH_MS);
   }
 
+  function uncover(pressed: string | undefined): void {
+    const row = [...list.querySelectorAll<HTMLElement>("[name]")].find((n) => n.getAttribute("name") === pressed)?.closest(".sp-row");
+    for (const el of [[...box.querySelectorAll("[data-missing]")].at(-1), row]) el?.scrollIntoView({ block: "nearest" });
+  }
+
   async function saveEdit({ at, part, change: edit, done, focus }: Edit): Promise<void> {
     const shown = view;
     if (shown === undefined) return;
@@ -138,6 +143,7 @@ export function createOneKey({ api, onSaved, onModels, openThinks, troubleOf, on
     failed.delete(`${at} ${part}`);
     redraw();
     let wanted: Touched[] = [];
+    let isSaved = false;
     let before = shown.settings;
     const tracked = (next: EngineSettings, latest: SettingsView): string | undefined => {
       before = latest.settings;
@@ -153,6 +159,7 @@ export function createOneKey({ api, onSaved, onModels, openThinks, troubleOf, on
       const r: ListChange = await change(api, tracked);
       const saved = r.kind === "ok" ? r.view : await savedAnyway();
       if (saved !== undefined) {
+        isSaved = true;
         see(saved);
         done(saved, before, r.kind === "ok" ? undefined : wanted);
         if (at === provider) keepInSight();
@@ -166,6 +173,7 @@ export function createOneKey({ api, onSaved, onModels, openThinks, troubleOf, on
       const isLost = document.activeElement === document.body || document.activeElement === null;
       redraw();
       if (isLost && at === provider) focusOn(...focus);
+      if (isSaved && at === provider) uncover(focus[0]);
       next();
     }
   }
@@ -175,11 +183,19 @@ export function createOneKey({ api, onSaved, onModels, openThinks, troubleOf, on
     running = waiting.shift();
     if (running === undefined) return;
     const { at, press } = running;
-    if (offerOf(known(view), at)?.uses.has(press.part) === press.on) return next();
+    if (offerOf(known(view), at)?.uses.has(press.part) === press.on) {
+      running = undefined;
+      failed.delete(`${at} ${press.part}`);
+      redraw();
+      return next();
+    }
     background(saveEdit({
       at, part: press.part, focus: [`one-key ${press.part}`, UNDO],
       change: (settings, latest) => pressJob(settings, known(latest), at, press, contextOf(at)),
-      done: (saved, before, lostReply) => remember(at, press.part, saved, before, lostReply, press),
+      done: (saved, before, lostReply) => {
+        if (!press.on) sawOff(earlier, saved, press.part, before);
+        remember(at, press.part, saved, before, lostReply, press);
+      },
     }), "settings/one-key");
   }
 
@@ -320,9 +336,9 @@ export function createOneKey({ api, onSaved, onModels, openThinks, troubleOf, on
     const above = offer === undefined ? [] : [
       once("title", title, () => heading(title)),
       list,
+      ...missingFor(k, offer, last),
       ...beforePress(k, rows),
       h("p", { className: "hint sp-before", text: payerLine(k.view, provider, offer.service.label) }),
-      ...missingFor(k, offer, last),
     ];
     const row = said.parentElement ?? h("div", { className: "sp-said" }, [said]);
     put(box, [...above, ...problems, row]);

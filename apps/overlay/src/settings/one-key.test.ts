@@ -232,6 +232,14 @@ test("Thinks goes back to the model before, else to another of My models that ca
   }
 });
 
+test("a plan that is not signed in never gets Thinks, also when it stands before a model that works", () => {
+  const view = viewWith({}, { models: { brain: BIG, fast: BIG, memory: null }, myModels: [{ ref: "plan:one", name: "Plan One" }, { ref: TALKING, name: "Sonnet" }] });
+  view.catalog.providers.push({ vendor: "plan", label: "Plan", connection: "sign-in", suggestedModels: ["one"], comingSoon: true });
+  expect(thinksInstead(view, NORTH, NEW)?.ref).toBe(TALKING);
+  view.catalog.providers.at(-1)!.comingSoon = false;
+  expect(thinksInstead(view, NORTH, NEW)?.ref).toBe("plan:one");
+});
+
 test("put back by the switch never ends with a model that can't answer, even right after the press", () => {
   const w = windowOf(known(viewWith({}, { myModels: [{ ref: TALKING, name: "Sonnet" }] })));
   w.press("thinks", true);

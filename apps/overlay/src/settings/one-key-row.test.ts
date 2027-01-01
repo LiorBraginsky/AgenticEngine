@@ -413,3 +413,79 @@ test("while a download runs, the rows it does not change stay where they are, wi
   await p.press("one-key thinks");
   expect([p.part("thinks") === row, p.isOn("thinks")]).toEqual([false, true]);
 });
+
+test("when the first save is refused after on and quickly off, the switch is free again and the earlier Undo is back", async () => {
+  const p = await openRow();
+  await p.press("one-key thinks");
+  let refuse = (): void => undefined;
+  p.answers.put = () => new Promise((resolve) => { refuse = () => resolve(new Response(JSON.stringify({ issues: ["voice.cloud: refused"] }), { status: 400 })); });
+  await p.press("one-key listens");
+  await p.press("one-key listens");
+  refuse();
+  await tick();
+  expect([p.isOn("listens"), p.find("one-key listens")?.hasAttribute("aria-busy"), p.said(), p.find("one-key-back")?.textContent]).toEqual([false, false, "Northwind thinks now.", "Undo"]);
+  expect(document.activeElement).toBe(p.find("one-key listens")!);
+});
+
+const SOUTH = "model:south";
+const HEARS_NORTH = { mode: "cloud" as const, cloud: { services: ["north"], hear: { service: "north" } } };
+const southern = service({ id: "south", label: "Southwind", keyProvider: SOUTH });
+function withSouth(voice: Partial<SettingsView["settings"]["voice"]> = {}, more: Partial<SettingsView["settings"]> = {}): SettingsView {
+  const view = viewWith(voice, more);
+  view.catalog.providers.push({ vendor: "south", label: "Southwind", name: "Southwind", connection: "api-key", keyProvider: SOUTH, suggestedModels: ["big"], modelNames: { big: "South Big" } });
+  view.status.keys.push({ name: "SOUTH", label: "Southwind", provider: SOUTH, setCommand: "", state: "present" });
+  return view;
+}
+async function flip(p: Awaited<ReturnType<typeof openRow>>, provider: string, part: string): Promise<void> {
+  p.m.open(provider);
+  await tick();
+  await p.press(`one-key ${part}`);
+}
+
+test("Listens switched off at two services one after the other ends on this Mac, and never returns to one that was switched off", async () => {
+  const p = await openRow({ view: withSouth(HEARS_NORTH), services: [service(), southern] });
+  const hears = (): string | undefined => p.engine.get().voice.cloud?.hear?.service;
+  await flip(p, SOUTH, "listens");
+  await flip(p, SOUTH, "listens");
+  expect(hears()).toBe("north");
+  p.m.open(NORTH);
+  await tick();
+  expect(p.aside("listens")).toBe("Off: Whisper large-v3-turbo");
+  await p.press("one-key listens");
+  expect([hears(), p.isOn("listens"), p.said()]).toStrictEqual([undefined, false, "Whisper large-v3-turbo listens now."]);
+});
+
+test("a service that gave the job up to another one, not switched off, gets it back from that one", async () => {
+  const p = await openRow({ view: withSouth(HEARS_NORTH), services: [service(), southern] });
+  await flip(p, SOUTH, "listens");
+  await flip(p, NORTH, "listens");
+  await p.press("one-key speaks");
+  await p.press("one-key listens");
+  expect(p.engine.get().voice.cloud?.hear?.service).toBe("south");
+});
+
+test("Remembers and Thinks don't go back to a service that was switched off either", async () => {
+  const p = await openRow({ view: withSouth(), services: [service(), southern] });
+  for (const provider of [NORTH, SOUTH, SOUTH, NORTH]) await flip(p, provider, "remembers");
+  expect(p.engine.get().models.memory).toBeNull();
+  for (const provider of [NORTH, SOUTH, SOUTH, NORTH]) await flip(p, provider, "thinks");
+  expect(p.engine.get().models.brain ?? TALKING).toBe(TALKING);
+});
+
+test("Thinks opens its page when every other model belongs to a service that was switched off", async () => {
+  const mine = [{ ref: "north:big", name: "North Big" }, { ref: "south:big", name: "South Big" }];
+  const p = await openRow({ view: withSouth({}, { models: { brain: "north:big", fast: "north:big", memory: "north:big" }, myModels: mine }), services: [service(), southern] });
+  await flip(p, NORTH, "thinks");
+  expect(p.engine.get().models.brain).toBe("south:big");
+  await flip(p, SOUTH, "thinks");
+  expect([p.engine.get().models.brain, p.m.went.at(-1)]).toEqual(["south:big", "thinks"]);
+});
+
+test("with no model chosen, Thinks says before the press that Remembers goes on with it", async () => {
+  const p = await openRow({ view: viewWith({}, { agent: "mock" }) });
+  expect(p.sight()).toContain("Thinks turns Remembers on too, so talks and facts go to Northwind.");
+  await p.press("one-key thinks");
+  expect(p.said()).toBe("Northwind thinks and remembers now.");
+  closers.splice(0).forEach((close) => close());
+  expect((await openRow()).sight().join()).not.toContain("Remembers");
+});

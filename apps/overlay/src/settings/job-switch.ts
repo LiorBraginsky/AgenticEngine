@@ -1,4 +1,4 @@
-import { DEFAULT_STT, recommendedVoice, voiceMode, type MyModel, type VoiceMode } from "@agentic/contracts";
+import { DEFAULT_STT, recommendedVoice, voiceMode, type MyModel, type VoiceMode, type VoiceServiceView } from "@agentic/contracts";
 import { formatSize } from "../onboarding/language.js";
 import type { TroubleOf } from "./answers-now.js";
 import { keyOf, myModels, talkingRef, talkWith } from "./my-models.js";
@@ -19,7 +19,7 @@ export interface JobPress {
   on: boolean;
 }
 
-export type Earlier = Partial<Record<Part, EngineSettings>> & { setup?: VoiceMode };
+export type Earlier = Partial<Record<Part, readonly EngineSettings[]>> & { off?: Partial<Record<Part, readonly string[]>>; setup?: VoiceMode };
 
 export interface Context {
   earlier: Earlier;
@@ -57,27 +57,58 @@ function thinkWith(next: EngineSettings, view: SettingsView, model: MyModel): st
   return refused;
 }
 
+const ownerOf = (view: SettingsView, ref: string): string => keyOf(view, ref)?.provider ?? ref;
+
+function doerId(view: SettingsView, part: Part, settings = view.settings): string {
+  if (part === "listens" || part === "speaks") return (voiceMode(settings.voice) === "cloud" ? cloudOf(settings.voice)[part === "listens" ? "hear" : "speak"]?.service : undefined) ?? "";
+  const now = { ...view, settings };
+  const ref = part === "thinks" ? thinkingNow(now) : rememberingNow(now);
+  return ref === null ? "" : ownerOf(now, ref);
+}
+
+export function seeView(earlier: Earlier, was: SettingsView, is: SettingsView): void {
+  for (const part of PARTS) {
+    const now = doerId(is, part);
+    if (doerId(was, part) !== now) earlier[part] = [...(earlier[part] ?? []).filter((s) => doerId(is, part, s) !== now), was.settings];
+    earlier.off = { ...earlier.off, [part]: (earlier.off?.[part] ?? []).filter((id) => id !== now) };
+  }
+  const setup = voiceMode(was.settings.voice);
+  if (setup !== "cloud") earlier.setup = setup;
+}
+
+export function sawOff(earlier: Earlier, view: SettingsView, part: Part, before: EngineSettings): void {
+  const id = doerId(view, part, before);
+  if (id !== doerId(view, part)) earlier.off = { ...earlier.off, [part]: [...(earlier.off?.[part] ?? []), id] };
+}
+
+const isOff = ({ off }: Earlier, part: Part, id: string): boolean => off?.[part]?.includes(id) === true;
+const latestFirst = (earlier: Earlier, part: Part): EngineSettings[] => [...(earlier[part] ?? [])].reverse();
+
 const isOf = (view: SettingsView, provider: string, ref: string): boolean => keyOf(view, ref)?.provider === provider;
 const canAnswer = (view: SettingsView, provider: string, ref: string, troubleOf: TroubleOf): boolean => !isOf(view, provider, ref) && whyMute(view, ref, troubleOf) === undefined;
 
 export function thinksInstead(view: SettingsView, provider: string, { earlier, troubleOf }: Pick<Context, "earlier" | "troubleOf">): MyModel | undefined {
-  const before = earlier.thinks === undefined ? null : talkingRef(view, earlier.thinks);
-  const mine = myModels(view).filter((m) => canAnswer(view, provider, m.ref, troubleOf));
+  const mine = myModels(view).filter((m) => canAnswer(view, provider, m.ref, troubleOf) && !isOff(earlier, "thinks", ownerOf(view, m.ref)));
+  const before = latestFirst(earlier, "thinks").map((s) => talkingRef(view, s)).find((ref) => mine.some((m) => m.ref === ref));
   return mine.find((m) => m.ref === before) ?? mine[0];
 }
 
 function remembersInstead(view: SettingsView, provider: string, { earlier, troubleOf }: Context): string | null {
-  const before = earlier.remembers === undefined ? null : rememberingNow({ ...view, settings: earlier.remembers });
-  return before === null || before === talkingRef(view) || !canAnswer(view, provider, before, troubleOf) ? null : before;
+  const before = latestFirst(earlier, "remembers").map((settings) => rememberingNow({ ...view, settings }))
+    .find((ref) => ref !== null && canAnswer(view, provider, ref, troubleOf) && !isOff(earlier, "remembers", ownerOf(view, ref)));
+  return before === undefined || before === talkingRef(view) ? null : before;
 }
 
 function voiceOff(voice: VoiceSettings, k: Known, part: VoicePart, earlier: Earlier): void {
-  const before = earlier[part]?.voice;
-  const by = before === undefined ? undefined : serviceNow(before, k.services, part);
-  const isBack = by !== undefined && isConnected(voice, by) && DOES[part](voice, by);
-  if (part === "listens") hearWith(voice, isBack ? by.id : null);
-  else speakWith(voice, isBack ? (before?.cloud?.speak ?? null) : null);
-  if (!isBack && before !== undefined && voiceMode(before) === "easy") {
+  const doerIn = (s: EngineSettings): VoiceServiceView | undefined => serviceNow(s.voice, k.services, part);
+  const before = latestFirst(earlier, part).find((s) => {
+    const by = doerIn(s);
+    return by === undefined ? doerId(k.view, part, s) === "" : isConnected(voice, by) && DOES[part](voice, by) && !isOff(earlier, part, by.id);
+  });
+  const by = before === undefined ? undefined : doerIn(before);
+  if (part === "listens") hearWith(voice, by?.id ?? null);
+  else speakWith(voice, by === undefined ? null : (before?.voice.cloud?.speak ?? null));
+  if (by === undefined && before !== undefined && voiceMode(before.voice) === "easy") {
     if (part === "listens") hearHere(voice, DEFAULT_STT);
     else speakAsEasy(voice);
   }
@@ -107,26 +138,6 @@ function switchOff(next: EngineSettings, k: Known, provider: string, part: Part,
   return undefined;
 }
 
-function doerKey(view: SettingsView, part: Part, settings = view.settings): string {
-  if (part === "listens" || part === "speaks") return (voiceMode(settings.voice) === "cloud" ? cloudOf(settings.voice)[part === "listens" ? "hear" : "speak"]?.service : undefined) ?? "";
-  const now = { ...view, settings };
-  const ref = part === "thinks" ? thinkingNow(now) : rememberingNow(now);
-  return ref === null ? "" : ref;
-}
-
-function isSameDoer(before: SettingsView, after: SettingsView, part: Part): boolean {
-  const [was, is] = [doerKey(before, part), doerKey(after, part)];
-  if (was === is || part === "listens" || part === "speaks") return was === is;
-  const key = keyOf(before, was)?.provider;
-  return key !== undefined && key === keyOf(after, is)?.provider;
-}
-
-export function seeView(earlier: Earlier, was: SettingsView, is: SettingsView): void {
-  for (const part of PARTS) if (!isSameDoer(was, is, part)) earlier[part] = was.settings;
-  const setup = voiceMode(was.settings.voice);
-  if (setup !== "cloud") earlier.setup = setup;
-}
-
 export function pressJob(next: EngineSettings, k: Known, provider: string, press: JobPress, context: Context): string | undefined {
   const { part, on } = press;
   if (on && !addServer(next, serverOf(provider, k.view))) return SERVER_TAKEN;
@@ -139,7 +150,7 @@ export function pressJob(next: EngineSettings, k: Known, provider: string, press
   const refused = switchOff(next, ready, provider, part, context);
   if (refused !== undefined || exact === undefined || last === undefined) return refused;
   putBack(exact, last.touched);
-  if (doerKey(k.view, part, exact) === doerKey(k.view, part, next)) Object.assign(next, exact);
+  if (doerId(k.view, part, exact) === doerId(k.view, part, next)) Object.assign(next, exact);
   return undefined;
 }
 

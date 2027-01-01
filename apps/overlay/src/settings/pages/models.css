@@ -19,6 +19,7 @@
   border-radius: var(--ds-radius-group); background: var(--ds-glass); box-shadow: var(--ds-shadow); -webkit-backdrop-filter: var(--ds-blur); backdrop-filter: var(--ds-blur);
 }
 .sp-said:is(.is-fresh, :hover, :focus-within) { position: sticky; bottom: calc(var(--ds-space-4) - 72px); z-index: 1; }
+[data-one-key] :is(.sp-row, [data-missing]) { scroll-margin-bottom: 80px; }
 .sp-said > .hint { font-size: var(--ds-text-ctl); line-height: 1.3; }
 .sp-said.sp-said.is-empty { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; box-shadow: none; }
 .sp-form { display: flex; flex-direction: column; gap: 10px; }

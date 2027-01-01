@@ -190,6 +190,33 @@ test("a switch on the page of a service saves at once, keeps the focus, is still
   await waitFor("the switch focused", isFocused(listens));
 }, T);
 
+const overlap = (one: Locator, other: Locator) => async (): Promise<boolean> => {
+  const [a, b] = [await one.boundingBox(), await other.boundingBox()];
+  if (a === null || b === null) throw new Error("not in the page");
+  return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+};
+
+test.each([[640, 480], [960, 640]])("at %i x %i the notice after a press covers neither the switch that was pressed nor the download it brought", async (width, height) => {
+  const e = (engine = await startFull({ voice: { enabled: true, mode: "easy", tts: { default: "macos-say", languages: {} } } }));
+  const { catalog } = (await engineApi<SettingsView>(e, "GET", "/settings")).body;
+  const paid = catalog.providers.find((p) => p.connection === "api-key" && p.suggestedModels.length > 1)!.keyProvider!;
+  await fakeVoice(e, { services: [{ id: "northwind", label: "Northwind", keyProvider: paid, hears: true, speaks: true, listsVoices: false, key: "present", connected: false, starter: { id: "v1", name: "Ada", languages: ["en"] } }] });
+  const s = await modelsPage(e);
+  await s.setViewportSize({ width, height });
+  await s.locator(`[name="open ${paid}"]`).click();
+  const notice = s.locator(".sp-said");
+  for (const [part, said] of [["thinks", "thinks"], ["listens", "listens"], ["speaks", "speaks"], ["listens", "listens"], ["speaks", "speaks"]] as const) {
+    const flip = s.locator(`[name="one-key ${part}"]`);
+    await flip.evaluate((n) => { n.closest(".sp-row")!.scrollIntoView({ block: "end" }); });
+    await flip.click();
+    await notice.getByText(new RegExp(` ${said}( and remembers)? now`)).waitFor();
+    await waitFor("the switch free", async () => (await flip.getAttribute("aria-busy")) === null || undefined);
+    await notice.locator("button").waitFor();
+    expect([part, await overlap(notice, flip)()]).toEqual([part, false]);
+    for (const button of await s.locator("[data-missing] button").all()) expect([part, await overlap(notice, button)()]).toEqual([part, false]);
+  }
+}, T);
+
 test("search finds services and models by name, and each leads to its own page", async () => {
   const e = (engine = await startFull());
   const s = await modelsPage(e);

@@ -64,7 +64,7 @@ const isWithKey = (view: SettingsView, id: string, ref: string | null): boolean 
 export function whyMute(view: SettingsView, ref: string, troubleOf: TroubleOf): string | undefined {
   const key = keyOf(view, ref);
   if (key?.state === "missing") return "it has no key";
-  if (problemOf(view, ref) !== undefined) return "its service is not connected";
+  if (problemOf(view, ref) !== undefined || providerOf(view, ref)?.comingSoon === true) return "its service is not connected";
   if (key === undefined) return undefined;
   if (key.state !== "present") return "Engine can't read its key";
   const trouble = troubleOf(key.provider);
@@ -123,7 +123,7 @@ function isPlan(view: SettingsView, id: string, ref: string | null): boolean {
   return entry?.connection === "sign-in" && serviceAt(view, id).name === serviceAt(view, entry.vendor).name;
 }
 
-const partsOnPlan = (view: SettingsView, id: string): Part[] => [
+export const partsOnPlan = (view: SettingsView, id: string): Part[] => [
   ...(isPlan(view, id, thinkingNow(view)) ? ["thinks" as const] : []),
   ...(isPlan(view, id, rememberingNow(view)) ? ["remembers" as const] : []),
 ];

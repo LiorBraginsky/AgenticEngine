@@ -99,5 +99,6 @@ test("the line under Summarise my days says who reads the days while it is off, 
   await row.getByText("Your AI reads your conversations", { exact: true }).waitFor();
   await row.getByRole("switch", { name: "Summarise my days", exact: true }).click();
   await row.getByText("Turning off erases the current page", { exact: true }).waitFor();
+  await s.locator("[data-toast]").getByText("Saved", { exact: true }).waitFor();
   expect(await explained(s, "Summarise my days")).toContain("Your AI gets your conversations");
 }, T);

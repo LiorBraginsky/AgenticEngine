@@ -329,7 +329,7 @@ describe("onboarding: voice and the two shortcuts", () => {
     expect([saved(e).voice?.enabled ?? false, micOpened(e)]).toEqual([false, false]);
   }, T);
 
-  test("Skip on the languages drops the one just added: nothing is saved and nothing is downloaded", async () => {
+  test("Skip keeps the language just added and downloads nothing while voice is off", async () => {
     const e = await start();
     const main = await e.open("main", "index.html");
     const widget = await e.open("widget", "widget.html");
@@ -343,11 +343,11 @@ describe("onboarding: voice and the two shortcuts", () => {
     await widget.locator(".ob-add").click();
     await widget.locator('.ob-addlang[data-language="de"]').click();
     await widget.locator('[data-language="de"] .ob-remove').waitFor();
+    const applied = e.callsOf("apply_hotkeys").length;
     await widget.locator(".ob-skip").click();
-    await waitFor("main opening the command window", () => e.callsOf("open_window").some((c) => c.from === "main" && c.args["label"] === "main") || undefined);
+    await waitFor("the choice saved by main", () => e.callsOf("apply_hotkeys").length > applied || undefined);
     await settled(main);
-    expect(e.calls.some((c) => c.cmd === "plugin:event|emit_to" && c.args.event === "usage-chosen")).toBe(false);
-    expect(saved(e).voice?.tts?.languages ?? {}).not.toHaveProperty("de");
+    expect(Object.keys(saved(e).voice?.tts?.languages ?? {})).toContain("de");
     expect([asked, saved(e).voice?.enabled ?? false]).toEqual([[], false]);
   }, T);
 

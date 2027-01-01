@@ -269,7 +269,7 @@ describe("with projects (spec engine-master-agent)", () => {
       current: () => current,
       find: (ref) => {
         const p = all.find((x) => x.name.toLowerCase().replace(/\s/g, "") === ref.toLowerCase().replace(/\s/g, ""));
-        return p ? { ok: true, project: p } : { ok: false, error: "No project with that name.", candidates: all.map((x) => ({ name: x.name, id: x.id })) };
+        return Promise.resolve(p ? { ok: true, project: p } : { ok: false, error: "No project with that name.", candidates: all.map((x) => ({ name: x.name, id: x.id })) });
       },
       acquire: (p, fresh) => {
         current = p;
@@ -335,6 +335,20 @@ describe("with projects (spec engine-master-agent)", () => {
     expect(parse(res.content)).toMatchObject({ ok: false, candidates: [{ name: "site", id: "p1" }, { name: "AgenticEngine", id: "p2" }] });
     expect(res.untrusted).toBe(true);
     expect(runs).toEqual([]);
+  });
+
+  test("while the project is looked for, a stop or outside text in the same turn still refuses the task", async () => {
+    for (const [change, why] of [
+      [(tool: ClaudeCodeTool) => tool.stop(), "Engine is stopping."],
+      [(_: ClaudeCodeTool, t: EngineToolTurn) => (t.untrustedSeen = true), "already read outside text"],
+    ] as const) {
+      const { tool, runs } = projectsSetup();
+      const t = turn(model("x").client);
+      const answer = tool.call("claude_code", { task: "x", project: "site" }, t);
+      change(tool, t);
+      expect(parse((await answer).content).error).toContain(why);
+      expect(runs).toEqual([]);
+    }
   });
 
   test("after stop() no task starts", async () => {

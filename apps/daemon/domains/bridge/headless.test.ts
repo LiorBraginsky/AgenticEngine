@@ -395,6 +395,20 @@ test("a session id that could read as a flag is ignored; relative PATH entries n
   expect(childEnv({ HOME: "/h", PATH: ".:bin:/usr/bin" }).PATH!.split(":")).not.toContain("bin");
 });
 
+test("tooBroad sees a link to home for what it is without opening anything", () => {
+  const home = tempDir("broad-");
+  const link = join(tempDir("broad-"), "link");
+  symlinkSync(home, link);
+  const child = `
+    import { openSync } from "node:fs";
+    import { tooBroad } from ${JSON.stringify(join(import.meta.dir, "headless.ts"))};
+    const [link, home] = process.argv.slice(-2);
+    try { for (;;) openSync("/dev/null", "r"); } catch (err) { if (err.code !== "EMFILE") throw err; }
+    process.stdout.write(String(tooBroad(link, home)));`;
+  const { stdout, stderr } = Bun.spawnSync(["sh", "-c", 'ulimit -n 256 && exec "$@"', "sh", process.execPath, "-e", child, link, home]);
+  expect({ out: stdout.toString(), err: stderr.toString() }).toStrictEqual({ out: "true", err: "" });
+});
+
 test("tooBroad: root, home, folders above home and symlinks to them; a project folder is fine", () => {
   const base = tempDir("broad-");
   const home = join(base, "Users", "u");

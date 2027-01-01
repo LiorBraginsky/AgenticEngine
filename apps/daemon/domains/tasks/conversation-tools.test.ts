@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { TaskReply, TaskViewReply, type TaskFailure, type TaskMode } from "@agentic/contracts";
+import { TaskReply, TaskViewReply, type MyModel, type TaskFailure, type TaskMode } from "@agentic/contracts";
 import { openDb, type Database } from "@agentic/kernel";
 import type { ModelClient, ModelRequest } from "../models/index.js";
 import type { EngineToolTurn } from "../providers/index.js";
@@ -39,6 +39,7 @@ let consent: string | undefined;
 let overLimit: boolean;
 let mine: string[];
 let noKey: string[];
+let marks: Record<string, Pick<MyModel, "tasks" | "paused">>;
 let mainRef: string | undefined;
 
 const usage = { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 };
@@ -71,6 +72,7 @@ beforeEach(() => {
   overLimit = false;
   mine = [];
   noKey = [];
+  marks = {};
   mainRef = undefined;
   problem = undefined;
   answer = undefined;
@@ -94,7 +96,7 @@ beforeEach(() => {
     aiName: ({ model }) => model,
     aiNames: (ref) => ({ name: ref, service: "Fake", local: ref.startsWith("local:") }),
     keyMissing: (ref) => noKey.includes(ref),
-    myModels: () => mine.map((ref) => ({ ref })),
+    myModels: () => mine.map((ref) => ({ ref, ...marks[ref] })),
     saveMode: () => true,
     connectors: noConnectors,
     serverLabel: () => undefined,
@@ -276,6 +278,106 @@ test.each(["waits", "was stopped"])("a start card answers only for the AI it nam
   expect((await post("tasks.answer", task!.id, { n: 1, hash: (await cardNow()).hash, answer: "once" }))[0]).toBe(200);
   await ended(task!.id);
   expect(models.at(-1)).toBe("fake:other");
+});
+
+const start = (model?: string, turn = own()) => use("task_start", { title: "A", brief: "Do a.", ...(model === undefined ? {} : { model }) }, turn);
+const nothingBegan = (): void => {
+  expect(store.tasks(["working", "waiting", "stopped", "failed", "done"], 5)).toBeEmpty();
+  expect(requests).toBeEmpty();
+};
+
+test.each([["paused", { paused: true }, "paused this AI"], ["off for tasks", { tasks: false }, "does not let this AI"]])("a named AI that is %s starts nothing: Engine asks, and offers only AIs that may", async (_what, mark, words) => {
+  mine = ["fake:m", "fake:one", "fake:two"];
+  marks = { "fake:one": mark };
+  expect(tasks.tools.promptSection!("th", true)).toContain('1. [fake:m] "fake:m from Fake"\n2. [fake:two]');
+  expect(tasks.tools.promptSection!("th", true)).not.toContain("fake:one");
+  const refused = await start("fake:one");
+  expect(refused.error).toContain(words);
+  expect(refused.models?.map((m) => m.id)).toStrictEqual(["fake:m", "fake:two"]);
+  expect((await start("Mistral")).models?.map((m) => m.id)).toStrictEqual(["fake:m", "fake:two"]);
+  nothingBegan();
+});
+
+test("when the AI that answers does no tasks, one without a name goes to the first other that may and is ready", async () => {
+  mine = ["fake:m", "fake:paused", "fake:nokey", "fake:two"];
+  marks = { "fake:m": { tasks: false }, "fake:paused": { paused: true } };
+  noKey = ["fake:nokey"];
+  expect(await start()).toMatchObject({ ok: true, state: "working", ai: "fake:two from Fake" });
+  expect(store.tasks(["working"], 5)[0]!.modelRef).toBe("fake:two");
+  noKey = ["fake:nokey", "fake:two"];
+  const refused = await start();
+  expect(refused.ok).toBe(false);
+  expect(refused.error).toContain("has no key");
+  expect(store.tasks(["working", "failed"], 5)).toHaveLength(1);
+});
+
+test("a task that leaves a local AI for another service because of a mark waits on a card first", async () => {
+  mine = ["fake:m", "fake:two"];
+  marks = { "fake:m": { tasks: false } };
+  const local = client(true);
+  expect(await start(undefined, { ...own(), model: { ...local, ref: { ...local.ref, local: true } } })).toMatchObject({ ai: "fake:two from Fake", note: expect.stringContaining("answer its card") });
+  expect(requests).toBeEmpty();
+});
+
+test("when no AI may do tasks nothing starts, and Engine asks to add one", async () => {
+  mine = ["fake:m", "fake:one"];
+  marks = { "fake:m": { tasks: false }, "fake:one": { paused: true } };
+  expect((await start()).error).toContain("Ask the user to add one");
+  nothingBegan();
+});
+
+test.each([["paused", { paused: true }], ["off for tasks", { tasks: false }]])("a task can't move to an AI that is %s, and one that began goes on with its own", async (_what, mark) => {
+  mine = ["fake:m", "fake:one", "fake:other"];
+  const { task } = await start("fake:one");
+  const id = store.tasks(["working"], 5).find((t) => t.id.startsWith(task!))!.id;
+  marks = { "fake:one": mark, "fake:other": mark };
+  expect(await post("tasks.continue", id, { model: "fake:other" })).toStrictEqual([400, { error: "unknown_model" }]);
+  expect(store.task(id)!.modelRef).toBe("fake:one");
+  await post("tasks.stop", id);
+  answer = () => "ready";
+  expect((await post("tasks.continue", id, {}))[0]).toBe(200);
+  await ended(id);
+  expect([store.task(id)!.status, models.at(-1)]).toStrictEqual(["done", "fake:one"]);
+
+  const asked = requests.length;
+  expect(await post("tasks.message", id, { text: "and more" })).toStrictEqual([400, { error: "unknown_model" }]);
+  expect((await use("task_message", { task: id, text: "and more" })).error).toContain("Ask whether");
+  expect([store.task(id)!.status, requests.length]).toStrictEqual(["done", asked]);
+  marks = {};
+  expect((await post("tasks.continue", id, { model: "fake:other" }))[0]).toBe(200);
+  expect((await post("tasks.message", id, { text: "and more" }))[0]).toBe(200);
+  await ended(id);
+  expect(models.at(-1)).toBe("fake:other");
+});
+
+test("a start card of an AI that was paused meanwhile can't be allowed, only denied or moved to another AI", async () => {
+  mine = ["fake:m", "fake:one", "fake:other"];
+  await start("fake:one", { ...own(), untrustedSeen: true });
+  const [task] = store.tasks(["waiting"], 5);
+  const cardNow = async () => TaskViewReply.parse((await post("tasks.view", task!.id))[1]).task.card!;
+  marks = { "fake:one": { paused: true } };
+  expect(await post("tasks.answer", task!.id, { n: 1, hash: (await cardNow()).hash, answer: "once" })).toStrictEqual([400, { error: "not_offered" }]);
+  expect(requests).toBeEmpty();
+  expect((await post("tasks.continue", task!.id, { model: "fake:other" }))[0]).toBe(200);
+  answer = () => "ready";
+  expect((await post("tasks.answer", task!.id, { n: 1, hash: (await cardNow()).hash, answer: "once" }))[0]).toBe(200);
+  await ended(task!.id);
+  expect(models.at(-1)).toBe("fake:other");
+});
+
+test("an old task that kept no AI takes one that may do tasks, and can't go on when none may", async () => {
+  mine = ["fake:m", "fake:two"];
+  const id = await begin();
+  await post("tasks.stop", id);
+  marks = { "fake:m": { tasks: false }, "fake:two": { tasks: false } };
+  expect(await post("tasks.continue", id, { model: null })).toStrictEqual([400, { error: "unknown_model" }]);
+  marks = { "fake:m": { tasks: false } };
+  const before = models.length;
+  answer = () => "ready";
+  expect((await post("tasks.continue", id, { model: null }))[0]).toBe(200);
+  await ended(id);
+  expect(models.slice(before)).toContain("fake:two");
+  expect(models.slice(before)).not.toContain(null);
 });
 
 test("with one AI only, or no tools, the prompt lists none", () => {

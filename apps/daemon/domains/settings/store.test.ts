@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync, existsSync 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SettingsStore, SETTINGS_FILENAME } from "./store.js";
+import { DEFAULT_ROLE_MODELS } from "../models/index.js";
 import { defaultSettings } from "./schema.js";
 
 const dirs: string[] = [];
@@ -139,4 +140,29 @@ test("the file the store writes is the fixture the Tauri shell's hotkeys test re
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+const HAIKU = "anthropic:claude-haiku-5-5";
+const GROK = "xai:grok-4";
+const withPaused = (ref: string, models: { brain?: string | null; memory?: string | null }) => ({ ...defaultSettings(), models: { ...defaultSettings().models, ...models }, myModels: [{ ref, name: "M", paused: true }] });
+
+test("a paused model can't be the one that answers or remembers, also when it is the built-in choice", () => {
+  const d = dir();
+  const s = new SettingsStore(d);
+  const sonnet = `${DEFAULT_ROLE_MODELS.brain.provider}:${DEFAULT_ROLE_MODELS.brain.model}`;
+  for (const wrong of [withPaused(HAIKU, { brain: HAIKU }), withPaused(HAIKU, { memory: HAIKU }), withPaused(sonnet, {})]) {
+    const r = s.save(wrong);
+    expect(!r.ok && r.issues[0]).toContain("is paused");
+  }
+  expect(existsSync(join(d, SETTINGS_FILENAME))).toBe(false);
+  expect(s.save(withPaused(HAIKU, { brain: GROK })).ok).toBe(true);
+  expect(new SettingsStore(d).get().myModels).toStrictEqual([{ ref: HAIKU, name: "M", paused: true }]);
+});
+
+test("a file that pauses the model it answers with still loads and saves: that model is not paused", () => {
+  const d = dir();
+  writeFileSync(join(d, SETTINGS_FILENAME), JSON.stringify(withPaused(HAIKU, { brain: HAIKU })));
+  const s = new SettingsStore(d);
+  expect([s.loadError, s.get().myModels]).toEqual([null, [{ ref: HAIKU, name: "M" }]]);
+  expect(s.save(s.get()).ok).toBe(true);
 });

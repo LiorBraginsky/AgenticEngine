@@ -11,6 +11,7 @@ const GEMMA = model("openai-compat:gemma@mac", "Gemma", null, true);
 const client = (tools: boolean): ModelClient => ({ ref: { provider: "p", model: "m" }, capabilities: { tools, streaming: true, promptCaching: false }, async *stream() {} });
 const deps = (over: Partial<NamedModelDeps> = {}): NamedModelDeps => ({
   models: () => [GROK, GROK_ROUTED, GEMMA],
+  whyNot: () => undefined,
   client: () => client(true),
   keyMissing: () => false,
   toolSupport: () => Promise.resolve("no"),

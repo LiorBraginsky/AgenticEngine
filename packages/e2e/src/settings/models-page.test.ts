@@ -748,3 +748,46 @@ test("at 640 x 480 a person pauses a model on the page Tasks: Engine keeps it, T
   await away.waitFor();
   expect(await stored()).toHaveLength(3);
 }, T);
+
+async function pressTwice(s: Page, at: Locator, answered: () => Promise<void>): Promise<void> {
+  const box = (await at.boundingBox())!;
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+  await s.mouse.click(x, y);
+  await answered();
+  await s.mouse.click(x, y, { clickCount: 2 });
+}
+
+test("on Thinks a press just beside Pause or Remove chooses no model, and a double press pauses or removes only once", async () => {
+  const e = (engine = await startFull());
+  const settings = async () => (await engineApi<SettingsView>(e, "GET", "/settings")).body.settings;
+  const before = await settings();
+  const [, other] = before.myModels ?? [];
+  const s = await modelsPage(e);
+  await openInner(s, "thinks");
+  const row = s.locator(".mm-row:visible").filter({ has: s.locator(`[data-model="${other!.ref}"]`) });
+  const inRow = (name: string): Locator => row.getByRole("button", { name: `${name} ${other!.name}` });
+  const [pause, remove, whole] = await Promise.all([inRow("Pause").boundingBox(), inRow("Remove").boundingBox(), row.boundingBox()]);
+  const between = (pause!.x + pause!.width + remove!.x) / 2;
+  const middle = whole!.y + whole!.height / 2;
+  for (const [x, y] of [[between, middle], [pause!.x + 4, whole!.y + 2], [remove!.x + 4, whole!.y + whole!.height - 2], [pause!.x - 5, middle]] as const) await s.mouse.click(x, y);
+  await pressTwice(s, inRow("Pause"), () => inRow("Resume").waitFor());
+  await s.locator(".un-line:visible").getByText(`${other!.name} is paused.`).waitFor();
+  await s.waitForLoadState("networkidle");
+  expect(await settings()).toEqual({ ...before, myModels: before.myModels!.map((m) => (m.ref === other!.ref ? { ...m, paused: true } : m)) });
+  await pressTwice(s, inRow("Remove"), () => row.waitFor({ state: "detached" }));
+  await s.waitForLoadState("networkidle");
+  expect((await settings()).myModels?.map((m) => m.ref)).toEqual(before.myModels!.filter((m) => m.ref !== other!.ref).map((m) => m.ref));
+  await s.getByRole("button", { name: "Undo" }).press("Enter");
+  await row.waitFor();
+}, T);
+
+test("on Tasks a double press on Pause pauses the model and leaves it paused", async () => {
+  const e = (engine = await startFull());
+  const s = await modelsPage(e);
+  await openInner(s, "model-tasks");
+  const row = s.locator("#settings-main .tm-row:visible").nth(1);
+  await pressTwice(s, row.getByRole("button", { name: /^Pause / }), () => row.getByRole("button", { name: /^Resume / }).waitFor());
+  await s.locator(".un-line:visible").getByText("is paused.").waitFor();
+  await s.waitForLoadState("networkidle");
+  expect(await row.getByRole("button", { name: /^(Pause|Resume) / }).innerText()).toBe("Resume");
+}, T);

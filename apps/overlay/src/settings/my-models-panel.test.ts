@@ -238,14 +238,14 @@ test("leaving Get more models before the saves finish: the list still shows them
   expect(q('[data-note="failed"]').textContent).toContain("unreachable");
 });
 
-test("keyboard focus stays on the tools switch, and moves on after Remove", async () => {
+test("keyboard focus stays on the tools switch, and goes to Undo after Remove", async () => {
   await mount(fakeEngine(two()));
   q('[name="my-model-tools"]').focus();
   await click('[name="my-model-tools"]');
   expect((document.activeElement as HTMLElement).getAttribute("name")).toBe("my-model-tools");
   q('[data-action="remove"]').focus();
   await click('[data-action="remove"]');
-  expect((document.activeElement as HTMLElement).dataset["action"]).toBe("get-models");
+  expect((document.activeElement as HTMLElement).textContent).toBe("Undo");
 });
 
 test("Get more models: a listed model of a person's own server is there too, with the way to add more", async () => {

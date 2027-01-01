@@ -8,6 +8,7 @@ import { brandOf, modelRows, serviceMark, serviceOf, type ModelRow } from "./mod
 import { doTasks, isWorking, stateText } from "./model-state.js";
 import { change, forTasks, mustStayOn, pausing, type Edit, type ListChange } from "./my-models.js";
 import { pressQueue } from "./press-queue.js";
+import { ignoreSecondPress } from "./second-press.js";
 import type { SettingsView } from "./types.js";
 import { press, UNDO, undoing, undoLine, UNDONE, type Done } from "./undo-line.js";
 
@@ -55,6 +56,13 @@ export function mountTaskModels({ api, tasks, onSaved, onAdd, schedule }: TaskMo
   const page = h("div", { className: "st-page" }, [lead, setting("task-models", h("section", { className: "card" }, [heading(nameOf("task-models"), addLink), list, lines[0]?.el ?? null, problems[0] ?? null])), workingCard]);
   const add = setting("task-offers", h("div", { className: "st-page" }, [h("div", {}, [yoursCard, lines[1]?.el ?? null, problems[1] ?? null]), more]));
 
+  const secondPress = [page, add].map(ignoreSecondPress);
+
+  function redrawn(): void {
+    draw();
+    secondPress.forEach((p) => p.moved());
+  }
+
   function take(r: ListChange): void {
     failed = r.kind === "failed" ? `Not saved. ${r.text}` : undefined;
     if (r.kind !== "ok") return;
@@ -74,7 +82,7 @@ export function mountTaskModels({ api, tasks, onSaved, onAdd, schedule }: TaskMo
     const from = active?.getAttribute("name") ?? "";
     const earlier = isNext ? failed : undefined;
     busy = true;
-    draw();
+    redrawn();
     try {
       const r = await (said === undefined ? change(api, edit) : press(api, edit, said, (d) => { done = d === undefined ? undefined : { ...d, at: key }; }));
       take(r);
@@ -82,7 +90,7 @@ export function mountTaskModels({ api, tasks, onSaved, onAdd, schedule }: TaskMo
       failed ??= earlier;
     } finally {
       busy = false;
-      draw();
+      redrawn();
       if (at !== undefined) focusOn(at, [from, ...(back === undefined ? [UNDO] : [back])]);
     }
   });

@@ -1,5 +1,5 @@
 import type { TaskRow } from "@agentic/contracts";
-import { button, pressRow, pressWith } from "../ui/index.js";
+import { button, pressEnds, pressRow, pressWith } from "../ui/index.js";
 import { background } from "../lifecycle/background.js";
 import { loadSettings, type SettingsApiDeps } from "./api.js";
 import { TOOLS_WARNING } from "./custom-server.js";
@@ -11,6 +11,7 @@ import { createGetModels, type GetModels, type OfferPlace } from "./get-models.j
 import { nameOf } from "./index-of-settings.js";
 import { stateText, workingOn } from "./model-state.js";
 import { pressQueue } from "./press-queue.js";
+import { ignoreSecondPress } from "./second-press.js";
 import type { SettingsView } from "./types.js";
 import { press, UNDO, undoing, undoLine, UNDONE, type Done } from "./undo-line.js";
 
@@ -38,6 +39,7 @@ export function mountMyModels(el: HTMLElement, deps: MyModelsDeps): MyModelsPane
   let isAdding = false;
   let busy = false;
   const queue = pressQueue("settings/my-models");
+  const secondPress = ignoreSecondPress(el);
   let seq = 0;
   let failed: string | undefined;
   let local: LocalProblem | undefined;
@@ -94,6 +96,7 @@ export function mountMyModels(el: HTMLElement, deps: MyModelsDeps): MyModelsPane
     const earlier = isNext ? failed : undefined;
     busy = true;
     draw();
+    secondPress.moved();
     try {
       take(await task());
       failed ??= earlier;
@@ -101,6 +104,7 @@ export function mountMyModels(el: HTMLElement, deps: MyModelsDeps): MyModelsPane
       busy = false;
       const lost = document.activeElement === document.body || document.activeElement === null;
       draw();
+      secondPress.moved();
       if (from !== undefined && (lost || document.activeElement === document.body)) focusOn(back ?? from);
     }
   }
@@ -140,7 +144,7 @@ export function mountMyModels(el: HTMLElement, deps: MyModelsDeps): MyModelsPane
     pick.tabIndex = tabbable ? 0 : -1;
     if ((m.problem !== undefined || m.paused === true) && !m.inUse) pick.setAttribute("aria-disabled", "true");
     else if (!m.inUse) pick.addEventListener("click", guard(`use ${m.ref}`, () => switchModel(deps.api, m.ref)));
-    return pressWith(pick, links(v, m), "mm-row");
+    return pressWith(pick, [pressEnds(links(v, m))], "mm-row");
   }
 
   function list(v: SettingsView, rows: readonly ModelRow[], now: AnswersNow): HTMLElement {
@@ -171,7 +175,7 @@ export function mountMyModels(el: HTMLElement, deps: MyModelsDeps): MyModelsPane
   }
 
   function focusOn(key: string): void {
-    ([...el.querySelectorAll<HTMLElement>("[data-focus]")].find((n) => n.dataset["focus"] === key) ?? more.querySelector("button"))?.focus({ preventScroll: true });
+    ([...el.querySelectorAll<HTMLElement>("[data-focus]")].find((n) => n.dataset["focus"] === key) ?? line.el.querySelector("button") ?? more.querySelector("button"))?.focus({ preventScroll: true });
   }
 
   function draw(): void {

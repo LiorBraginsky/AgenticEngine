@@ -6,7 +6,6 @@
 .mm-list { max-height: none; }
 .mm-list[aria-busy="true"] { opacity: 0.6; }
 .mm-row { border-top: 1px solid var(--ds-line); }
-.mm-row > .link { flex: none; margin-left: 14px; }
 .mm-now { flex: none; font-size: var(--ds-text-ctl); color: var(--ds-text-2); }
 .mm-problem { flex: none; font-size: var(--ds-text-small); color: var(--ds-warn); }
 .card-head > .link, .mm-add .link { align-self: flex-start; }

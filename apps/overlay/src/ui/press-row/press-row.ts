@@ -24,6 +24,10 @@ export function pressWith(row: HTMLButtonElement, ends: readonly (Node | null)[]
   return el("div", ["ds-press-with", className].filter((c) => c !== "").join(" "), [row, ...ends]);
 }
 
+export function pressEnds(actions: readonly Node[]): HTMLSpanElement | null {
+  return actions.length === 0 ? null : el("span", "ds-press-ends", [...actions]);
+}
+
 export function pressRow({ title, sub, mark = false, lead, aside, look = "line", wraps = false, onClick, className = "", attrs = {} }: PressRowOptions): HTMLButtonElement {
   const row = el("button", ["ds-press", LOOKS[look], wraps ? "ds-press-wraps" : "", className].filter((c) => c !== "").join(" "), [
     mark ? el("span", "ds-press-mark") : null,

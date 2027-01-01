@@ -8,7 +8,7 @@ import type { ColorPickerPrimitive, ColorSwatch } from "@agentic/protocol";
 import { mountApp, type MountedApp } from "./apps/app-host.js";
 import { apiFromDeps } from "./apps/bridge-routing.js";
 import { cardColors } from "./apps/card-colors.js";
-import { followAppearance, paintWindows } from "./appearance/look.js";
+import { followAppearance, showAppearance } from "./appearance/look.js";
 import { EV_APPEARANCE_PREF, getAppearance, parseAppearance, setAppearance, withWindowsFill, type AppearancePref } from "./appearance/prefs.js";
 import type { ConnectorsApiDeps } from "./connectors/connectors-api.js";
 import { DAEMON_HTTP_BASE, readAuthToken } from "./daemon-auth.js";
@@ -21,7 +21,6 @@ import { createFallbackCard } from "./voice/fallback.js";
 import { daemonCardFeed } from "./widgets/card-feed.js";
 import { invoke } from "@tauri-apps/api/core";
 import { parseRestartOutcome, renderStatus } from "./widgets/status.js";
-import { applyTheme } from "./ui/ds.js";
 import { isDarkTheme } from "./widgets/card-chrome.js";
 import type { StatusVariant } from "./widgets/status.js";
 import { clampWidgetHeight } from "./lifecycle/measure-height.js";
@@ -159,12 +158,11 @@ function presenceEvent(event: PresenceEvent): void {
 let appearance = getAppearance(localStorage);
 let pickedFill: WindowFill | undefined;
 function paint(): void {
-  paintWindows((pickedFill === undefined ? appearance : withWindowsFill(appearance, pickedFill)).color);
+  showAppearance(pickedFill === undefined ? appearance : withWindowsFill(appearance, pickedFill));
   activeApp?.refreshLook();
 }
 function wear(stored: AppearancePref): void {
   appearance = stored;
-  applyTheme(stored.theme);
   onboarding?.setSettings({ fill: stored.color.fills.windows });
   paint();
   if (currentMode === "onboarding") resizeToContent();

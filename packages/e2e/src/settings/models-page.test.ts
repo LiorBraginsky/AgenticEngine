@@ -378,7 +378,7 @@ test("Change key is its own page: it saves through the key route, the page never
   await field.press("Enter");
   await s.getByText("New key saved.").waitFor();
   expect(await field.count()).toBe(0);
-  expect(bodies).toEqual([{ provider: "compat:studio", value: "only a test" }]);
+  expect(bodies).toEqual([{ provider: "compat:studio", value: "only a test", address: "https://models.invalid/v1" }]);
   expect(await s.content()).not.toContain("only a test");
   expect((await engineApi<SettingsView>(e, "GET", "/settings")).body.settings.models.brain).toEndWith("house-model@studio");
 }, T);

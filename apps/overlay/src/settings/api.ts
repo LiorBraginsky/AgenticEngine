@@ -115,11 +115,11 @@ export async function openLogs(deps: SettingsApiDeps): Promise<boolean> {
 
 export type KeyResult = LoadResult | { kind: "not-stored"; detail: string };
 
-export async function storeKey(deps: SettingsApiDeps, provider: string, value: string): Promise<KeyResult> {
-  const res = reached(await clientOf(deps).send("settings.key", { body: { provider, value } }, timeoutOf(deps)));
+export async function storeKey(deps: SettingsApiDeps, provider: string, value: string, address?: string): Promise<KeyResult> {
+  const res = reached(await clientOf(deps).send("settings.key", { body: { provider, value, ...(address !== undefined ? { address } : {}) } }, timeoutOf(deps)));
   if (res === null) return { kind: "unreachable" };
   if (res.status === 401) return { kind: "unauthorized" };
-  if (res.status === 422 || res.status === 400) {
+  if (res.status === 422 || res.status === 400 || res.status === 409) {
     const { detail, error } = await refusalBody(res);
     return { kind: "not-stored", detail: typeof detail === "string" ? detail : typeof error === "string" ? error : "not stored" };
   }

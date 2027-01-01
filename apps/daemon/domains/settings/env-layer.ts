@@ -1,5 +1,6 @@
-import { endpointBaseUrlVar, endpointProfileVar, endpointToolsVar, MODEL_CHOICE_UNREAD } from "../models/index.js";
+import { endpointBaseUrlVar, endpointKeyOriginVar, endpointProfileVar, endpointToolsVar, MODEL_CHOICE_UNREAD } from "../models/index.js";
 import type { EngineSettings } from "./schema.js";
+import { boundTo } from "./server-keys.js";
 
 const ROLE_VARS = {
   brain: "AGENTIC_MODEL_BRAIN",
@@ -20,6 +21,8 @@ export function settingsToEnv(s: EngineSettings, modelsUnread = false): Record<s
     out[endpointBaseUrlVar(name)] = ep.baseUrl;
     out[endpointProfileVar(name)] = ep.profile;
     if (ep.tools === true) out[endpointToolsVar(name)] = "1";
+    const keyOrigin = boundTo(s, name);
+    if (keyOrigin !== undefined) out[endpointKeyOriginVar(name)] = keyOrigin;
   }
   return out;
 }
@@ -35,8 +38,8 @@ export function applySettingsUnderEnv(s: EngineSettings, env: Record<string, str
   const isSet = (k: string): boolean => env[k] !== undefined && env[k] !== "";
   const envOwned = new Set<string>();
   for (const name of Object.keys(s.endpoints)) {
-    const pair = [endpointBaseUrlVar(name), endpointProfileVar(name), endpointToolsVar(name)];
-    if (pair.some(isSet)) for (const k of pair) envOwned.add(k);
+    const unit = [endpointBaseUrlVar(name), endpointProfileVar(name), endpointToolsVar(name), endpointKeyOriginVar(name)];
+    if (unit.some(isSet)) for (const k of unit) envOwned.add(k);
   }
   for (const [k, v] of Object.entries(settingsToEnv(s, modelsUnread))) {
     const cur = env[k];

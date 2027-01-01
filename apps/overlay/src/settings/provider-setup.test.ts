@@ -414,7 +414,7 @@ test("a key provider reached through a server: the server is added first, then t
   const first = writes[0]!.body as EngineSettings;
   expect(first.endpoints["router"]).toEqual({ baseUrl: "https://router.example/api/v1", profile: "generic" });
   expect(first.models).toEqual(sampleView().settings.models);
-  expect(writes[1]!.body).toEqual({ provider: "compat:router", value: "k-2" });
+  expect(writes[1]!.body).toEqual({ provider: "compat:router", value: "k-2", address: "https://router.example/api/v1" });
   const ref = "openai-compat:maker/model-1@router";
   expect((writes[2]!.body as EngineSettings).models).toEqual({ brain: ref, fast: ref, memory: null });
   expect(done).toEqual([{ choice: "compat:router", brain: ref, restartRequired: false }]);
@@ -461,7 +461,7 @@ test("Other: a server online with a key and tools on; the warning shows only whi
   const writes = e.reqs.filter((r) => r.method !== "GET");
   expect(writes.map((r) => `${r.method} ${r.path}`)).toEqual(["PUT /settings", "POST /settings/key", "PUT /settings"]);
   expect((writes[0]!.body as EngineSettings).endpoints["custom"]).toEqual({ baseUrl: "https://llm.example.net/v1", profile: "generic", tools: true });
-  expect(writes[1]!.body).toEqual({ provider: "compat:custom", value: "sk-other-1" });
+  expect(writes[1]!.body).toEqual({ provider: "compat:custom", value: "sk-other-1", address: "https://llm.example.net/v1" });
   const ref = "openai-compat:big-model-7b@custom";
   expect((writes[2]!.body as EngineSettings).models).toEqual({ brain: ref, fast: ref, memory: null });
   expect((writes[2]!.body as EngineSettings).agent).toBe("llm");
@@ -481,7 +481,7 @@ test("Other: the key leaves its input as soon as the form is submitted", async (
   typeInto("custom-key", typed);
   const input = host.querySelector<HTMLInputElement>('input[name="custom-key"]')!;
   await click('[data-action="use-custom"]');
-  expect(e.reqs.find((r) => r.path === "/settings/key")?.body).toEqual({ provider: "compat:custom", value: typed });
+  expect(e.reqs.find((r) => r.path === "/settings/key")?.body).toEqual({ provider: "compat:custom", value: typed, address: "https://llm.example.net/v1" });
   expect(input.value).toBe("");
 });
 

@@ -1,5 +1,5 @@
 import { mountEngineModelsPanel, type EngineModelsPanel } from "./engine-models-panel.js";
-import { addServer, checkOf, listOf, SERVER_TAKEN, serverOf } from "./setup-servers.js";
+import { addressOf, addServer, checkOf, listOf, SERVER_TAKEN, serverOf } from "./setup-servers.js";
 import { fetchServiceModels, remoteModelPicker, type KeyTrouble, type ServiceModels } from "./remote-models.js";
 import { ENGINE_LOCAL_SERVER, findLocalModels, localModelPicker, localProblem, USABLE_MODEL_ID, type LocalFound } from "./local-servers.js";
 import { isChosen, modelUnchosen, setServer, useModels } from "./my-models.js";
@@ -265,6 +265,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
     const value = input.value.trim();
     input.value = "";
     if (!value) return go({ kind: "key", vendor, error: "Paste a key first." });
+    const address = view === null ? undefined : addressOf(vendor, view);
     const mine = ++run;
     const hadModel = view !== null && isChosen(view);
     busy = true;
@@ -283,7 +284,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
         if (added.kind === "ok") setView(added.view);
         else if (added.kind !== "unchanged") return go({ kind: "key", vendor, error: "Engine unreachable — is it running?" });
       }
-      r = await storeKey(deps.api, vendor, value);
+      r = await storeKey(deps.api, vendor, value, address);
       if (r.kind !== "not-stored") deps.onKeyChanged?.(vendor);
     } finally {
       idle(mine);
@@ -377,7 +378,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
       if (added.kind === "ok") setView(added.view);
       if (key !== "") {
         go({ kind: "working", text: "Storing the key in the Keychain…" });
-        const r = await storeKey(deps.api, `compat:${CUSTOM_ENDPOINT}`, key);
+        const r = await storeKey(deps.api, `compat:${CUSTOM_ENDPOINT}`, key, form.baseUrl);
         if (mine !== run) return;
         if (r.kind !== "ok") return again(r.kind === "not-stored" ? r.detail : r.kind === "unauthorized" ? "The engine did not accept this app's token." : "Engine unreachable — is it running?");
       }

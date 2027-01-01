@@ -249,7 +249,8 @@ export interface TurnsView {
 
 export type LocalModelsReply = { reachable: true; models: string[] } | { reachable: false; reason: string };
 
-export interface KeyRequest { provider: string; value: string }
+export const KeyRequest = z.object({ provider: z.string(), value: z.string(), address: z.string().optional() });
+export type KeyRequest = z.infer<typeof KeyRequest>;
 export interface VoiceModelRequest { model: string }
 
 export const OpenPlaceRequest = z.strictObject({ what: z.enum(["logs"]) });

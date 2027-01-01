@@ -33,3 +33,9 @@ test("only the name of an AI, in whole words, counts as naming it", () => {
 test.each(["yes", "unknown"] as const)("an AI whose tools are not known from its name is asked, and %s lets it work", async (support) => {
   expect(await namedModel(deps({ client: () => client(false), toolSupport: () => Promise.resolve(support) }), "Gemma")).toMatchObject({ ok: true });
 });
+
+test("the question which one offers only the AIs that may do tasks now", async () => {
+  const rests = (...refs: string[]): NamedModelDeps => deps({ whyNot: (ref) => (refs.includes(ref) ? "paused" : undefined) });
+  expect(await namedModel(rests(GROK.ref), "grok 4")).toMatchObject({ ok: false, why: expect.stringContaining("only one of them"), fits: [GROK_ROUTED] });
+  expect(await namedModel(rests(GROK.ref, GROK_ROUTED.ref), "grok 4")).toMatchObject({ ok: false, why: expect.stringContaining("None of the AI models with this name"), fits: [GEMMA] });
+});

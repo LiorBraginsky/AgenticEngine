@@ -54,7 +54,12 @@ export async function namedModel(deps: NamedModelDeps, asked: string): Promise<N
   const found = byRef.length > 0 ? byRef : all.filter(called);
   const [model] = found;
   if (model === undefined) return { ok: false, why: "This is not one of the user's AI models for tasks.", fits: others() };
-  if (found.length > 1) return { ok: false, why: "Several of the user's AI models have this name. Ask which one.", fits: found };
+  if (found.length > 1) {
+    const fits = found.filter((m) => deps.whyNot(m.ref) === undefined);
+    if (fits.length > 1) return { ok: false, why: "Several of the user's AI models have this name. Ask which one.", fits };
+    if (fits.length === 1) return { ok: false, why: "Several of the user's AI models have this name, and only one of them may do tasks now. Ask if they mean that one.", fits };
+    return { ok: false, why: "None of the AI models with this name may do background tasks now. The user can change that in Settings, Models.", fits: others() };
+  }
   const why = await notReady(deps, model.ref);
   return why === undefined ? { ok: true, model } : { ok: false, why, fits: others(model.ref) };
 }

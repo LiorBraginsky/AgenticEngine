@@ -198,3 +198,14 @@ test("after a send without a place that failed the check, a no keeps the card an
   gate.newRequest("t");
   expect(await gate.judge(send(id), 20_000, SAID)).toMatchObject({ does: "sends", place: undefined });
 });
+
+test("speech that begins during a second look stops a press in a plan, and lets a single one go on", async () => {
+  const id = await added();
+  const press = { ...send(id), toolName: "press" };
+  gate.canBeTakenBack = async () => (gate.work.speechBegan(), true);
+  pressed = () => (order.at(-1) === "press" ? { ok: true, result: { content: [], isError: true, _meta: { engine: { code: "second_look", then: "press_checked", look: LOOK } } } } : said("Done."));
+  await gate.run({ ...press, inPlan: true }, 20_000);
+  expect(order).toStrictEqual(["press"]);
+  await gate.run(press, 20_000);
+  expect(order).toStrictEqual(["press", "press", "press_checked"]);
+});

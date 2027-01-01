@@ -33,7 +33,7 @@ export class Offers {
     const { store, connectors, work } = this.o;
     const entry = this.o.catalog.find((e) => e.id === call.toolName && e.offer !== undefined);
     if (!entry) return { ok: false, error: "not_found", message: "this connector is not in the catalog" };
-    const { ended } = work;
+    const since = work.mark();
     const known = store.list().find((r) => r.name === entry.name);
     const id = known?.id ?? (await this.add(entry));
     if (id === undefined) return { ok: false, error: "call_failed", message: `${entry.name} could not be turned on` };
@@ -42,7 +42,7 @@ export class Offers {
       store.update(id, { enabled: known?.enabled ?? false });
       return { ok: false, error: "call_failed", message: `${entry.name} did not start, so it stays off` };
     }
-    if (work.ended === ended && call.threadId !== undefined && entry.whole_work) work.allow(call.threadId, id, store.instanceOf(id));
+    if (!since.ended() && call.threadId !== undefined && entry.whole_work) work.allow(call.threadId, id, store.instanceOf(id));
     return { ok: true, result: { content: [{ type: "text", text: `${entry.name} is on. Its tools can be used now.` }] } };
   }
 

@@ -77,14 +77,14 @@ export class ConnectorGate implements ApprovalGatePort {
     const { place } = call;
     if (place) call = { ...call, toolName: PRESS_SAME_PLACE, arguments: { ...call.arguments, place: place.id } };
     return this.work.during(call.threadId, call.connectorId, async () => {
-      const { turn, heard } = this.work;
+      const since = this.work.mark();
       const first = await send(call.toolName);
       const asked = first.ok && this.isWholeWork(call.connectorId) ? SecondLookAsked.safeParse(first.result).data?._meta.engine : undefined;
       if (!asked) return first;
       const startedAt = this.o.now();
       const safe = (await this.canBeTakenBack?.(asked.look)) === true;
       console.log(`[connectors] ${call.connectorId}/${call.toolName} second look: ${safe ? "can be taken back" : "asks the person"} ${this.o.now() - startedAt} ms`);
-      return safe && this.work.turn === turn && (!call.inPlan || this.work.heard === heard) && until - this.o.now() >= CHECKED_PRESS_NEEDS_MS ? send(asked.then) : first;
+      return safe && !since.saidMore() && (!call.inPlan || !since.beganToSpeak()) && until - this.o.now() >= CHECKED_PRESS_NEEDS_MS ? send(asked.then) : first;
     });
   }
 

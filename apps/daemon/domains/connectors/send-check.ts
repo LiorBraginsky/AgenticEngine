@@ -72,9 +72,9 @@ export class SendCheck {
   }
 
   async hasMoved(call: ApprovedCall, deadlineMs: number): Promise<boolean> {
-    const { turn, heard } = this.o.work;
+    const since = this.o.work.mark();
     const at = await this.look(call, deadlineMs);
-    const isAsSeen = !("refused" in at) && printOf(at, call.place) === call.seen && this.o.work.turn === turn && this.o.work.heard === heard;
+    const isAsSeen = !("refused" in at) && printOf(at, call.place) === call.seen && !since.saidMore() && !since.beganToSpeak();
     if (!isAsSeen && !call.place) this.unsettled.add(keyOf(call));
     return !isAsSeen;
   }

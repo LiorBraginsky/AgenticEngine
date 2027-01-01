@@ -33,14 +33,12 @@ export const SETTINGS = [
   { id: "listens-with", name: "Listens with", page: "voice", words: "hears speech recognition microphone transcription dictation model" },
   { id: "speaks-with", name: "Speaks with", page: "voice", words: `voices sound speech languages add a language ${LANGUAGES}` },
   { id: "voice-unused", name: "Not used", page: "voice", words: "unused voice models delete remove free up disk space storage" },
-  { id: "voice-models", name: "All voice models", page: "voice", words: "disk space storage size" },
+  { id: "voice-models", name: "Get more voice models", page: "voice", words: "all download list" },
   { id: "microphone-silence", name: "Turn the microphone off after silence", page: "voice", words: "mic mute quiet minutes never stop listening automatically limits" },
   { id: "speak-first", name: "Speak first", page: "voice", words: "proactive reminders rituals notifications interrupt tasks" },
   { id: "quiet-hours", name: "Quiet hours", page: "voice", words: "do not disturb night silence mute sleep time tasks" },
   { id: "private-place", name: "This place is private", page: "voice", words: "privacy home office headphones aloud tasks" },
   { id: "speak-first-now", name: "Can Engine speak first right now?", page: "voice", words: "why quiet muted unmute checks restore never for tasks" },
-
-  { id: "voice-downloads", name: "Download or delete a voice model", page: "voice-models", words: "remove disk space storage voice models credits licence" },
 
   { id: "now", name: titleOf("now"), page: "memory", words: "current conversation summary keeps in mind" },
   { id: "history", name: titleOf("history"), page: "memory", words: "conversation chat messages said log past" },
@@ -66,11 +64,21 @@ export const SETTINGS = [
   { id: "add-connector", name: "Add a connector", page: "connectors", words: "mcp server url local catalog import browse new" },
 
   { id: "answers-now", name: "What thinks, listens and speaks", page: "models", words: "the model that answers you now current brain ai llm problem" },
-  { id: "my-models", name: "My models", page: "models", words: "switch choose change ai llm brain add a model answers" },
-  { id: "model-tools", name: "Engine's tools for this model", page: "models", words: "allow can use" },
-  { id: "services", name: "Services", page: "models", words: "and api keys connected connect a service another provider account sign in subscription plan how engine thinks token password secret keychain change" },
+  { id: "services", name: "Services", page: "models", words: "and api keys connected connect a service another provider account sign in subscription plan how engine thinks token password secret keychain change what is sent privacy data terms who reads" },
   { id: "connect", name: "Connect a service", page: "models", words: "add another new provider account api key" },
-  { id: "mac-models", name: "On this Mac", page: "models", words: "local models offline private free download remove delete disk space models take storage size gb" },
+  { id: "mac-models", name: "On this Mac", page: "models", words: "local models thinking listening speaking voice offline private free download remove delete disk space models take storage size gb" },
+
+  { id: "my-models", name: "My models", page: "thinks", words: "switch choose change ai llm brain which model answers you remove from the list" },
+  { id: "model-tools", name: "Engine's tools for this model", page: "thinks", words: "allow can use" },
+  { id: "get-models", name: "Get more models", page: "thinks", words: "add a model download new ai llm" },
+
+  { id: "model-offers", name: "Models you can get", page: "get-models", words: "add a model download free on this mac from your services browse catalogue price" },
+
+  { id: "listen-choice", name: "Which model hears you", page: "listens", words: "listens with choose switch change listening speech recognition microphone transcription" },
+
+  { id: "speak-choice", name: "Which voice speaks to you", page: "speaks", words: "speaks with choose switch change speaking voices sound" },
+
+  { id: "voice-downloads", name: "Download a voice model", page: "get-voice", words: "get more listening speaking languages credits licence license size gb" },
 
   { id: "service-list", name: "Services you can connect", page: "connect", words: "provider account api key your own server other compatible" },
 

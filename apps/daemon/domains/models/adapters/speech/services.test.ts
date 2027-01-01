@@ -2,6 +2,7 @@ import { Database } from "bun:sqlite";
 import { afterEach, describe, expect, test } from "bun:test";
 import { ModelLedger } from "../../ledger.js";
 import { SpeechServices, type ConnectFn } from "../../speech.js";
+import { CHAT_CONNECTIONS } from "../chat/index.js";
 import { SPEECH_ADAPTERS } from "./index.js";
 
 const PCM = new Int16Array([1, -2, 300]);
@@ -298,4 +299,16 @@ test("a custom server gets no hint: it may not know the field", async () => {
   const t = answering(() => Response.json({ text: "hi" }));
   await t.speech.hearing("custom", { languages: ["uk", "en"] }, { custom: { baseUrl: "http://127.0.0.1:9/v1" } })?.hear(PCM);
   expect([...(t.sent[0]?.body as FormData).keys()]).toEqual(["file", "model", "response_format"]);
+});
+
+test("a voice service has the name people know the same service by where its model talks", () => {
+  const names = Object.fromEntries(SPEECH_ADAPTERS.map((a) => [a.id, a.label]));
+  expect(names).toMatchObject({ google: "Gemini", openai: "ChatGPT", xai: "Grok" });
+  const pairs = CHAT_CONNECTIONS.flatMap(({ access, rows }) => {
+    const speech = SPEECH_ADAPTERS.find((a) => access.kind === "key" && a.secret(undefined) === access.secret);
+    const name = rows.find((r) => r.name !== undefined)?.name;
+    return speech === undefined || name === undefined ? [] : [{ talks: name, speaks: speech.label }];
+  });
+  expect(pairs.length).toBeGreaterThan(1);
+  expect(pairs.filter((p) => p.talks !== p.speaks)).toEqual([]);
 });

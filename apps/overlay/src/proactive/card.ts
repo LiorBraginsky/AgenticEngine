@@ -19,11 +19,11 @@ export function renderProactiveCard(host: HTMLElement, item: OutboxItem, h: Card
   card.dataset["proactiveId"] = item.id;
 
   const head = el("div", "proactive-head");
-  head.append(el("span", "proactive-kind", [item.trigger.label ? `${KIND_LABEL[item.trigger.kind]} · ${item.trigger.label}` : KIND_LABEL[item.trigger.kind]]));
-  head.append(closeButton(() => {
+  head.append(el("span", "proactive-state", [el("span", "proactive-kind", [item.trigger.label ? `${KIND_LABEL[item.trigger.kind]} · ${item.trigger.label}` : KIND_LABEL[item.trigger.kind]])]));
+  head.append(el("span", "proactive-tools", [closeButton(() => {
     background(h.event("dismissed"), "proactive/card");
     h.close();
-  }));
+  })]));
   card.append(head);
   card.append(freeText(el("p", "proactive-text", [item.text])));
 

@@ -94,6 +94,7 @@ export function taskRow(deps: ViewRoutesDeps, task: Task): TaskRow {
     id,
     title: visibleText(task.title),
     status,
+    ...(deps.store.endedNotAllowed(task) ? { notAllowed: true as const } : {}),
     ...(model === undefined ? {} : { model }),
     reason,
     retryAt,

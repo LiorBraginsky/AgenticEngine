@@ -157,6 +157,11 @@ test("a task's row changes its words in place, so selected text in the conversat
   expect(scroller.querySelectorAll(".feed-news")).toHaveLength(1);
   expect(scroller.querySelector(".feed-task button")?.getAttribute("aria-label")).toBe("Open task: Notes");
   expect(scroller.querySelectorAll(".feed-task .feed-time")).toHaveLength(1);
+  const ended = row("Not allowed", "done");
+  marks.set([{ ...ended, task: { ...ended.task!, look: "denied" } }]);
+  view.refreshMarkers();
+  await settle();
+  expect(scroller.querySelector<HTMLElement>(".feed-task")?.dataset["status"]).toBe("denied");
 });
 
 test("a redraw keeps the focus on Open task, not on Open file beside it", async () => {

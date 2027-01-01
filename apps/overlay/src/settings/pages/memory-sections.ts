@@ -32,7 +32,7 @@ function createMemory(ctx: PageContext): Memory {
     url: `${api.baseUrl}${pathOf("memory.threads")}`,
     token: api.token,
     onState: (state) => {
-      if (state !== seen) background(ctx.controller().load(), "settings");
+      if (state !== seen) background(ctx.controller().follow(), "settings");
       seen = state;
       sections.onLivenessState(state);
     },
@@ -48,12 +48,13 @@ function memoryOf(ctx: PageContext): Memory {
   return made;
 }
 
-const pageOf = ({ id, title, description }: SectionDescriptor): SettingsPage => ({
+const pageOf = (section: SectionDescriptor): SettingsPage => ({
   mount(host, ctx) {
+    const { id, title } = section;
     const { hosts, sections, liveness } = memoryOf(ctx);
     const box = setting(INSIDE[id], panelRoot(`${id}-root`, title, "mem-root"));
     box.append(hosts[id]);
-    host.append(...(id === "now" || id === "rules" ? [] : [lead(description)]), box);
+    host.append(...("lead" in section ? [lead(section.lead)] : []), box);
     return {
       onOpen(): void {
         if (sections.current() === id) {

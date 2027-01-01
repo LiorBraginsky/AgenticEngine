@@ -1,6 +1,7 @@
 import type { SettingsApiDeps } from "../api.js";
 import type { SettingsController, SettingsControllerDeps } from "../controller.js";
 import type { InnerId, PageId } from "../page-list.js";
+import type { Found } from "../search.js";
 import type { PageItem } from "../tabs.js";
 import type { EngineSettings, SettingsView } from "../types.js";
 import type { Callbacks, UiState } from "../ui-types.js";
@@ -15,6 +16,7 @@ export interface PageContext {
 export interface PageHooks {
   controls?: Pick<SettingsControllerDeps, "models" | "proactive" | "voice">;
   inner?: Partial<Record<InnerId, Pick<PageHooks, "onOpen" | "onLeave">>>;
+  finds?(): readonly Found[];
   onDraft?(draft: EngineSettings): void;
   onSaved?(settings: EngineSettings): void;
   onLoaded?(draft: EngineSettings): void;

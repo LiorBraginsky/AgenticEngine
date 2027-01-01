@@ -1,7 +1,6 @@
-import { existsSync, mkdirSync, realpathSync, statSync } from "node:fs";
 import { delimiter, isAbsolute, join, parse, resolve, sep } from "node:path";
 import { z } from "zod";
-import { background, homeDir, startProcess } from "@agentic/kernel";
+import { background, ensureDir, homeDir, isDirectory, pathExists, realPath, startProcess } from "@agentic/kernel";
 import { PERMISSION_PROMPT_TOOL } from "./approve-server.js";
 import { MAX_BRIDGE_TEXT } from "./wire.js";
 
@@ -80,12 +79,12 @@ export function userBinDirs(home: string): string[] {
 
 export function findClaudeBinary(env: Record<string, string | undefined>): string | undefined {
   const explicit = env.AGENTIC_CLAUDE_BIN;
-  if (explicit) return isAbsolute(explicit) && existsSync(explicit) ? explicit : undefined;
+  if (explicit) return isAbsolute(explicit) && pathExists(explicit) ? explicit : undefined;
   const home = env.HOME ?? homeDir();
   const dirs = [...(env.PATH ?? "").split(delimiter).filter((d) => isAbsolute(d)), ...userBinDirs(home)];
   for (const dir of dirs) {
     const p = join(dir, "claude");
-    if (existsSync(p)) return p;
+    if (pathExists(p)) return p;
   }
   return undefined;
 }
@@ -109,24 +108,13 @@ const defaultSpawn: SpawnClaude = (cmd, opts) =>
   startProcess(cmd, { cwd: opts.cwd, env: opts.env, stdin: "pipe", stdout: "pipe", stderr: "ignore" });
 
 export function tooBroad(folder: string, home: string): boolean {
-  const real = (p: string) => {
-    try {
-      return realpathSync(resolve(p));
-    } catch {
-      return resolve(p);
-    }
-  };
-  const dir = real(folder);
-  const h = real(home);
+  const dir = realFolder(folder);
+  const h = realFolder(home);
   return dir === parse(dir).root || h === dir || h.startsWith(dir.endsWith(sep) ? dir : dir + sep);
 }
 
 function realFolder(dir: string): string {
-  try {
-    return realpathSync(dir);
-  } catch {
-    return resolve(dir);
-  }
+  return realPath(resolve(dir)) ?? resolve(dir);
 }
 
 export const EXIT_DRAIN_MS = 2000;
@@ -238,7 +226,7 @@ export class HeadlessClaudeCode {
   private folder(): string {
     const chosen = this.opts.folder();
     const dir = chosen ?? join(this.opts.dataDir, "claude-workspace");
-    if (chosen === null && !existsSync(dir)) mkdirSync(dir, { recursive: true, mode: 0o700 });
+    if (chosen === null && !pathExists(dir)) ensureDir(dir, { mode: 0o700 });
     return dir;
   }
 
@@ -252,7 +240,7 @@ export class HeadlessClaudeCode {
       this.log(`[claude-code] workspace folder unavailable: ${(err as Error).message}`);
       return undefined;
     }
-    if (!statSync(cwd, { throwIfNoEntry: false })?.isDirectory()) {
+    if (!isDirectory(cwd)) {
       this.startError = "The Claude Code folder in settings does not exist.";
       return undefined;
     }

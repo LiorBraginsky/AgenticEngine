@@ -10,6 +10,10 @@
 .mm-now { flex: none; font-size: var(--ds-text-ctl); color: var(--ds-text-2); }
 .mm-problem { flex: none; font-size: var(--ds-text-small); color: var(--ds-warn); }
 .card-head > .link, .mm-add .link { align-self: flex-start; }
-.mm-add { display: flex; flex-direction: column; gap: 8px; }
-.mm-add .ml-list { max-height: min(420px, 55vh); }
-.mm-end { justify-content: flex-end; }
+.ml-end { display: flex; align-items: center; gap: 14px; }
+.ml-add { min-width: 48px; text-align: right; font-weight: 500; color: var(--ds-accent); }
+[aria-checked="true"] .ml-add { color: var(--ds-text-2); }
+.mm-add, .mm-offers { display: flex; flex-direction: column; gap: 14px; }
+.mm-search { width: 100%; max-width: none; }
+.mm-add .ml-list { max-height: none; overflow: visible; }
+.mm-add .ml-none { padding: 28px 16px; text-align: center; color: var(--ds-text-2); }

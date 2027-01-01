@@ -438,6 +438,23 @@ test("catalog: an API-key entry asks for the key (password field); the daemon's 
   expect(el.textContent).not.toContain("sk-ant-test-brave");
 });
 
+test("catalog: a refresh leaves an open form as it is; the list follows once the form is closed", async () => {
+  const d = catalogDaemon();
+  const el = mount(d);
+  await openCatalog(el);
+  q<HTMLButtonElement>(card(el, "brave-search"), ".cx-catalog-add").click();
+  const key = q<HTMLInputElement>(card(el, "brave-search"), ".cx-catalog-secret");
+  key.value = "half";
+  key.focus();
+  d.added["github"] = "github";
+  await panel!.refresh();
+  expect([key.isConnected, key.value, document.activeElement === key]).toEqual([true, "half", true]);
+  expect(q<HTMLFormElement>(card(el, "brave-search"), ".cx-catalog-form").hidden).toBe(false);
+  expect(card(el, "github").querySelector(".cx-catalog-added")).toBeNull();
+  q<HTMLButtonElement>(card(el, "brave-search"), ".cx-catalog-cancel").click();
+  await waitFor(() => card(el, "github").querySelector(".cx-catalog-added") !== null);
+});
+
 test("catalog: an engine without the catalog route says so", async () => {
   const d = fakeDaemon();
   const el = mount(d);
@@ -678,4 +695,18 @@ test("a failed re-list clears the summary with the list", async () => {
   await panel!.refresh();
   expect(q(el, ".cx-summary").textContent).toBe("");
   expect(el.querySelectorAll(".cx-connector").length).toBe(0);
+});
+
+test("Confirm delete stays when the list is read again; a press elsewhere takes it back and the list follows", async () => {
+  const d = fakeDaemon();
+  const el = mount(d);
+  await waitFor(() => el.querySelectorAll(".cx-connector").length === 2);
+  const del = (): HTMLButtonElement => q(el, '.cx-connector[data-id="files"] .cx-delete');
+  del().click();
+  d.state.connectors = [{ ...weather, name: "Storms" }, files];
+  await panel!.refresh();
+  expect([del().textContent, el.textContent!.includes("Storms")]).toEqual(["Confirm delete", false]);
+  for (const type of ["pointerdown", "pointerup"]) q(el, ".cx-title").dispatchEvent(new window.Event(type, { bubbles: true }));
+  await waitFor(() => el.textContent!.includes("Storms"));
+  expect(del().textContent).toBe("Delete");
 });

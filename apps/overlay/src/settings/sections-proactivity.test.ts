@@ -110,6 +110,7 @@ test("the line names what it is: a check that can't be done, asking each time, o
     return [...host!.querySelectorAll("[data-proactive-status] .field-text > *")].map((n) => n.textContent);
   };
   expect(await said(status())).toEqual(["Right now Engine stays quiet", "Can't check on this Mac yet: Focus / Do Not Disturb is off."]);
+  expect(await said(status({ checks: [{ id: "private_audio", state: "unknown", label: "Headphones on, or this place is marked private" }] }))).toEqual(["Right now Engine stays quiet", "Can't tell if headphones are on."]);
   expect(await said(status({ level: "once", checks: [{ id: "level", state: "blocked", label: "Speak first is allowed" }] }))).toEqual(["Right now Engine stays quiet", "It is set to ask each time."]);
   expect(await said(status({ checks: [{ id: "locked", state: "clear", label: "Mac is unlocked" }] }))).toEqual(["Right now Engine can speak first", "Every check is OK."]);
 });

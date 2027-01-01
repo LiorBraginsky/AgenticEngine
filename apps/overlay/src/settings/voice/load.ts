@@ -59,6 +59,8 @@ export function loadOf(view: VoiceModelsView | null, { ids, helpers = [] }: Load
   return own.length === 0 ? { at: "builtin" } : { at: "here", ids: own.map((p) => p.id), mb: sum(own, ({ s }) => ("bytes" in s ? s.bytes / MB : 0)) };
 }
 
+export const cutShortIn = (states: VoiceModelsView["states"]): string[] => Object.entries(states).flatMap(([id, s]) => (s.state === "missing" && s.isCutShort === true ? [id] : []));
+
 export const isReady = (load: Load): boolean => load.at === "here" || load.at === "builtin" || load.at === "unknown";
 
 export function isBusy(view: VoiceModelsView): boolean {
@@ -78,10 +80,4 @@ export function loadNote(load: Load): string {
     case "failed": return "Download failed";
     case "missing": return `Download ${formatSize(load.mb)}`;
   }
-}
-
-export function diskText(view: VoiceModelsView | null): string {
-  const bytes = view?.usedBytes;
-  if (bytes === undefined) return "";
-  return bytes === 0 ? "No voice models on this Mac yet." : `Voice models take ${formatSize(bytes / MB)} on this Mac.`;
 }

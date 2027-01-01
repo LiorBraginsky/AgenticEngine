@@ -5,12 +5,16 @@ import { getAppearance } from "./appearance/prefs.js";
 import { background, noteBackgroundFailures } from "./lifecycle/background.js";
 import { noteEvent } from "./lifecycle/note-event.js";
 import { createSettingsController, type SettingsController } from "./settings/controller.js";
+import { keepFresh } from "./settings/fresh.js";
+import { isTyping, watchBusy } from "./settings/busy.js";
+import { watchRequests } from "./settings/requests.js";
 import { mountFinder } from "./settings/finder.js";
-import { PAGE_IDS, type PageId } from "./settings/page-list.js";
+import { SETTINGS } from "./settings/index-of-settings.js";
+import { PAGE_IDS, type InnerId, type PageId } from "./settings/page-list.js";
 import { PAGES } from "./settings/pages/index.js";
 import type { PageContext, PageHooks } from "./settings/pages/page.js";
 import { connText, pageHost, render } from "./settings/render.js";
-import { createRevealer } from "./settings/reveal.js";
+import { createRevealer, type Place } from "./settings/reveal.js";
 import { mountTabs, mountTitle } from "./settings/tabs.js";
 import type { ConnState } from "./settings/ui-types.js";
 import { button, status } from "./ui/index.js";
@@ -18,6 +22,8 @@ import { button, status } from "./ui/index.js";
 noteBackgroundFailures(() => noteEvent(invoke, "background-failed"));
 
 const byId = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T;
+
+const UP_TO: Readonly<Partial<Record<InnerId, Place>>> = { thinks: { item: "job thinks" }, listens: { item: "job listens" }, speaks: { item: "job speaks" }, "get-voice": { item: "get-voice" } };
 
 async function readToken(): Promise<string> {
   try {
@@ -34,14 +40,19 @@ async function main(): Promise<void> {
   const title = byId("settings-title");
   const hooks = new Map<PageId, PageHooks>();
   const reveal = createRevealer(mainEl, title);
-  const finder = mountFinder({ main: mainEl, onPick: (s) => { tabs.select(s.page); reveal(s.id); } });
+  const finder = mountFinder({ main: mainEl, others: () => [...hooks.values()].flatMap((hook) => hook.finds?.() ?? []), onPick: ({ id, open }) => {
+    const at = SETTINGS.find((s) => s.id === id);
+    if (at === undefined) return open?.();
+    tabs.select(at.page);
+    reveal(at.id);
+  } });
   const back = button("", { kind: "plain", tight: true, className: "st-back", attrs: { id: "settings-back" } });
   byId("settings-head").before(back);
   const showTitle = mountTitle(title, back, (id, from) => {
     const item = tabs.item(from);
     tabs.select(id);
     if (item !== undefined) reveal({ item: item.id });
-    else reveal(id === "service" ? "services" : from);
+    else reveal(UP_TO[from] ?? (id === "service" ? "services" : from));
   });
   const tabs = mountTabs(byId("settings-sidebar"), mainEl, {
     storage: localStorage,
@@ -54,13 +65,18 @@ async function main(): Promise<void> {
       hooks.get(id)?.onOpen?.(item);
     },
   });
+  let conn: ConnState | undefined;
   const showConn = (c: ConnState): void => {
+    if (c === conn) return;
+    conn = c;
     tabs.footer.replaceChildren(status(connText(c), c === "connected" ? "ok" : c === "connecting" ? "off" : "bad"));
   };
   showConn("connecting");
 
   const token = await readToken();
-  const api = { fetchFn: (u: string, i?: RequestInit) => fetch(u, i), baseUrl: DAEMON_HTTP_BASE, token };
+  const requests = watchRequests((u, i) => fetch(u, i));
+  const isBusy = watchBusy(mainEl, requests.isSaving);
+  const api = { fetchFn: requests.fetchFn, baseUrl: DAEMON_HTTP_BASE, token };
   const ctx: PageContext = { api, head: byId("settings-head"), controller: () => controller, open: tabs.select };
   for (const id of PAGE_IDS) {
     const page = PAGES[id];
@@ -74,6 +90,7 @@ async function main(): Promise<void> {
     root,
     open: tabs.select,
     onConn: showConn,
+    isBusy,
     ...Object.assign({}, ...all.map((p) => p.controls)) as PageHooks["controls"],
     onDraft: (draft) => all.forEach((p) => p.onDraft?.(draft)),
     onSaved: (settings) => all.forEach((p) => p.onSaved?.(settings)),
@@ -87,19 +104,32 @@ async function main(): Promise<void> {
   }
 
   const openCurrent = (): void => hooks.get(tabs.current())?.onOpen?.(tabs.item(tabs.current()));
-  const load = async (): Promise<void> => {
-    await controller.load();
+  const loaded = (): void => {
     const draft = controller.draft();
     if (draft) all.forEach((p) => p.onLoaded?.(draft));
+  };
+  const load = async (): Promise<void> => {
+    await controller.load();
+    loaded();
+  };
+  const follow = async (): Promise<boolean> => {
+    const isRead = await controller.follow();
+    if (isRead) loaded();
+    return isRead;
   };
   openCurrent();
   background(load(), "settings");
   window.addEventListener("blur", () => background(controller.flush(), "settings"));
-  window.addEventListener("focus", () => {
-    background(load(), "settings");
+  const readPages = (): void => {
     all.forEach((p) => p.onFocus?.());
     openCurrent();
+  };
+  window.addEventListener("focus", () => {
+    if (isTyping(mainEl)) fresh.readLater();
+    else background(load(), "settings");
+    readPages();
   });
+  const fresh = keepFresh({ api, controller, follow, readPages, isBusy, takeMissed: requests.takeMissed, tell: showConn });
   window.addEventListener("keydown", (e) => {
     if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "z") return;
     const t = e.target as HTMLElement | null;

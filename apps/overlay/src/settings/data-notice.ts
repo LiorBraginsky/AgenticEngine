@@ -55,6 +55,8 @@ function dataLine(c: DataCondition, { retention }: ServiceState, typing: boolean
   }
 }
 
+export const dataSentence = (c: DataCondition, state: ServiceState): string => dataLine(c, state, false).text;
+
 function lineOf({ condition, account }: NoticeSource, state: ServiceState, typing: boolean): Said | undefined {
   if (!typing && account !== undefined && state.trouble !== undefined) return troubleLine(account, state.trouble);
   return condition && dataLine(condition, state, typing);

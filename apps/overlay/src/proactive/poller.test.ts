@@ -27,6 +27,7 @@ function setup(replies: { epoch: string; items: OutboxItem[] }[]) {
   let free = true;
   let now = 0;
   const shown: number[] = [];
+  const waiting: number[] = [];
   const timers: { fn: () => void; ms: number }[] = [];
   const poller = new ProactivePoller({
     api: {
@@ -40,11 +41,12 @@ function setup(replies: { epoch: string; items: OutboxItem[] }[]) {
     },
     canShow: () => free,
     show: (i) => shown.push(i.seq),
+    waiting: (count) => waiting.push(count),
     now: () => now,
     setTimer: (fn, ms) => { timers.push({ fn, ms }); return timers.length; },
     clearTimer: () => {},
   });
-  return { poller, urls, auths, shown, timers, setFree: (v: boolean) => { free = v; }, setNow: (v: number) => { now = v; } };
+  return { poller, urls, auths, shown, waiting, timers, setFree: (v: boolean) => { free = v; }, setNow: (v: number) => { now = v; } };
 }
 
 test("follows the cursor, sends the token only as a header, re-arms every POLL_MS", async () => {
@@ -189,4 +191,16 @@ test("a task's words said aloud reach the conversation and bring no card", async
   });
   await poller.tick();
   expect([arrived, shown]).toEqual([[1], []]);
+});
+
+test("says how many cards wait behind the one on screen, also when one arrives later or is taken back", async () => {
+  const t = setup([{ epoch: "e1", items: [item(1), item(2)] }, { epoch: "e1", items: [item(2), item(3)] }, { epoch: "e1", items: [item(3)] }]);
+  await t.poller.tick();
+  t.setFree(false);
+  await t.poller.tick();
+  await t.poller.tick();
+  expect([t.shown, t.waiting]).toEqual([[1], [1, 2, 1]]);
+  t.setFree(true);
+  t.poller.drain();
+  expect([t.shown, t.waiting.at(-1)]).toEqual([[1, 3], 0]);
 });

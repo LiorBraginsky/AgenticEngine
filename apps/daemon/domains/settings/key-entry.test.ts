@@ -72,15 +72,22 @@ test("stores the key under the provider's account and reports it present, withou
   expect(body.status.keys.find((k) => k.name === "OPENAI_API_KEY")?.state).toBe("present");
 });
 
-test("compat:<name> maps to COMPAT_<NAME>_API_KEY, only for an endpoint in settings", async () => {
+test("the key of an own server is stored under its name and address, only for a server in settings and only for the address the request names", async () => {
   const { post, stored, deps } = setup();
   expect((await post({ provider: "compat:deep-seek", value: SECRET })).status).toBe(400);
   const settingsWithEndpoint = () =>
     deps.settings.save({ endpoints: { "deep-seek": { baseUrl: "https://api.deepseek.com/v1", profile: "generic" } } }).ok;
   const s = settingsWithEndpoint();
   expect(s).toBe(true);
-  expect((await post({ provider: "compat:deep-seek", value: SECRET })).status).toBe(200);
-  expect(stored.has("COMPAT_DEEP_SEEK_API_KEY")).toBe(true);
+  const send = async (address?: string) => {
+    const res = await post({ provider: "compat:deep-seek", value: SECRET, ...(address === undefined ? {} : { address }) });
+    return [res.status, ((await res.json()) as { error?: string }).error];
+  };
+  expect(await send()).toEqual([400, "bad_body"]);
+  for (const other of ["https://old.example/v1", "http://api.deepseek.com/v1", "https://api.deepseek.com:8443/v1", "not an address", ""]) expect(await send(other)).toEqual([409, "address_changed"]);
+  expect(stored.size).toBe(0);
+  expect(await send("https://api.deepseek.com/v1")).toStrictEqual([200, undefined]);
+  expect([...stored.keys()]).toEqual(["COMPAT_DEEP_SEEK_A34E2A4708ED1C61_API_KEY"]);
 });
 
 test("a key for Grok lands in the Keychain under its own account, and its row says that the data condition can be changed", async () => {

@@ -1,9 +1,10 @@
 import { createSurfaceRouter, readJsonBody, registerSecret, type HttpSurfaceBinding, type TimedEntry, type TokenVerifier } from "@agentic/kernel";
-import type { SpeechState, UsageQuery, UsageReply, VoiceFallbackView } from "@agentic/contracts";
-import { CHAT_CONNECTIONS, type ModelRole, parseBaseUrl, roleTarget } from "../models/index.js";
-import { compatSecretName, providerForSecretName, secretNameForProvider, type ApiKeyName, type SetResult } from "../secrets/index.js";
+import { KeyRequest, type SpeechState, type UsageQuery, type UsageReply, type VoiceFallbackView } from "@agentic/contracts";
+import { CHAT_CONNECTIONS, type ModelRole, parseBaseUrl, roleTarget, serverSecretName } from "../models/index.js";
+import { providerForSecretName, type ApiKeyName, type SetResult } from "../secrets/index.js";
 import { voicePlan, ENGINE_SERVER, LOCAL_SERVERS, providersFor, REPLY_LANGUAGES, VOICE_MODELS, PRESENCE_MODES, CHARACTERS, THEMES, PILL_POSITIONS, PILL_STYLES } from "./catalog.js";
 import { PERMISSION_LEVELS, type EngineSettings } from "./schema.js";
+import { boundTo, isSameServer } from "./server-keys.js";
 import { settingsToEnv, type LayerResult } from "./env-layer.js";
 import type { SettingsStore } from "./store.js";
 import { voiceModelsInUse, type VoiceModelLibrary } from "./voice-models.js";
@@ -49,6 +50,7 @@ export interface SettingsHttpDeps extends VoiceServicesDeps {
 const MAX_BODY_BYTES = 64 * 1024;
 const ROLES: readonly ModelRole[] = ["brain", "fast", "memory"];
 
+const SERVER_KEY = "compat:";
 const KEY_PATH = "/settings/key";
 const MODELS_PATH = "/settings/voice-models";
 const DOWNLOAD_PATH = "/settings/voice-models/download";
@@ -105,25 +107,26 @@ async function keyRoute(req: Request, deps: SettingsHttpDeps): Promise<Response>
   if (!deps.setKey) return notFound();
   const read = await readJson(req);
   if (!read.ok) return read.res;
-  const b = read.body;
-  if (typeof b !== "object" || b === null) return Response.json({ error: "bad_body" }, { status: 400 });
-  const { provider, value } = b as Record<string, unknown>;
-  if (typeof provider !== "string" || typeof value !== "string") {
-    return Response.json({ error: "bad_body" }, { status: 400 });
+  const asked = KeyRequest.safeParse(read.body);
+  if (!asked.success) return Response.json({ error: "bad_body" }, { status: 400 });
+  const { provider, value, address } = asked.data;
+  const settings = deps.settings.get();
+  const name = deps.voiceServices?.keyName(provider) ?? keysFor(settings).find((k) => k.provider === provider)?.name;
+  if (name === undefined) return Response.json({ error: "unknown_provider", detail: "unknown provider" }, { status: 400 });
+  if (provider.startsWith(SERVER_KEY)) {
+    const now = settings.endpoints[provider.slice(SERVER_KEY.length)]?.baseUrl ?? "";
+    if (address === undefined) return Response.json({ error: "bad_body", detail: "a server's key needs the server's address" }, { status: 400 });
+    if (!isSameServer(address, now)) return Response.json({ error: "address_changed", detail: "The address of this server has changed. Check it, then paste the key again." }, { status: 409 });
   }
-  const speech = deps.voiceServices?.keyName(provider);
-  const listed = speech !== undefined || keysFor(deps.settings.get()).some((k) => k.provider === provider);
-  const name = speech !== undefined ? { ok: true as const, name: speech } : secretNameForProvider(provider);
-  if (!listed || !name.ok) return Response.json({ error: "unknown_provider", detail: "unknown provider" }, { status: 400 });
-  const run = keyWrites.then(() => deps.setKey?.(name.name, value) ?? Promise.resolve({ ok: false, detail: "off" } as SetResult));
+  const run = keyWrites.then(() => deps.setKey?.(name, value) ?? Promise.resolve({ ok: false, detail: "off" } as SetResult));
   keyWrites = run.then(() => undefined, () => undefined);
   const r = await run;
   if (!r.ok) {
-    console.error(`[settings] storing ${name.name} failed: ${r.detail}`);
+    console.error(`[settings] storing ${name} failed: ${r.detail}`);
     return Response.json({ error: "not_stored", detail: "the Keychain did not accept the key" }, { status: 422 });
   }
   registerSecret(value);
-  console.log(`[settings] stored ${name.name} in the Keychain`);
+  console.log(`[settings] stored ${name} in the Keychain`);
   try {
     deps.onKeyStored?.();
   } catch (err: unknown) {
@@ -279,8 +282,8 @@ function keysFor(s: EngineSettings): { name: ApiKeyName; label: string; provider
   const keys = CHAT_CONNECTIONS.flatMap(({ access }) => (access.kind === "key" ? [row(access.secret, access.label)] : []));
   for (const [name, ep] of Object.entries(s.endpoints)) {
     const u = parseBaseUrl(ep.baseUrl);
-    if (u.ok && u.value.loopback) continue;
-    keys.push(row(compatSecretName(name), name));
+    if (!u.ok || u.value.loopback) continue;
+    keys.push({ ...row(serverSecretName(name, ep.baseUrl, boundTo(s, name)), name), provider: `${SERVER_KEY}${name}` });
   }
   return keys;
 }
@@ -303,8 +306,10 @@ function view(deps: SettingsHttpDeps) {
   const effective = (x: EngineSettings): string =>
     JSON.stringify(Object.entries(settingsToEnv(x)).filter(([k]) => !deps.bootLayer.overriddenByEnv.includes(k)));
   const notApplied = effective(settings) !== effective(deps.appliedSettings());
+  const shown = { ...settings };
+  delete shown.serverKeys;
   return {
-    settings,
+    settings: shown,
     revision: deps.settings.revision(),
     status: {
       loadError: deps.settings.loadError,

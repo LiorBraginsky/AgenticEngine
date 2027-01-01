@@ -13,6 +13,7 @@ export {
   DEFAULT_ROLE_MODELS,
   ENDPOINT_PROFILES,
   endpointBaseUrlVar,
+  endpointKeyOriginVar,
   endpointToolsVar,
   endpointProfileVar,
   MODEL_CHOICE_UNREAD,
@@ -20,6 +21,7 @@ export {
   parseModelRef,
   roleIsSet,
   roleTarget,
+  serverSecretName,
   SUPPORTED_PROVIDERS,
 } from "./config.js";
 export type { EndpointConfig } from "./config.js";

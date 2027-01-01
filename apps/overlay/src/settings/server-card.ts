@@ -19,7 +19,7 @@ function renameEndpoint(d: EngineSettings, from: string, to: string): void {
   }
 }
 
-const KEY_NOTE = "A new name asks for the key again. Remove leaves the key in your Keychain.";
+const KEY_NOTE = "A new name or address asks for the key again. Remove leaves the key in your Keychain.";
 
 export interface ServerCardDeps {
   edit: Callbacks["edit"];
@@ -125,7 +125,7 @@ function oneServer(first: string, { edit, providers = () => [], onRename, onRemo
         typeRow(ep.profile),
         isInForm ? null : toolsRow(ep.tools === true, toolsLocked(draft, name)),
         isInForm || ep.tools !== true ? null : once("warning", "", () => h("p", { className: "warn", attrs: { "data-note": "tools-warning" }, text: TOOLS_WARNING })),
-        service === undefined ? null : once("clash", [name, service], () => h("p", { className: "warn", attrs: { "data-note": "clash" }, text: `Engine keeps the key of ${service} under the name ${name}. Rename this server to give it its own key.` })),
+        service === undefined ? null : once("clash", [name, service], () => h("p", { className: "warn", attrs: { "data-note": "clash" }, text: `${service} uses the name ${name}. Rename this server to add its key.` })),
         service !== undefined || isLoopbackUrl(ep.baseUrl) ? null : once("key-note", "", () => h("p", { className: "hint", attrs: { "data-note": "key-stays" }, text: KEY_NOTE })),
       ].filter((n) => n !== null));
       nameControls(name);

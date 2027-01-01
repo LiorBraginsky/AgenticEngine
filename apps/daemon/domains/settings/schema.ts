@@ -90,6 +90,11 @@ const Endpoint = z.object({
   tools: z.boolean().optional(),
 });
 
+const Origin = z.string().max(2048).refine((v) => {
+  const r = parseBaseUrl(v);
+  return r.ok && new URL(v).origin === v;
+}, "an address without a path");
+
 const EndpointName = z.string().max(40).regex(COMPAT_ENDPOINT_NAME, "lowercase letters, digits and '-'");
 
 function voiceId(stage: "stt" | "tts", lang?: VoiceLanguage) {
@@ -267,6 +272,7 @@ export const EngineSettingsSchema = z
           .default([]),
       })
       .default({}),
+    serverKeys: z.record(EndpointName, Origin).optional(),
   })
   .superRefine((s, ctx) => {
     if (s.appearance.pill.position === "custom" && s.appearance.pill.custom === null) {

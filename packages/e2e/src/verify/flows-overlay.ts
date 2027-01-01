@@ -127,7 +127,7 @@ export async function f2Onboarding(run: Run, ctx: FlowCtx): Promise<void> {
       return;
     }
     ctx.check("before: its key is missing", endpointKey.state === "missing", endpointKey.state);
-    const stored = await engineApi<{ status: { keys: { name: string; state: string }[] } }>(h.engine, "POST", "/settings/key", { provider: endpointKey.provider, value: ["test", "verify", "not-a-real-key"].join("-") });
+    const stored = await engineApi<{ status: { keys: { name: string; state: string }[] } }>(h.engine, "POST", "/settings/key", { provider: endpointKey.provider, address: "https://models.invalid/v1", value: ["test", "verify", "not-a-real-key"].join("-") });
     const state = stored.body?.status?.keys.find((k) => k.name === endpointKey.name)?.state;
     ctx.json("key-store-reply-states.json", { status: stored.status, keys: stored.body?.status?.keys.map((k) => ({ name: k.name, state: k.state })) });
     if (hostPlatform() === "darwin") ctx.check("POST /settings/key stores it in the (fake) Keychain: its state reads back present", stored.status === 200 && state === "present", { status: stored.status, state });

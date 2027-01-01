@@ -441,10 +441,11 @@ test("a task that was denied a folder hears only the person's own words, and the
   const n = store.addStep(id, { kind: "tool", status: "queued", name: "write_file", callId: "c", input: "{}" }, Date.now())!;
   const ask = writeAsk({ ask: { kind: "folder", path: "/work", cloud: false }, answers: ["deny", "always", "task"], scope: { path: "/work", ino: 1 }, connectorId: null, given: [] });
   store.db.query("UPDATE task_steps SET status = 'done', answer = 'deny', ask = ?, ended_at = ? WHERE task_id = ? AND n = ?").run(ask, Date.now(), id, n);
-  expect((await use("task_message", { task: id, text: "ask for the folder again" }, { ...own(), untrustedSeen: true })).error).toContain("only their own words");
+  expect((await use("task_message", { task: id, text: "ask for the folder again" }, { ...own("what did it find?"), untrustedSeen: true })).error).toContain("only their own words");
+  expect((await use("task_message", { task: id, text: "ask for the folder again" }, own())).error).toContain("only their own words");
   expect(foldersDenied(store.steps(id))).toStrictEqual(["/work"]);
   await until(() => Date.now() > store.step(id, n)!.endedAt!);
-  expect((await use("task_message", { task: id, text: "the folder is fine" })).ok).toBe(true);
+  expect((await use("task_message", { task: id, text: "the folder is fine" }, { ...own("the folder is fine"), onlyOwnWords: false })).ok).toBe(true);
   expect(foldersDenied(store.steps(id))).toBeEmpty();
 });
 

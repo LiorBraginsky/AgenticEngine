@@ -42,6 +42,7 @@ export class ConnectorGate implements ApprovalGatePort {
   readonly pending: PendingApprovals;
   readonly work: Work;
   switches: () => EngineSwitch[] = () => [];
+  maySee: () => boolean = () => false;
   canBeTakenBack: ((look: PressLook) => Promise<boolean>) | undefined;
   whatItDoes: WhatItDoes | undefined;
   askedFor: AskedFor | undefined;

@@ -13,7 +13,9 @@ interface Parts {
 }
 
 export function wireMacControl({ approvals, judge, screen, settings }: Parts): { voiceMoment: (moment: VoiceMoment) => void; conversationOver: () => void } {
-  approvals.switches = () => (screen() ? [{ ...SEE_SCREEN, isOn: settings().get().seeScreen !== false, turnOn: () => settings().save({ ...settings().get(), seeScreen: true }).ok }] : []);
+  const maySee = (): boolean => settings().get().seeScreen !== false;
+  approvals.maySee = () => screen() !== undefined && maySee();
+  approvals.switches = () => (screen() ? [{ ...SEE_SCREEN, isOn: maySee(), turnOn: () => settings().save({ ...settings().get(), seeScreen: true }).ok }] : []);
   approvals.canBeTakenBack = canBeTakenBack(judge);
   approvals.whatItDoes = whatItDoes(judge);
   approvals.askedFor = askedFor(judge);

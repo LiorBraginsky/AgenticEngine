@@ -50,8 +50,8 @@
 :root[data-tinted~="windows"] .ds-top-strip { display: block; }
 :root[data-tinted~="windows"] .st-sidebar { padding-top: 32px; }
 :root[data-tinted~="windows"]:not([data-panels~="windows"]) .st-sidebar::before { content: ""; position: fixed; top: 0; left: 0; width: var(--ds-sidebar-w); height: 32px; border-right: 0.5px solid var(--ds-line); }
-:root[data-tinted~="windows"] .st-shell main { isolation: isolate; }
-.st-shell .ds-top-strip { left: var(--ds-sidebar-w); z-index: -1; }
+.st-shell .ds-top-strip { left: var(--ds-sidebar-w); }
+.st-shell main :is(.st-back, .st-head, .st-page, .st-found, [data-cards="status"] > *) { position: relative; }
 :root[data-tinted~="windows"] body:has(> .mem-shell) { box-sizing: border-box; padding-top: 32px; }
 :root[data-tinted~="windows"] .mem-shell { height: 100%; }
 

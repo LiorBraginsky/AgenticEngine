@@ -64,10 +64,20 @@ test("a press that waits for a button stops other presses before their arguments
   judged = { card: "final" };
   const { call } = await open();
   expect(await call("press_final")).toContain("needs_approval");
+  expect(await call("press")).toContain("waits for the user's button");
+  expect(pending.size).toBe(1);
   at += 1_000_000;
   allowed();
   expect(await call("press", "not an object")).toContain("waits for the user's button");
   expect(await call("read_window", "not an object")).toContain("must be a JSON object");
+});
+
+test("speech that begins during the look lets a card be shown, and stops what needs no card", async () => {
+  allowed();
+  gate.judge = async () => (work.speechBegan(), judged);
+  expect(await (await open()).call("press_final")).toContain("begun to say");
+  judged = { card: "final" };
+  expect(await (await open()).call("press_final")).toContain("needs_approval");
 });
 
 test("what was not asked for is told before bad arguments, bad arguments before the limit of calls, the limit before the time", async () => {

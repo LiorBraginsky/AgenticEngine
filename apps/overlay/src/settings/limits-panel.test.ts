@@ -107,7 +107,7 @@ test("the row to the other limits tells what they are and which one is reached, 
     return [b.kinds.textContent, b.limit.toShow()];
   };
   expect(b.limit.known()).toBe(false);
-  expect(said({ usd: { total: 1 } })).toStrictEqual(["No limits for tasks, conversation, memory", "total"]);
+  expect(said({ usd: { total: 1 } })).toStrictEqual(["No limits of their own", "total"]);
   expect(b.limit.known()).toBe(true);
   expect(said({ usd: { task: 10, conversation: 2 } })).toStrictEqual(["Tasks $10 · Conversation $2", "total"]);
   expect(said({ usd: { total: 20, task: 1 } })).toStrictEqual(["Tasks wait · Tasks $1, reached", "task"]);

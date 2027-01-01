@@ -11,5 +11,5 @@ const ABOUT = [
 
 export function screenSection(draft: EngineSettings, cb: Callbacks): HTMLElement {
   const seeing = yesNo("see-screen", draft.seeScreen !== false, (on) => cb.edit((d) => void (d.seeScreen = on)));
-  return section("screen", "Your screen", [row("see-screen", seeing, "Reads the front window when asked", nameOf("see-screen"), ABOUT)]);
+  return section("screen", "Your screen", [row("see-screen", seeing, "Reads the window you talk about", nameOf("see-screen"), ABOUT)]);
 }

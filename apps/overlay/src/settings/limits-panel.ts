@@ -99,7 +99,7 @@ export interface MonthLimit {
 
 function kindsText(limits: MonthLimits, spent: Spend["usd"] | undefined, month: string, paid: readonly HeldGroup[]): string {
   const own = SPEND_GROUPS.flatMap((key) => (limits.usd[key] === undefined ? [] : [{ key, limit: limits.usd[key] }]));
-  if (own.length === 0) return "No limits for tasks, conversation, memory";
+  if (own.length === 0) return "No limits of their own";
   const reached = spent === undefined ? [] : reachedLimits(limits, spent).map((r) => r.key);
   const waiting = paid.filter((g) => own.some(({ key, limit }) => key === g && reached.includes(key) && holdsWork(limits, month, key, limit)));
   const each = own.map(({ key, limit }) => `${WORK_NAMES[key]} ${limitText(limit)}${reached.includes(key) ? ", reached" : ""}`).join(" · ");

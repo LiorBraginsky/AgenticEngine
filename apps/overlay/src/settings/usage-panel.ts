@@ -103,7 +103,7 @@ const AMOUNTS = [
 export function footText({ all, unknownIn }: Spending, since: number): string {
   const n = all.unknownCost;
   return [
-    "Amounts are estimates.",
+    "Amounts are estimates, without cloud voice.",
     n === 0 ? null : `${calls(n)} in this time ${n === 1 ? "has" : "have"} no known price and ${n === 1 ? "is" : "are"} not in the sum: ${unknownIn.join(", ")}.`,
     `Counted on this Mac since ${inUs(new Date(since), { day: "numeric", month: "long", year: "numeric" })}.`,
   ].filter((t) => t !== null).join(" ");

@@ -250,7 +250,7 @@ describe("onboarding: who does the thinking", () => {
 });
 
 describe("onboarding: voice and the two shortcuts", () => {
-  type Stored = { usage?: string; hotkeys?: { voice?: string; palette?: string }; voice?: { enabled?: boolean } };
+  type Stored = { usage?: string; hotkeys?: { voice?: string; palette?: string }; voice?: { enabled?: boolean; tts?: { languages?: Record<string, string> } } };
   const saved = (e: Engine): Stored => settingsJson(e) as Stored;
   const micOpened = (e: Engine): boolean => e.callsOf("set_pill_mode").some((c) => c.args["on"] === true) || e.callsOf("note_event").some((c) => c.args["name"] === "mic-opened");
   const goTo = async (widget: Page, words: string): Promise<void> => {
@@ -327,6 +327,28 @@ describe("onboarding: voice and the two shortcuts", () => {
     await waitFor("main opening the command window", () => e.callsOf("open_window").some((c) => c.from === "main" && c.args["label"] === "main") || undefined);
     expect(e.calls.some((c) => c.cmd === "plugin:event|emit_to" && c.args.event === "usage-chosen")).toBe(false);
     expect([saved(e).voice?.enabled ?? false, micOpened(e)]).toEqual([false, false]);
+  }, T);
+
+  test("Skip keeps the language just added and downloads nothing while voice is off", async () => {
+    const e = await start();
+    const main = await e.open("main", "index.html");
+    const widget = await e.open("widget", "widget.html");
+    const asked: string[] = [];
+    await e.context.route((u) => u.pathname.startsWith("/settings/voice-models"), async (route) => {
+      if (route.request().method() === "OPTIONS") return route.fallback();
+      if (route.request().method() === "POST") asked.push((route.request().postDataJSON() as { model: string }).model);
+      return route.fulfill({ response: await route.fetch({ url: `http://127.0.0.1:${e.port}/settings/voice-models`, method: "GET" }) });
+    });
+    await widget.locator(".ob-next").click();
+    await widget.locator(".ob-add").click();
+    await widget.locator('.ob-addlang[data-language="de"]').click();
+    await widget.locator('[data-language="de"] .ob-remove').waitFor();
+    const applied = e.callsOf("apply_hotkeys").length;
+    await widget.locator(".ob-skip").click();
+    await waitFor("the choice saved by main", () => e.callsOf("apply_hotkeys").length > applied || undefined);
+    await settled(main);
+    expect(Object.keys(saved(e).voice?.tts?.languages ?? {})).toContain("de");
+    expect([asked, saved(e).voice?.enabled ?? false]).toEqual([[], false]);
   }, T);
 
   test("Continue, Back and Skip keep voice on: nothing in the first run turns it off", async () => {
@@ -1036,6 +1058,32 @@ describe("speak first, with permission (ADR-0022)", () => {
     await poll();
     await widget.locator(".proactive-card", { hasText: "call the bank" }).waitFor();
     expect(cards()).toBe(1);
+  }, T);
+
+  test("a card says how many more wait behind it, and the last one says nothing", async () => {
+    const e = await start({ settings: { proactivity: { speakFirst: "once" } } });
+    oneMonitor(e);
+    await e.context.addInitScript(() => { (globalThis as unknown as { localStorage: Storage }).localStorage.setItem("engine.ui.onboarded", "1"); });
+    for (const [id, text] of [["c-4", "Call the bank."], ["c-5", "Water the plants."]]) {
+      const offered = await fetch(`http://127.0.0.1:${e.port}/proactive/offer`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${e.token}`, "content-type": "application/json" },
+        body: JSON.stringify({ trigger: { kind: "reminder", id, label: `Call the bank about ${"mortgage".repeat(9)}` }, text }),
+      });
+      expect(offered.status).toBe(202);
+    }
+    const widget = await e.open("widget", "widget.html");
+    await e.open("main", "index.html");
+    const card = widget.locator(".proactive-card");
+    await card.filter({ hasText: "Call the bank." }).getByText("1 more", { exact: true }).waitFor();
+    await widget.setViewportSize({ width: 384, height: 260 });
+    const [sign, close] = await Promise.all([card.getByText("1 more", { exact: true }).boundingBox(), card.getByRole("button", { name: "Close" }).boundingBox()]);
+    expect(sign!.x + sign!.width).toBeLessThanOrEqual(close!.x);
+    expect(close!.x + close!.width).toBeLessThanOrEqual(384);
+    await e.shot(widget, "card-with-one-more");
+    await card.getByRole("button", { name: "Close" }).click();
+    await card.filter({ hasText: "Water the plants." }).waitFor();
+    await waitFor("no sign on the last card", async () => ((await card.getByText(/ more$/).count()) === 0 ? true : undefined));
   }, T);
 });
 

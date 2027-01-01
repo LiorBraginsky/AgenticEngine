@@ -11,7 +11,7 @@ import { VOICE_PARTS } from "./page.js";
 
 export const HELPER = { id: "ear-helper", label: "Ear helper", sizeMb: 10, license: "MIT" };
 
-export function voiceLive(api: SettingsApiDeps, extra: { openLibrary?: () => void; flush?: () => Promise<boolean>; setTimer?: (fn: () => void) => unknown; clearTimer?: () => void } = {}): VoiceLive {
+export function voiceLive(api: SettingsApiDeps, extra: { openLibrary?: () => void; openVoice?: () => void; openService?: (view: SettingsView, service: VoiceServiceView) => void; flush?: () => Promise<boolean>; setTimer?: (fn: () => void) => unknown; clearTimer?: () => void } = {}): VoiceLive {
   const live: VoiceLive = createVoiceLive({
     api,
     draw: VOICE_PARTS,
@@ -32,6 +32,7 @@ export interface OpenOptions {
   services?: VoiceServiceView[];
   voices?: VoiceServiceVoicesReply;
   sample?: unknown;
+  isDown?: boolean;
   refuseSave?: (voice: VoiceSettings) => boolean;
   answer?: (path: string, body: unknown) => Response | undefined;
 }
@@ -42,6 +43,7 @@ const pages = new Set<() => void>();
 export function closePages(): void {
   for (const close of pages) close();
   pages.clear();
+  document.querySelector("dialog")?.remove();
 }
 
 export async function openVoice(o: OpenOptions = {}) {
@@ -51,7 +53,7 @@ export async function openVoice(o: OpenOptions = {}) {
   start.settings.voice = { ...start.settings.voice, enabled: true, stt: DEFAULT_STT, tts: { default: "macos-say", languages: { en: recommendedVoice("en") } }, ...o.voice };
   const engine = revisioned(start);
   let states = o.states ?? {};
-  let up = true;
+  let up = o.isDown !== true;
   const posts: { path: string; body: unknown }[] = [];
   const gets: string[] = [];
   const modelsView = (): VoiceModelsView => ({
@@ -90,8 +92,12 @@ export async function openVoice(o: OpenOptions = {}) {
   const api: SettingsApiDeps = { fetchFn, baseUrl: "http://127.0.0.1:7777", token: "TOK", timeoutMs: 1000 };
   const timers: (() => void)[] = [];
   let opened = 0;
+  let toVoice = 0;
+  const fixed: string[] = [];
   const live = voiceLive(api, {
     openLibrary: () => { opened++; },
+    openVoice: () => { toVoice++; },
+    openService: (_view, service) => { fixed.push(service.id); },
     flush: async () => {
       await c.flush();
       return !c.unsaved();
@@ -101,14 +107,15 @@ export async function openVoice(o: OpenOptions = {}) {
   });
   const host = document.createElement("div");
   document.body.appendChild(host);
-  const c = createSettingsController({ api, root: host, voice: live });
+  const c = createSettingsController({ api, root: host, voice: live, onSaved: (settings) => live.saved(settings) });
   pages.add(() => { live.destroy(); host.remove(); });
   live.refresh();
   await c.load();
   await settle();
 
   const main = (): HTMLElement => host.querySelector<HTMLElement>('.st-page[data-tab="voice"]')!;
-  const library = (): HTMLElement => host.querySelector<HTMLElement>('.st-page[data-tab="voice-models"]')!;
+  const at = (tab: string) => (): HTMLElement => host.querySelector<HTMLElement>(`.st-page[data-tab="${tab}"]`)!;
+  const [library, listens, speaks] = [at("get-voice"), at("listens"), at("speaks")];
   const named = (name: string): HTMLElement => {
     const found = [...host.querySelectorAll<HTMLElement>("[name]")].find((n) => n.getAttribute("name") === name);
     if (found === undefined) throw new Error(`no control named ${name}`);
@@ -125,9 +132,11 @@ export async function openVoice(o: OpenOptions = {}) {
     await settle();
   };
   return {
-    host, main, library, named, click, openList, pickRow, posts, gets, timers, live, c,
+    host, main, library, listens, speaks, named, click, openList, pickRow, posts, gets, timers, live, c,
     voice: () => engine.get().voice,
     opened: () => opened,
+    toVoice: () => toVoice,
+    fixed: () => fixed,
     has: (name: string) => [...host.querySelectorAll("[name]")].some((n) => n.getAttribute("name") === name),
     load: (key: string) => host.querySelector<HTMLElement>(`[data-of="${key}"]`),
     set: (next: Record<string, ModelState>) => { states = next; },

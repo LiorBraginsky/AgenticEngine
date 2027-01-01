@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import type { VoiceServiceView } from "@agentic/contracts";
+import { pointsIn } from "../ui/tooltip/tooltip.test-util.js";
 import { revisioned } from "./fixtures.test-util.js";
 import type { BrowseModels } from "./one-key-row.js";
 import { EARS_ONLY, modelsView, NORTH, service, TALKING, viewWith } from "./one-key.test-util.js";
@@ -42,7 +43,16 @@ async function openRow({ browse, view = viewWith(), services = [service()], stat
     text: () => box().textContent,
     line: () => box().querySelector('[data-note="sent"]')?.textContent,
     part: (id: string) => box().querySelector<HTMLElement>(`[data-part="${id}"]`),
-    changes: () => [...box().querySelectorAll('[data-note="changes"] > *')].map((n) => n.textContent),
+    short: (id: string) => box().querySelector(`[data-part="${id}"] .field-text > .hint`)?.textContent,
+    full: (id: string) => pointsIn(box().querySelector(`[data-part="${id}"]`))[0]?.text,
+    moves: () => pointsIn(box().querySelector('[data-note="moves"]')).map((x) => x.text),
+    gets: () => {
+      m.went.length = 0;
+      m.card("service").querySelector<HTMLElement>(`[name="sent ${NORTH}"]`)!.click();
+      const said = [...m.card("service-data").querySelectorAll(".hint")].map((n) => n.textContent);
+      m.open(NORTH);
+      return said;
+    },
     async press(name: string) {
       const node = find(name);
       if (node === undefined) throw new Error(`no control ${name}`);
@@ -68,7 +78,7 @@ test("the page of a service lists what it can do, all of it at once; turning a p
   await p.press("one-key speaks");
   expect([p.find("one-key-apply")?.textContent, document.activeElement === p.find("one-key speaks")]).toEqual(["Use Northwind for these 2", true]);
   for (const part of ["thinks", "listens"]) await p.press(`one-key ${part}`);
-  expect([p.find("one-key-apply"), p.line(), p.changes()]).toStrictEqual([undefined, "Nothing is switched on, so nothing goes anywhere.", []]);
+  expect([p.find("one-key-apply"), p.line(), p.moves()]).toStrictEqual([undefined, "Nothing is switched on, so nothing goes anywhere.", []]);
   expect(p.engine.puts).toEqual([]);
 });
 
@@ -78,7 +88,7 @@ test("a service that has no voice lists only what it can do", async () => {
   await tick();
   expect([...p.box().querySelectorAll<HTMLElement>("[data-part] .field-label")].map((n) => n.textContent)).toEqual(["Thinks", "Remembers"]);
   expect([p.find("one-key-apply"), p.box().querySelector('[role="switch"]')]).toStrictEqual([undefined, null]);
-  expect(p.part("thinks")?.querySelector(".hint")?.textContent).toContain("does this already");
+  expect(p.full("thinks")).toContain("does this already");
 });
 
 test("before the press the page names every setting that will change, what is sent and the data terms", async () => {
@@ -90,15 +100,16 @@ test("before the press the page names every setting that will change, what is se
   expect(p.find("one-key uk")?.getAttribute("aria-label")).toBe("Speaks Ukrainian: Northwind's voice Ada");
   expect(p.line()).toBe(ON_OFFER);
   const now = "claude-sonnet-4-6";
-  expect(p.changes().slice(0, 5)).toEqual([
-    "What will change", "Voice setup moves from Easy to Cloud.", `Memory stays with ${now}. Its setting changes from Same as talking to ${now}.`, "North Big joins My models.", "What will be sent",
-  ]);
-  expect(p.changes()[5]).toStartWith("With your messages go your rules, what Engine remembers about you");
-  expect(p.changes().at(-1)).toBe("Northwind keeps recordings for 9 days. Northwind data terms");
-  expect(p.box().querySelector('[data-note="changes"]')!.compareDocumentPosition(p.find("one-key-apply")!) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+  expect(p.moves()).toEqual(["Voice setup moves from Easy to Cloud.", `Memory stays with ${now}. Its setting changes from Same as talking to ${now}.`, "North Big joins My models."]);
+  expect(p.box().querySelector('[data-note="moves"] .hint')?.textContent).toBe("This turns Easy off");
+  expect(p.gets().some((x) => x.startsWith("With your messages go your rules, what Engine remembers about you"))).toBe(true);
+  expect(p.gets().at(-1)).toBe("Northwind keeps recordings for 9 days. Northwind data terms");
+  expect(p.box().querySelector('[data-note="moves"]')!.compareDocumentPosition(p.find("one-key-apply")!) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
   await p.press("one-key thinks");
-  expect(p.changes().slice(0, 3)).toEqual(["What will change", "Voice setup moves from Easy to Cloud.", "What will be sent"]);
-  await p.press("terms Northwind");
+  expect(p.moves()).toEqual(["Voice setup moves from Easy to Cloud."]);
+  p.m.card("service").querySelector<HTMLElement>(`[name="sent ${NORTH}"]`)!.click();
+  p.m.card("service-data").querySelector<HTMLElement>('[name="terms Northwind"]')!.click();
+  await tick();
   expect(p.posts.map((x) => x.body)).toEqual([{ url: "https://north.invalid/data" }]);
 });
 
@@ -157,13 +168,13 @@ test("a refused save and settings that changed meanwhile change nothing, and the
 
 test("a stand-in picked in the list is saved with the yes and downloaded only after it", async () => {
   const p = await openRow({ services: [EARS_ONLY], states: { "holos-uk": { state: "missing", bytes: 0 }, pokka: { state: "missing", bytes: 0 } } });
-  expect(p.part("speaks")?.querySelector(".hint")?.textContent).toBe("Northwind can't speak, so this does. 497 MB to download.");
+  expect([p.short("speaks"), p.full("speaks")]).toEqual(["Can't speak. 497 MB to download", "Northwind can't speak, so this does. 497 MB to download."]);
   await p.press("one-key speaks");
   const zonos = [...document.querySelectorAll<HTMLElement>('.dd-panel[data-open] [role="option"]')].find((n) => n.textContent.includes("ZONOS3"))!;
   zonos.click();
   await tick();
   expect(document.activeElement).toBe(p.find("one-key speaks")!);
-  expect(p.part("speaks")?.querySelector(".hint")?.textContent).toBe("Northwind can't speak, so this does. In Voice, Manual will use it too.");
+  expect(p.full("speaks")).toBe("Northwind can't speak, so this does. In Voice, Manual will use it too.");
   await p.press("one-key speaks");
   [...document.querySelectorAll<HTMLElement>('.dd-panel[data-open] [role="option"]')].find((n) => n.textContent.includes("Pokka"))!.click();
   await tick();
@@ -288,4 +299,26 @@ test("a save that never arrived is still called not saved", async () => {
   expect(p.box().querySelector('[data-note="one-key-failed"]')?.textContent).toStartWith("Not saved.");
   expect(p.find("one-key-back")).toBeUndefined();
   expect(p.engine.get().voice.mode).toBe("easy");
+});
+
+test("while a download runs, the rows it does not change stay where they are, with their explanation open and their focus", async () => {
+  const states: Record<string, ModelState> = { pokka: { state: "downloading", bytes: 1e6 } as ModelState };
+  const p = await openRow({ states, view: viewWith({ mode: "cloud", cloud: { services: ["north"], hear: { service: "north" } } }) });
+  const row = p.part("thinks")!;
+  const sign = row.querySelector<HTMLElement>(".ds-tip-sign")!;
+  sign.focus();
+  sign.click();
+  const gone: Node[] = [];
+  const watch = new window.MutationObserver((all) => { for (const { removedNodes } of all) gone.push(...removedNodes); });
+  watch.observe(p.m.root, { childList: true, subtree: true });
+  const before = p.text();
+  states["pokka"] = { state: "missing", bytes: 0 };
+  p.oneKey.recheck();
+  await tick();
+  watch.disconnect();
+  expect(p.text()).not.toBe(before);
+  expect(gone.filter((n) => n.contains(sign)).length).toBe(0);
+  expect([p.part("thinks") === row, document.activeElement === sign, sign.getAttribute("aria-expanded")]).toEqual([true, true, "true"]);
+  await p.press("one-key thinks");
+  expect([p.part("thinks") === row, (p.find("one-key thinks") as HTMLInputElement).checked]).toEqual([false, false]);
 });

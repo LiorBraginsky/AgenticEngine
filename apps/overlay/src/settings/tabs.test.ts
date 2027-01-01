@@ -147,20 +147,20 @@ test("Limits opens inside Spending: the sidebar shows Spending, and Back leads t
   expect([tabs.current(), left]).toEqual(["spending", ["limits"]]);
 });
 
-test("All voice models opened from a service goes back to that service, and from anywhere else to Voice and language", () => {
+test("Get more voice models opened from a service goes back to that service, and from Voice and language there, and from the search to Models", () => {
   const { main, side, keys } = page();
   const back = document.createElement("button");
   const show = mountTitle(document.createElement("h1"), back, (id) => tabs.select(id));
   const tabs = mountTabs(side, main, { keyTarget: keys as unknown as Window, onChange: show });
   const wayBack = (from: PageId): string => {
     tabs.select(from, from === "service" ? { id: "north", label: "Northwind" } : undefined);
-    tabs.select("voice-models");
-    tabs.select("voice-models");
+    tabs.select("get-voice");
+    tabs.select("get-voice");
     const said = back.textContent ?? "";
     back.click();
     return `${said} ${tabs.current()}`;
   };
-  expect([wayBack("service"), wayBack("voice"), wayBack("general")]).toEqual(["Northwind service", "Voice and language voice", "Voice and language voice"]);
+  expect([wayBack("service"), wayBack("voice"), wayBack("general")]).toEqual(["Northwind service", "Voice and language voice", "Models models"]);
 });
 
 test("a page about one service is named after it, changes with the service, and each Back leads one step up the way it was opened", () => {
@@ -188,9 +188,25 @@ test("a page about one service is named after it, changes with the service, and 
   expect(opened).toEqual(["general", "models", "service north", "service lark", "service-key lark", "service lark", "models"]);
   tabs.select("connect");
   tabs.select("service", north);
-  tabs.select("voice-models");
-  expect(ways()).toEqual(["All voice models < Northwind", "Northwind < Connect a service", "Connect a service < Models"]);
+  tabs.select("get-voice");
+  expect(ways()).toEqual(["Get more voice models < Northwind", "Northwind < Connect a service", "Connect a service < Models"]);
   expect(item(side, "models").getAttribute("aria-current")).toBe("page");
+});
+
+test("Get more models goes back to the page it was opened from: Thinks, On this Mac or, from the search, Models", () => {
+  const { main, side, keys } = page();
+  const back = document.createElement("button");
+  const show = mountTitle(document.createElement("h1"), back, (id) => tabs.select(id));
+  const tabs = mountTabs(side, main, { keyTarget: keys as unknown as Window, onChange: show });
+  const wayBack = (from: PageId): string[] => {
+    tabs.select("models");
+    tabs.select(from, from === "service" ? { id: "local", label: "On this Mac" } : undefined);
+    tabs.select("get-models");
+    const said = back.textContent ?? "";
+    back.click();
+    return [said, tabs.current()];
+  };
+  expect([wayBack("thinks"), wayBack("service"), wayBack("look")]).toEqual([["Thinks", "thinks"], ["On this Mac", "service"], ["Models", "models"]]);
 });
 
 test("a remembered page opens first; an id from before the pages were regrouped opens the page that holds its settings now", () => {
@@ -205,7 +221,7 @@ test("a remembered page opens first; an id from before the pages were regrouped 
 
 test("page ids are unique", () => {
   expect(new Set(PAGE_IDS).size).toBe(PAGE_IDS.length);
-  expect(PAGE_IDS.length).toBe(TABS.length + 10);
+  expect(PAGE_IDS.length).toBe(TABS.length + 15);
 });
 
 test("settings.css shows one page at a time, for every page", () => {

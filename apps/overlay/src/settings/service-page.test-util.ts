@@ -28,7 +28,7 @@ export interface ModelsHarness {
 
 export const tick = async (): Promise<void> => { for (let i = 0; i < 120; i++) await Promise.resolve(); };
 
-export async function openModels(api: SettingsApiDeps, { browse, voice, proactive, managesMac = false, isOpen = true }: { browse?: BrowseModels; voice?: SettingsControllerDeps["voice"]; proactive?: SettingsControllerDeps["proactive"]; managesMac?: boolean | (() => boolean); isOpen?: boolean } = {}): Promise<ModelsHarness> {
+export async function openModels(api: SettingsApiDeps, { browse, voice, proactive, isOpen = true }: { browse?: BrowseModels; voice?: SettingsControllerDeps["voice"]; proactive?: SettingsControllerDeps["proactive"]; isOpen?: boolean } = {}): Promise<ModelsHarness> {
   const root = document.createElement("main");
   document.body.append(root);
   const went: string[] = [];
@@ -38,7 +38,7 @@ export async function openModels(api: SettingsApiDeps, { browse, voice, proactiv
   const macModels = document.createElement("section");
   const retention = watchRetention(api);
   const oneKey = createOneKey({ api, onModels: () => undefined, onChange: tell, onSaved: () => controller.load() });
-  const page = createServicePage({ api, oneKey, retention, macModels, managesMac: () => (typeof managesMac === "function" ? managesMac() : managesMac), open: go, onKeys: (keys) => controller.seeKeys(keys), onSaved: () => { void controller.load(); } });
+  const page = createServicePage({ api, oneKey, retention, macModels, open: go, onKeys: (keys) => controller.seeKeys(keys), onSaved: () => { void controller.load(); } });
   const deps = { known: oneKey.known, open: go, reveal: (id: string) => { went.push(id); } };
   const connectList = createConnectList(deps);
   const list = createServicesList({ ...deps, mac: () => NOTHING_HERE, troubleOf: (provider) => retention.stateOf(provider).trouble?.kind });
@@ -50,9 +50,9 @@ export async function openModels(api: SettingsApiDeps, { browse, voice, proactiv
 
   function go(to: PageId, item?: PageItem): void {
     went.push(item === undefined ? to : `${to} ${item.id}${to === "service" ? "" : ` ${item.label}`}`);
-    for (const part of ["service", "service-key"] as const) if (part !== to) page.leave(part);
+    for (const part of ["service", "service-key", "service-data"] as const) if (part !== to) page.leave(part);
     at = to;
-    if (to === "service" || to === "service-key") page.open(to, item);
+    if (to === "service" || to === "service-key" || to === "service-data") page.open(to, item);
   }
 
   const controller = createSettingsController({
@@ -65,6 +65,7 @@ export async function openModels(api: SettingsApiDeps, { browse, voice, proactiv
       show(part, next, cb) {
         view = next;
         if (part === "connect") return connectList(next);
+        if (part === "thinks" || part === "get-models") return [];
         if (part !== "models") return [page.show(part, next, cb)];
         retention.seen(next);
         return [list.draw(next)];

@@ -123,7 +123,7 @@ export function mountAnswersNow(el: HTMLElement, { onPress, onFix, serviceOf: se
       label: JOB_NAMES[job], name, lead: service === undefined ? icon(JOB_ICONS[job], MARK) : serviceMark(service, MARK),
       ...(place === undefined ? {} : { aside: place }), ...(problem === undefined ? {} : { problem }), ...(fix === undefined ? {} : { fix: FIX_TEXT[fix] }),
       onClick: () => (fix === undefined ? onPress(job) : onFix(fix, at)),
-      attrs: { name: `now ${job}`, ...(fix === undefined ? {} : { "data-fix": fix }) },
+      attrs: { name: `now ${job}`, "data-item": `job ${job}`, ...(fix === undefined ? {} : { "data-fix": fix }) },
     });
     row.dataset["job"] = job;
     row.dataset["ok"] = String(problem === undefined);
@@ -131,7 +131,7 @@ export function mountAnswersNow(el: HTMLElement, { onPress, onFix, serviceOf: se
     if (had === undefined) el.append(row);
     else had.row.replaceWith(row);
     shown.set(job, { key, row });
-    if (isFocused) (row.matches("button") ? row : row.querySelector("button"))?.focus();
+    if (isFocused) (row.matches("button") ? row : row.querySelector("button"))?.focus({ preventScroll: true });
   }
 
   const speechOf = ({ name, model, isMixed, problem }: SpeechNow): JobNow => {

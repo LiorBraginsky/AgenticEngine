@@ -1,4 +1,5 @@
 import { applyTheme, button, dsRoot, el, group, keycaps, row, sidebar, status, textField, toggle, type Theme } from "./ds.js";
+import { ask } from "./ask/ask.js";
 import { barChart } from "./bar-chart/bar-chart.js";
 import { dimLine } from "./dim-line/dim-line.js";
 import { disclosure } from "./disclosure/disclosure.js";
@@ -10,6 +11,7 @@ import { longText } from "./long-text/long-text.js";
 import { notification } from "./notification/notification.js";
 import { showPageTitle } from "./page-title/page-title.js";
 import { pressRow } from "./press-row/press-row.js";
+import { tooltip } from "./tooltip/tooltip.js";
 
 const SECTIONS = [
   { id: "general", label: "General", icon: "gear" },
@@ -95,7 +97,9 @@ function servicePage(): HTMLElement {
   showPageTitle(title, "Studio", letterMark("Studio", 34));
   const nothing = (): void => undefined;
   const rows = h("div", "", { padding: "20px 32px" });
-  rows.append(title, pressRow({ look: "door", title: "Studio", sub: "Thinks", lead: letterMark("Studio", 22) }), pressRow({ look: "door", title: "On this Mac", sub: status("Key refused", "warn"), lead: icon("laptop", 22) }));
+  const name = tooltip(el("span", "ds-row-label", ["Free tier"]), { about: "the free tier", points: [{ title: "Free tier", text: "The service may read what you send." }, { title: "With billing on", text: "It does not." }] });
+  const explained = el("div", "ds-row", [el("span", "ds-row-text", [name, el("span", "ds-row-sub", ["People may read what you send"])])]);
+  rows.append(title, explained, pressRow({ look: "door", title: "Studio", sub: "Thinks", lead: letterMark("Studio", 22) }), pressRow({ look: "door", title: "On this Mac", sub: status("Key refused", "warn"), lead: icon("laptop", 22) }));
   page.append(jobBand("What does what now", [
     jobRow({ label: "Thinks", name: "Claude Haiku 5.5", lead: letterMark("Studio", 34), problem: "The key was refused", fix: "Change key", onClick: nothing }),
     jobRow({ label: "Listens", name: "Dictation", lead: icon("laptop", 34), aside: "On this Mac", onClick: nothing }),
@@ -133,7 +137,7 @@ export function mountDsGallery(root: HTMLElement, theme: Theme): void {
     ]),
     h("div", "", { display: "flex", gap: "8px", justifyContent: "flex-end" }),
   );
-  main.lastElementChild?.append(button("Test connection"), button("Get a key", { kind: "primary" }));
+  main.lastElementChild?.append(button("Delete a model", { kind: "danger", onClick: () => { ask({ title: "Delete Studio Ears?", text: "Engine will not hear you until you download it again. This frees 1.6 GB.", yes: "Delete", onYes: () => undefined }); } }), button("Test connection"), button("Get a key", { kind: "primary" }));
   win.append(nav.el, main);
 
   const glass = dsRoot("glass");

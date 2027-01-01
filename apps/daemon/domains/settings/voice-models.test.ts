@@ -494,11 +494,14 @@ test("a download cut short by another choice goes on once the model is needed ag
   lib.request("kokoro-en");
   await until(() => d.calls.length === 1);
   expect(lib.choicesChanged(["kokoro-en", "holos-uk"], [])).toEqual([]);
-  expect(lib.state("kokoro-en").state).toBe("missing");
+  expect(lib.state("kokoro-en")).toMatchObject({ state: "missing", isCutShort: true });
+  expect(lib.state("holos-uk")).toEqual({ state: "missing", bytes: 0 });
   expect(lib.choicesChanged([], ["kokoro-en", "holos-uk"])).toEqual(["kokoro-en"]);
   await until(() => d.calls.length === 2);
   expect(lib.state("kokoro-en").state).toBe("downloading");
   expect(lib.state("holos-uk").state).toBe("missing");
+  lib.stop("kokoro-en");
+  expect(lib.state("kokoro-en")).toEqual({ state: "missing", bytes: 0 });
   await lib.close();
 });
 

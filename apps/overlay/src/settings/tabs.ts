@@ -99,10 +99,10 @@ export function mountTitle(title: HTMLElement, back: HTMLButtonElement, open: (i
     if (up !== undefined && at !== undefined) open(up, at);
   });
   return (id, from, item) => {
-    const { label, inside, alsoFrom } = pageInfo(id);
+    const { label, inside, alsoFrom = [] } = pageInfo(id);
     shown.set(id, item?.label ?? label);
     showPageTitle(title, item?.label ?? label, item?.mark?.());
-    if (id !== from && (ups.get(from) !== id || !ups.has(id))) ups.set(id, from === alsoFrom ? alsoFrom : inside);
+    if (id !== from && (ups.get(from) !== id || !ups.has(id))) ups.set(id, alsoFrom.includes(from) ? from : inside);
     up = ups.get(id);
     at = isInner(id) ? id : undefined;
     back.hidden = inside === undefined;

@@ -23,16 +23,15 @@ export interface WhoPanel {
 }
 
 const VENDORS: Record<string, string> = {
-  anthropic: "Anthropic",
-  openai: "OpenAI",
-  google: "Google",
+  anthropic: "Claude",
+  openai: "ChatGPT",
   chatgpt: "ChatGPT plan",
   "openai-compat": "local / custom server",
 };
 
 export function vendorName(vendor: string, providers: Providers = []): string {
   const entry = providers.find((p) => p.vendor === vendor);
-  return VENDORS[vendor] ?? entry?.name ?? entry?.label ?? vendor;
+  return entry?.name ?? VENDORS[vendor] ?? entry?.label ?? vendor;
 }
 
 export function brainLabel(ref: string | null, providers?: Providers): string {

@@ -32,7 +32,7 @@ function createMemory(ctx: PageContext): Memory {
     url: `${api.baseUrl}${pathOf("memory.threads")}`,
     token: api.token,
     onState: (state) => {
-      if (state !== seen) background(ctx.controller().load(), "settings");
+      if (state !== seen) background(ctx.controller().follow(), "settings");
       seen = state;
       sections.onLivenessState(state);
     },

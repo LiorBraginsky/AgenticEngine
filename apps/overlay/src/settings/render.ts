@@ -1,5 +1,5 @@
 import { button } from "../ui/index.js";
-import { h, section } from "./dom.js";
+import { h, put, section } from "./dom.js";
 import { PAGE_IDS, type PageId } from "./page-list.js";
 import { PAGES } from "./pages/index.js";
 import type { EngineSettings, SettingsView } from "./types.js";
@@ -59,10 +59,10 @@ export function pageHost(root: HTMLElement, id: PageId): HTMLElement {
 }
 
 export function render(root: HTMLElement, view: SettingsView | null, draft: EngineSettings | null, ui: UiState, cb: Callbacks): void {
-  const put = (host: Element | null, cards: readonly (HTMLElement | null)[]): void => host?.replaceChildren(...cards.filter((c) => c !== null));
+  const show = (host: Element | null, cards: readonly (HTMLElement | null)[]): void => { if (host !== null) put(host, cards.filter((c) => c !== null)); };
   for (const id of PAGE_IDS) {
-    put(pageHost(root, id).querySelector(`[data-cards="${id}"]`), view && draft ? (PAGES[id].cards?.(view, draft, ui, cb) ?? []) : []);
+    show(pageHost(root, id).querySelector(`[data-cards="${id}"]`), view && draft ? (PAGES[id].cards?.(view, draft, ui, cb) ?? []) : []);
   }
-  put(root.querySelector('[data-cards="status"]'), [statusSection(view, ui)]);
+  show(root.querySelector('[data-cards="status"]'), [statusSection(view, ui)]);
   updateToast(root, ui, cb);
 }

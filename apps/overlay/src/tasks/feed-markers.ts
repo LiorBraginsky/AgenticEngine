@@ -2,13 +2,13 @@ import type { TaskRow } from "@agentic/contracts";
 import { isNews, type FeedMarker, type FeedMarkers } from "../conversation/feed-markers.js";
 import type { TasksApi } from "./api.js";
 import { taskFiles } from "./task-files.js";
-import { cardWords, lineOf, lineText } from "./words.js";
+import { cardWords, endedText, lineOf, lineText, lookOf } from "./words.js";
 
 export const markerKey = (taskId: string): string => `task-${taskId}`;
 
 function lineInFeed(task: TaskRow): string {
   switch (task.status) {
-    case "done": return "Ready";
+    case "done": return endedText(task, "Ready");
     case "waiting": return `Needs your answer${task.card === null ? "" : `: ${cardWords(task.card.ask, task.card.answers, "auto").title}`}`;
     default: return lineOf(task);
   }
@@ -35,6 +35,7 @@ export function taskMarkers(api: Pick<TasksApi, "load" | "view" | "openFile">, o
         startedAt: task.createdAt,
         task: {
           status: task.status,
+          look: lookOf(task),
           line: lineInFeed(task),
           open: () => open(task.id),
           ...(files.has(task.id) ? { file: { ...files.get(task.id)!, open: () => api.openFile(task.id) } } : {}),

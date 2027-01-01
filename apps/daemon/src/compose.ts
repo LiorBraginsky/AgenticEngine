@@ -514,6 +514,8 @@ export function startDaemon(
       memoryActionsActive: () => memoryActionsActive,
     }),
   });
+  engineModels.dropForgottenParts();
+  voiceModels.dropForgottenParts([...voiceModelsNeeded(settingsStore.get()), VOICE_PRINTS.id]);
   if (server.port !== undefined) boundPort = server.port;
   const dayRecords = store.periodRecords && new DayRecords({
     records: store.periodRecords,

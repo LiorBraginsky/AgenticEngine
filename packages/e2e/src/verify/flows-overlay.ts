@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { openDb } from "@agentic/kernel";
+import { hostPlatform, openDb } from "@agentic/kernel";
 import type { Page } from "playwright-core";
 import { settled, type Engine } from "../harness.js";
 import { micShim, pcmToBase64 } from "../mic-shim.js";
@@ -130,7 +130,8 @@ export async function f2Onboarding(run: Run, ctx: FlowCtx): Promise<void> {
     const stored = await engineApi<{ status: { keys: { name: string; state: string }[] } }>(h.engine, "POST", "/settings/key", { provider: endpointKey.provider, value: ["test", "verify", "not-a-real-key"].join("-") });
     const state = stored.body?.status?.keys.find((k) => k.name === endpointKey.name)?.state;
     ctx.json("key-store-reply-states.json", { status: stored.status, keys: stored.body?.status?.keys.map((k) => ({ name: k.name, state: k.state })) });
-    ctx.check("POST /settings/key stores it in the (fake) Keychain: its state reads back present", stored.status === 200 && state === "present", { status: stored.status, state });
+    if (hostPlatform() === "darwin") ctx.check("POST /settings/key stores it in the (fake) Keychain: its state reads back present", stored.status === 200 && state === "present", { status: stored.status, state });
+    else ctx.check("POST /settings/key stores nothing here: there is no Keychain off macOS, so storing a key is NOT proven by this run (404)", stored.status === 404, stored.status);
     await ctx.shot(main, "8-palette-after-onboarding");
   });
 }

@@ -13,7 +13,7 @@ A model key typed into Settings is stored in the Keychain and never written to d
 - `F2.voice-on`: Continue on the language step turns voice on, and the microphone stays closed.
 - `F2.shortcuts`: one step shows both shortcuts and asks for no main way.
 - `F2.nothing-implied`: the thinking step picks no model for the user.
-- `F2.key`: a key for a custom https model server is stored, and its state reads `present`. On disk it exists only in the Keychain (the fake one here).
+- `F2.key`: a key for a custom https model server is stored, and its state reads `present`. On disk it exists only in the Keychain (the fake one here). Provable on macOS only: elsewhere the daemon has no Keychain and answers 404.
 - `F2.model-download` (manual): picking a model in onboarding and downloading it.
 
 ## How to get to it (user POV)

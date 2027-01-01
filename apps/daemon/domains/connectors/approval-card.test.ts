@@ -201,3 +201,20 @@ test("presses meant for the card before never answer a new card, until they paus
   c.$("deny").click();
   expect(calls()).toEqual(["deny"]);
 });
+
+test("a press that began before the pause was over answers nothing, however late it is let go", async () => {
+  for (const begin of ["pointerdown", "keydown"]) {
+    const c = loadCard();
+    await initialized(c);
+    const allow = c.win.document.getElementById("allow")!;
+    const press = (): unknown => allow.dispatchEvent(begin === "keydown" ? new c.win.KeyboardEvent(begin, { key: " ", bubbles: true }) : new c.win.Event(begin, { bubbles: true }));
+    press();
+    await pressable(c);
+    allow.click();
+    await pressable(c);
+    expect(c.posted.some((m) => m.method === "tools/call")).toBe(false);
+    press();
+    allow.click();
+    expect(c.posted.some((m) => m.method === "tools/call")).toBe(true);
+  }
+});

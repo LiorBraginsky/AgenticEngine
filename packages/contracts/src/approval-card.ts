@@ -91,7 +91,7 @@ export const APPROVAL_CARD_HTML = `<!doctype html>
 <script>
 (function () {
   "use strict";
-  var nextId = 1, waiting = {}, approvalId = null, busy = false, pause = null;
+  var nextId = 1, waiting = {}, approvalId = null, busy = false, pause = null, early = false;
   var LOOK = ${JSON.stringify({ ...CARD_COLORS, ...CARD_SIZES })};
   var el = function (id) { return document.getElementById(id); };
   var buttons = ["allow", "always", "deny"];
@@ -170,7 +170,7 @@ export const APPROVAL_CARD_HTML = `<!doctype html>
   }
   function answer(tool) {
     if (busy || approvalId === null) return;
-    if (pause !== null) { settle(); return; }
+    if (pause !== null || early) { early = false; settle(); return; }
     busy = true;
     el("allow").disabled = true;
     el("always").disabled = true;
@@ -187,6 +187,8 @@ export const APPROVAL_CARD_HTML = `<!doctype html>
     });
   }
   setTheme({ theme: window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light" });
+  el("btns").addEventListener("pointerdown", function () { early = pause !== null; });
+  el("btns").addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") early = pause !== null || (e.repeat && early); });
   el("allow").addEventListener("click", function () { answer("approve"); });
   el("deny").addEventListener("click", function () { answer("deny"); });
   el("always").addEventListener("click", function () { answer("approve_always"); });

@@ -127,9 +127,34 @@ describe("what a permission covers", () => {
     expect(verdictOf(act.command(DEMO, true), "auto", [], [{ ...replaced, internet: true }, grant(`${DEMO}/sub`)])).toBe(FOLDER);
   });
 
-  test("a denied card gives nothing", () => {
-    expect(verdictOf(act.read(`${DEMO}/a`), "auto", [past.answered({ kind: "folder", path: DEMO, cloud: false }, folderAt(DEMO), "deny")])).toBe(FOLDER);
-    expect(verdictOf(act.write(report), "auto", [past.answered(file(report), reportScope, "deny")])).toBe(FILE);
+  test("a denied card gives nothing, also after a new message", () => {
+    expect(verdictOf(act.read(`${DEMO}/a`), "auto", [past.answered({ kind: "folder", path: DEMO, cloud: false }, folderAt(DEMO), "deny"), past.person()])).toBe(FOLDER);
+    expect(verdictOf(act.write(report), "auto", [past.answered(file(report), reportScope, "deny"), past.person()])).toBe(FILE);
+  });
+
+  test("after Deny the task asks for that folder no more, in no way, until the person writes to it", () => {
+    const DENIED = "refuse denied";
+    const Documents = `${HOME}/Documents`;
+    const noFile = past.answered(file(report), reportScope, "deny");
+    const noFolder = past.answered({ kind: "folder", path: DEMO, cloud: false }, folderAt(DEMO), "deny");
+    for (const action of [act.list(Documents), act.write(report), act.write(`${Documents}/other.md`), act.read(`${Documents}/sub/a`), act.command(Documents)]) {
+      for (const mode of ["manual", "auto"] as const) expect(verdictOf(action, mode, [past.person(), noFile])).toBe(DENIED);
+      expect(verdictOf(action, "bypass", [past.person(), noFile])).toBe("run");
+      expect(verdictOf(action, "auto", [noFile], [grant(Documents)])).toBe("run");
+      expect(verdictOf(action, "auto", [noFile, past.person()])).toStartWith("ask ");
+      expect(verdictOf(action, "auto", [noFile, { ...past.person(), answer: "deny" }])).toBe(DENIED);
+      expect(verdictOf(action, "auto", [noFile, { ...past.person(), status: "queued" }])).toBe(DENIED);
+    }
+    expect(verdictOf(act.list(DEMO), "auto", [past.answered({ kind: "folder", path: `${DEMO}/sub`, cloud: false }, folderAt(`${DEMO}/sub`), "deny")])).toBe(DENIED);
+    expect(verdictOf(act.write(`${DEMO}/r.md`, "create"), "auto", [noFolder])).toBe(DENIED);
+  });
+
+  test("Deny for one folder says nothing about another, nor about a file beside it", () => {
+    const noFolder = past.answered({ kind: "folder", path: DEMO, cloud: false }, folderAt(DEMO), "deny");
+    expect([verdictOf(act.write(report), "auto", [noFolder]), verdictOf(act.list(`${HOME}/demo2`), "auto", [noFolder])]).toStrictEqual([FILE, FOLDER]);
+    expect(verdictOf(act.write(`${HOME}/r.md`, "create"), "auto", [noFolder])).toBe("ask file: deny/once");
+    const inHome = past.answered(file(`${HOME}/r.md`), { path: `${HOME}/r.md`, ino: folderAt(HOME).ino }, "deny");
+    expect([verdictOf(act.list(DEMO), "auto", [inHome]), verdictOf(act.write(`${HOME}/s.md`, "create"), "auto", [inHome])]).toStrictEqual([FOLDER, "refuse denied"]);
   });
 
   test("a file permission lets the task change that file again and nothing else", () => {

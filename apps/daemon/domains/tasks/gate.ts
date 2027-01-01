@@ -131,7 +131,7 @@ export class Gate {
     const unchanged = answered && saved !== undefined && step.askHash === hashOf(step, prepared.target, saved);
     const answer = step.answer === "once" && !unchanged ? null : step.answer;
     const decision = decide(prepared.action, mode(), this.situation(step, answer));
-    if (decision.do === "refuse") return this.refuse(step, REFUSALS[decision.why], now);
+    if (decision.do === "refuse") return this.refuse(step, REFUSALS[decision.why], now, decision.why === "denied");
     if (decision.do === "ask") {
       const { ask, answers, scope, connectorId } = decision;
       const given = saved === undefined ? [] : [...saved.given, ...ownPermission(saved, answer)];
@@ -192,12 +192,10 @@ export class Gate {
     this.setTask(step.taskId, !denied ? "working" : newTask ? "stopped" : hadResult ? "done" : "working", now);
   }
 
-  private refuse(step: TaskStep, text: string, now: number): Started {
+  private refuse(step: TaskStep, text: string, now: number, wasDenied = false): Started {
     this.finish(step, "done", text, now);
-    if (step.kind === "user") {
-      this.deps.store.db.query("UPDATE task_steps SET answer = 'deny' WHERE task_id = ? AND n = ?").run(step.taskId, step.n);
-      if (step.n === 1) this.setTask(step.taskId, "stopped", now);
-    }
+    if (step.kind === "user" || wasDenied) this.deps.store.db.query("UPDATE task_steps SET answer = 'deny' WHERE task_id = ? AND n = ?").run(step.taskId, step.n);
+    if (step.kind === "user" && step.n === 1) this.setTask(step.taskId, "stopped", now);
     return { do: "refused" };
   }
 

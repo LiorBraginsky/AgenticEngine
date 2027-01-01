@@ -1,9 +1,9 @@
 import type { MyModel } from "@agentic/contracts";
-import { icon, letterMark } from "../ui/index.js";
+import { icon, letterMark, type IconName } from "../ui/index.js";
 import { CUSTOM_ENDPOINT, isLoopbackUrl } from "./custom-server.js";
 import { keyOf, myModels, problemOf, providerOf, talkingRef } from "./my-models.js";
 import { pageInfo } from "./page-list.js";
-import { currentChoice, optionFor, setupOptions, type SetupOption } from "./provider-setup.js";
+import { currentChoice, localServersOf, optionFor, setupOptions, type SetupOption } from "./provider-setup.js";
 import { parseRef } from "./refs.js";
 import { serverOf } from "./setup-servers.js";
 import type { PageItem } from "./tabs.js";
@@ -14,12 +14,14 @@ const WAY = " · ";
 const TITLE_MARK = 34;
 export const LOCAL = "local";
 export const OWN_SERVER = "Your own server";
+const ADD_SERVER = "Add your own server";
 const PATH_DATA = /^[MmZzLlHhVvCcSsQqTtAaEe0-9 ,.+-]{1,8000}$/;
 
 export interface Service {
   name: string;
   logo?: string;
   local?: true;
+  mark?: IconName;
 }
 
 function serviceName(view: SettingsView, choice: string): string | undefined {
@@ -39,6 +41,7 @@ export function serviceOf(view: SettingsView, ref: string): Service {
 
 function drawnMark(s: Service, size: number): Element | undefined {
   if (s.local === true) return icon("laptop", size);
+  if (s.mark !== undefined) return icon(s.mark, size);
   if (s.name === OWN_SERVER) return icon("plug", size);
   if (s.logo === undefined || !PATH_DATA.test(s.logo)) return undefined;
   const svg = document.createElementNS(SVG_NS, "svg");
@@ -83,7 +86,6 @@ export function connectedBy(view: SettingsView, ref: string): string {
 export interface ServiceRow extends Service {
   id: string;
   key?: KeyStatus;
-  at: "service" | "servers";
 }
 
 export const KEY_PROBLEMS: Readonly<Record<KeyState, string | undefined>> = {
@@ -93,42 +95,71 @@ export const KEY_PROBLEMS: Readonly<Record<KeyState, string | undefined>> = {
   unavailable: "Keychain unavailable",
 };
 
-const isAddedServer = (view: SettingsView, id: string): boolean => optionFor(view, id) === undefined && Object.hasOwn(view.settings.endpoints, id.replace(/^compat:/, ""));
+const KEYED = "compat:";
+const KEYLESS = "server ";
+export const NEW_SERVER = "new-server";
+
+export function serverPageId(view: SettingsView, name: string): string {
+  if (name === CUSTOM_ENDPOINT) return CUSTOM_ENDPOINT;
+  return `${optionFor(view, KEYED + name) === undefined ? KEYED : KEYLESS}${name}`;
+}
+
+export function serverNameOf(view: SettingsView, id: string): string | undefined {
+  if (id === CUSTOM_ENDPOINT) return CUSTOM_ENDPOINT;
+  const way = [KEYED, KEYLESS].find((w) => id.startsWith(w));
+  return way === undefined || (way === KEYED && optionFor(view, id) !== undefined) ? undefined : id.slice(way.length);
+}
+
+export const isKeylessServer = (view: SettingsView, id: string): boolean => serverNameOf(view, id) !== undefined && !view.status.keys.some((k) => k.provider === id);
+
+const isServerOfService = (view: SettingsView, name: string): boolean => view.catalog.providers.some((p) => p.endpoint?.name === name && p.endpoint.baseUrl === view.settings.endpoints[name]?.baseUrl);
+const isServerOnMac = (view: SettingsView, name: string): boolean => localServersOf(view).some((l) => l.name === name) && isLoopbackUrl(view.settings.endpoints[name]?.baseUrl ?? "");
+const ownServers = (view: SettingsView): string[] => Object.keys(view.settings.endpoints).filter((name) => !isServerOfService(view, name) && !isServerOnMac(view, name));
+
+export const macServers = (view: SettingsView): { id: string; name: string; address: string }[] => Object.entries(view.settings.endpoints)
+  .filter(([name]) => isServerOnMac(view, name)).map(([name, { baseUrl }]) => ({ id: serverPageId(view, name), name: serverLabel(view, name), address: baseUrl }));
+
+const serverLabel = (view: SettingsView, name: string): string => localServersOf(view).find((l) => l.name === name)?.label ?? name;
 const keyWay = (view: SettingsView, option: SetupOption | undefined): string | undefined => option?.ways?.find((w) => view.status.keys.some((k) => k.provider === w.choice))?.choice;
+
+const serverOfRef = (view: SettingsView, ref: string): string => {
+  const name = parseRef(ref)?.endpoint ?? "";
+  return Object.hasOwn(view.settings.endpoints, name) ? serverPageId(view, name) : "";
+};
 
 export const pageOf = (view: SettingsView, { ref }: Pick<MyModel, "ref">): string => {
   const choice = currentChoice({ agent: "llm", models: { brain: ref, fast: null, memory: null } }, view.catalog.providers, view.catalog.localServers);
-  return choice === null ? (keyOf(view, ref)?.provider ?? "") : (keyWay(view, optionFor(view, choice)) ?? choice);
+  return choice === null ? (keyOf(view, ref)?.provider ?? serverOfRef(view, ref)) : (keyWay(view, optionFor(view, choice)) ?? choice);
 };
 
 export function serviceAt(view: SettingsView, id: string): Service {
   if (id === LOCAL) return { name: "On this Mac", local: true };
   if (id === CUSTOM_ENDPOINT) return { name: OWN_SERVER };
+  if (id === NEW_SERVER) return { name: ADD_SERVER, mark: "plug" };
   const option = optionFor(view, id);
-  const name = option?.name ?? view.status.keys.find((k) => k.provider === id)?.label ?? id;
+  const name = option?.name ?? view.status.keys.find((k) => k.provider === id)?.label ?? serverLabel(view, serverNameOf(view, id) ?? id);
   return { name, ...(option?.logo !== undefined ? { logo: option.logo } : {}) };
 }
 
-export function serviceItem(view: SettingsView, id: string): PageItem {
-  const service = serviceAt(view, id);
-  return { id, label: service.name, mark: () => serviceMark(service, TITLE_MARK) };
-}
+export const itemOf = (id: string, service: Service): PageItem => ({ id, label: service.name, mark: () => serviceMark(service, TITLE_MARK) });
+export const serviceItem = (view: SettingsView, id: string, service = serviceAt(view, id)): PageItem => itemOf(id, service);
 
-export const sentItem = (view: SettingsView, id: string): PageItem => ({ ...serviceItem(view, id), label: `What ${serviceAt(view, id).name} gets` });
-export const keyItem = (view: SettingsView, id: string): PageItem => ({ ...serviceItem(view, id), label: pageInfo("service-key").label });
+export const sentItem = (view: SettingsView, id: string, service = serviceAt(view, id)): PageItem => ({ ...serviceItem(view, id, service), label: `What ${service.name} gets` });
+export const keyItem = (view: SettingsView, id: string, service = serviceAt(view, id)): PageItem => ({ ...serviceItem(view, id, service), label: pageInfo("service-key").label });
 
 export function serviceRows(view: SettingsView): ServiceRow[] {
   const rows = new Map<string, ServiceRow>();
+  const own = ownServers(view).map((name) => serverPageId(view, name));
   for (const key of view.status.keys) {
     const id = key.provider === `compat:${CUSTOM_ENDPOINT}` ? CUSTOM_ENDPOINT : key.provider;
-    if (key.state !== "missing" || id === CUSTOM_ENDPOINT || isAddedServer(view, id)) rows.set(id, { ...serviceAt(view, id), id, key, at: "service" });
+    if (key.state !== "missing" || id === CUSTOM_ENDPOINT || own.includes(id)) rows.set(id, { ...serviceAt(view, id), id, key });
   }
   for (const row of modelRows(view)) {
     if (row.problem !== undefined || row.service.local === true) continue;
     const id = pageOf(view, row);
-    if (id === "") rows.set(`server ${row.service.name}`, { ...row.service, id, at: "servers" });
-    else if (!rows.has(id)) rows.set(id, { ...serviceAt(view, id), id, at: "service" });
+    if (id !== "" && !rows.has(id)) rows.set(id, { ...serviceAt(view, id), id });
   }
+  for (const id of own) if (!rows.has(id)) rows.set(id, { ...serviceAt(view, id), id });
   return [...rows.values()];
 }
 

@@ -11,6 +11,7 @@ export interface PageContext {
   head: HTMLElement;
   controller(): SettingsController;
   open(page: PageId, item?: PageItem): void;
+  rename(page: PageId, item: PageItem): void;
 }
 
 export interface PageHooks {

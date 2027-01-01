@@ -135,7 +135,7 @@ test("a chosen service whose key can't be used stays on both pages, marked as ch
       expect([row.getAttribute("aria-pressed"), row.querySelector(".ds-press-sub")?.textContent, page.textContent?.includes("In use")]).toEqual(["true", `Chosen. ${problem}`, false]);
       page.querySelector<HTMLElement>('[name="fix north"]')!.click();
     }
-    expect(p.fixed()).toEqual(["north", "north"]);
+    expect(p.fixed()).toEqual(["speech:north", "speech:north"]);
     expect(p.gets.some((g) => g.includes("voices?service=north"))).toBe(false);
     closePages();
   }
@@ -167,7 +167,7 @@ test("a chosen model that is not on this Mac is not in the list, but the page sa
 });
 
 test("on Easy one line says that a choice turns Easy off, no other setup says it; what will not be heard, a download and what is dropped stay in sight", async () => {
-  const easy = (p: VoicePageUnderTest): boolean => p.listens().textContent.includes("Choosing here turns Easy off");
+  const easy = (p: VoicePageUnderTest): boolean => p.listens().textContent.includes("Choosing a model turns Easy off");
   const calm = await open({ voice: { mode: "easy" } });
   expect([easy(calm), inSight(calm.listens())]).toEqual([true, []]);
   closePages();
@@ -346,7 +346,7 @@ test("a chosen service that is not in Engine's list stays on both pages with the
       expect([row?.getAttribute("aria-pressed"), row?.querySelector(".ds-press-sub")?.textContent]).toEqual(["true", "Chosen. Not in this Engine version"]);
       page.querySelector<HTMLElement>('[name="fix north"]')?.click();
     }
-    expect(p.toVoice()).toBe(2);
+    expect(p.fixed()).toEqual(["speech:north", "speech:north"]);
     closePages();
   }
   const down = await open({ isDown: true, voice: { mode: "cloud", cloud } });

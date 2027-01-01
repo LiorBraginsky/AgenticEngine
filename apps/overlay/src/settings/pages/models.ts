@@ -61,6 +61,7 @@ export const models: SettingsPage = {
       onModels: (heard) => { speech = heard.speech; band.hear(speech); },
       onChange: () => tell(),
       openThinks: () => open("thinks"),
+      openSpeaks: () => open("speaks"),
       troubleOf,
       onSaved: () => { refreshMine(); return ctx.controller().load(); },
     });
@@ -70,7 +71,7 @@ export const models: SettingsPage = {
       open("get-models", { id: place === "mac" ? "more think" : "get-models", label: pageInfo("get-models").label });
       offersFrom = undefined;
     };
-    const list = { known: oneKey.known, open, reveal: goTo };
+    const list = { known: oneKey.known, hasServices: oneKey.hasServices, stateOf: retention.stateOf, open };
     const servicesList = createServicesList({ ...list, mac: () => macUse, troubleOf });
     const installed = mountInstalledModels(macRoot, {
       api,
@@ -86,9 +87,14 @@ export const models: SettingsPage = {
       voice: () => (view === undefined ? undefined : voiceHere(oneKey.loads, view)),
     });
     const page = createServicePage({
-      api, oneKey, retention, open, macModels: macRoot,
+      api, oneKey, retention, open, rename: ctx.rename, macModels: macRoot,
       onKeys: (keys) => ctx.controller().seeKeys(keys),
       onSaved: () => { refresh(); load(); },
+      draft: () => ctx.controller().draft(),
+      flush: async () => {
+        await ctx.controller().flush();
+        return !ctx.controller().unsaved();
+      },
     });
     const openService = (id: string): void => { if (view !== undefined) open("service", serviceItem(view, id)); };
     let isKeyAsked = false;
@@ -160,6 +166,7 @@ export const models: SettingsPage = {
       watch = setInterval(recheck, RECHECK_MS);
     };
     refresh();
+    oneKey.refresh();
     const focus = (section: unknown): void => {
       if (section === "quick-setup") fixKey();
       if (section === "my-models") goTo("my-models");
@@ -198,7 +205,11 @@ export const models: SettingsPage = {
       },
       onOpen: opened,
       onLeave: unwatch,
-      onSaved() {
+      onSaved(settings) {
+        if (view !== undefined) view = { ...view, settings };
+        page.saved(settings);
+        servicesList.saved(settings);
+        drawConnect();
         refreshMine();
         oneKey.refresh();
       },

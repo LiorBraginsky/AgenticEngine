@@ -11,14 +11,13 @@ import { VOICE_PARTS } from "./page.js";
 
 export const HELPER = { id: "ear-helper", label: "Ear helper", sizeMb: 10, license: "MIT" };
 
-export function voiceLive(api: SettingsApiDeps, extra: { openLibrary?: () => void; openVoice?: () => void; openService?: (view: SettingsView, service: VoiceServiceView) => void; flush?: () => Promise<boolean>; setTimer?: (fn: () => void) => unknown; clearTimer?: () => void } = {}): VoiceLive {
+export function voiceLive(api: SettingsApiDeps, extra: { open?: (page: string) => void; openLibrary?: () => void; openVoice?: () => void; openConnect?: () => void; openService?: (page: string) => void; setTimer?: (fn: () => void) => unknown; clearTimer?: () => void } = {}): VoiceLive {
   const live: VoiceLive = createVoiceLive({
     api,
     draw: VOICE_PARTS,
     fallbacks: createFallbackSlots((model) => live.retry(model)),
     orb: { el: document.createElement("div"), wake: () => undefined },
     openLibrary: () => undefined,
-    flush: () => Promise.resolve(true),
     ...extra,
   });
   return live;
@@ -100,14 +99,13 @@ export async function openVoice(o: OpenOptions = {}) {
   let opened = 0;
   let toVoice = 0;
   const fixed: string[] = [];
+  const doors: string[] = [];
   const live = voiceLive(api, {
     openLibrary: () => { opened++; },
+    open: (page) => { doors.push(page); },
     openVoice: () => { toVoice++; },
-    openService: (_view, service) => { fixed.push(service.id); },
-    flush: async () => {
-      await c.flush();
-      return !c.unsaved();
-    },
+    openConnect: () => { fixed.push("connect"); },
+    openService: (page) => { fixed.push(page); },
     setTimer: (fn) => timers.push(fn),
     clearTimer: () => { timers.length = 0; },
   });
@@ -121,7 +119,7 @@ export async function openVoice(o: OpenOptions = {}) {
 
   const main = (): HTMLElement => host.querySelector<HTMLElement>('.st-page[data-tab="voice"]')!;
   const at = (tab: string) => (): HTMLElement => host.querySelector<HTMLElement>(`.st-page[data-tab="${tab}"]`)!;
-  const [library, listens, speaks] = [at("get-voice"), at("listens"), at("speaks")];
+  const [library, languages, listens, speaks] = [at("get-voice"), at("languages"), at("listens"), at("speaks")];
   const named = (name: string): HTMLElement => {
     const found = [...host.querySelectorAll<HTMLElement>("[name]")].find((n) => n.getAttribute("name") === name);
     if (found === undefined) throw new Error(`no control named ${name}`);
@@ -138,7 +136,7 @@ export async function openVoice(o: OpenOptions = {}) {
     await settle();
   };
   return {
-    host, main, library, listens, speaks, named, click, openList, pickRow, posts, gets, timers, live, c,
+    host, main, library, languages, listens, speaks, named, click, openList, pickRow, posts, gets, timers, live, c,
     voice: () => engine.get().voice,
     saves: () => engine.puts.filter((x) => x.status === 200).length,
     hold: (until: Promise<void>) => { slow = until; },
@@ -151,6 +149,7 @@ export async function openVoice(o: OpenOptions = {}) {
     opened: () => opened,
     toVoice: () => toVoice,
     fixed: () => fixed,
+    doors: () => doors,
     has: (name: string) => [...host.querySelectorAll("[name]")].some((n) => n.getAttribute("name") === name),
     load: (key: string) => host.querySelector<HTMLElement>(`[data-of="${key}"]`),
     set: (next: Record<string, ModelState>) => { states = next; },

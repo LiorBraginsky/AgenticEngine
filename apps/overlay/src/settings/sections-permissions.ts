@@ -5,7 +5,7 @@ import { openButton } from "./open-button.js";
 import type { EngineSettings, Permission, SettingsView } from "./types.js";
 import type { Callbacks } from "./ui-types.js";
 
-const PERMISSION_LABELS: Record<Permission, string> = { never: "Never", once: "Ask each time", armed: "On my triggers" };
+export const PERMISSION_LABELS: Record<Permission, string> = { never: "Never", once: "Ask each time", armed: "On my triggers" };
 
 export function permissionRow(key: "prepare" | "speakFirst", id: SettingId, hint: string, offered: readonly Permission[], shown: Permission, cb: Callbacks, tip?: readonly TooltipPoint[]): HTMLElement {
   const levels = offered.map((l) => ({ value: l, label: PERMISSION_LABELS[l] }));

@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::time::Duration;
 
 use mac_windows::geometry::{without_count, Rect};
 use mac_windows::window::{takes_text, Kind, Node};
@@ -31,6 +32,18 @@ pub fn step_of(pressed: &Kind, above: &[Kind]) -> Step {
         "AXRadioButton" if pressed.subrole != "AXTabButton" => Step::Set,
         "AXButton" if !around().any(|k| LEADS.contains(&k.role.as_str())) => Step::Pressed,
         _ => Step::Leads,
+    }
+}
+
+pub struct Pauses {
+    pub between_looks: Duration,
+    pub quiet_for: Duration,
+}
+
+pub fn pauses_after(step: &Step) -> Pauses {
+    match step {
+        Step::Typed => Pauses { between_looks: Duration::from_millis(60), quiet_for: Duration::from_millis(120) },
+        Step::Set | Step::Pressed | Step::Leads => Pauses { between_looks: Duration::from_millis(250), quiet_for: Duration::from_millis(250) },
     }
 }
 
@@ -232,6 +245,16 @@ fn is_where_it_was(role: &str, before: &Rect, now: &Rect) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_typed_field_settles_sooner_than_a_page_after_a_press() {
+        let Pauses { between_looks, quiet_for } = pauses_after(&Step::Typed);
+        assert!(between_looks * 2 <= quiet_for && between_looks + quiet_for <= Duration::from_millis(200));
+        for step in [Step::Set, Step::Pressed] {
+            let Pauses { between_looks, quiet_for } = pauses_after(&step);
+            assert!(between_looks + quiet_for >= Duration::from_millis(500), "{step:?}");
+        }
+    }
 
     fn goes_on(step: &Step, seen: &[Node], before: &[Node], now: &[Node]) -> bool {
         let target = before.iter().find(|n| if *step == Step::Set { holds_a_choice(n) } else { takes_text(&n.role) }).unwrap_or(&before[0]);

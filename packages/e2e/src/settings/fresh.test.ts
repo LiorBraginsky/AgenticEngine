@@ -4,7 +4,7 @@ import type { SettingsView } from "@agentic/contracts";
 import { CLEANUP_LIMIT_MS, closeBrowser, Engine, settled, waitFor } from "../harness.js";
 import { engineApi } from "../verify/instances.js";
 import { openInner, startFull } from "./full-settings.js";
-import { CLOUD_SERVICES, fakeVoice, installed } from "./voice-fixture.js";
+import { CLOUD_SERVICES, fakeVoice, openVoiceService, installed } from "./voice-fixture.js";
 
 const T = 60_000;
 const RECHECK_MS = 3000;
@@ -227,9 +227,8 @@ test("a hidden Settings asks nothing; shown again it catches up at once; in quie
 test("a half-typed server name is not taken away or saved while Engine goes, comes back and settings change; the page follows once it is typed", async () => {
   const e = (engine = await startRealTurns());
   const cut = await cutOff(e);
-  const s = await openTab(e, "General");
-  await openInner(s, "advanced");
-  await s.getByRole("button", { name: "Edit: studio" }).click();
+  const s = await openTab(e, "Models");
+  await s.locator('[data-service="studio"]:visible').click();
   const name = s.locator('[name="endpoint-name-studio"]');
   await name.fill("my-ha");
   const servers = async (): Promise<string[]> => Object.keys((await engineApi<SettingsView>(e, "GET", "/settings")).body.settings.endpoints);
@@ -281,14 +280,14 @@ test("the form for the key of a voice service stays as typed, also without the f
   const cut = await cutOff(e);
   const s = await openTab(e, "Voice and language");
   await s.locator(".v-setup label", { hasText: "Cloud" }).click();
-  await s.locator('[name="service larkspur"]').click();
+  await openVoiceService(s, "larkspur");
   const key = s.locator('[name="service-key"]');
   await key.fill("half");
   await key.evaluate((n) => { (n as unknown as { __mine: boolean }).__mine = true; (n as unknown as { blur(): void }).blur(); });
   await goAndComeBack(s, cut);
   await darkElsewhere(e, s);
   expect([await key.inputValue(), await key.evaluate((n) => (n as unknown as { __mine?: boolean }).__mine), await hasFollowed(s)]).toEqual(["half", true, false]);
-  await s.locator(".v-connect").getByRole("button", { name: "Cancel" }).click();
+  await s.locator("#settings-back").click();
   await followed(s);
 }, T);
 
@@ -321,9 +320,8 @@ const stored = async (e: Engine): Promise<SettingsView["settings"]> => (await en
 const typedPlace = (s: Page): Promise<unknown> => s.evaluate("[document.activeElement.name, document.activeElement.value]");
 
 async function halfTypeServerName(s: Page): Promise<void> {
-  await s.locator("#settings-sidebar").getByRole("button", { name: "General", exact: true }).click();
-  await openInner(s, "advanced");
-  await s.getByRole("button", { name: "Edit: studio" }).click();
+  await s.locator("#settings-sidebar").getByRole("button", { name: "Models", exact: true }).click();
+  await s.locator('[data-service="studio"]:visible').click();
   await s.locator('[name="endpoint-name-studio"]').fill("my-ha");
 }
 

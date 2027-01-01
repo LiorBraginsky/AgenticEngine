@@ -8,8 +8,6 @@ export interface TileOptions {
   lead: IconName;
   state: readonly (Node | null)[];
   content(): PickContent;
-  find?: { label: string; onInput(query: string): void } | undefined;
-  onOpen?(): void;
 }
 
 export const inUse = (isChosen: boolean): Pick<PickRow, "isChosen" | "aside"> => ({ isChosen, ...(isChosen ? { aside: "In use" } : {}) });
@@ -18,5 +16,6 @@ export function tile(s: Screen, { key, label, title, lead, state, ...list }: Til
   const box = s.list({ ...list, name: `menu ${key}`, label, look: "tile", trigger: { text: title, about: `${label}: ${title}. Change`, lead, state } });
   box.classList.add("v-tile");
   box.dataset["tile"] = key;
+  box.dataset["item"] = `menu ${key}`;
   return box;
 }

@@ -4,7 +4,9 @@ import { RECORDING_TEXT } from "../hotkeys/recorder.js";
 import { revisioned, sampleView } from "./fixtures.test-util.js";
 import { REPLY_LANGUAGE_NOTE } from "./voice/answers.js";
 import { DOWNLOADS_NOTE } from "./voice/manual.js";
+import { pointsIn } from "../ui/tooltip/tooltip.test-util.js";
 import { voiceLive } from "./voice/voice-page.test-util.js";
+import { serverPages } from "./server-card.test-util.js";
 import { listOn } from "../ui/dropdown/dropdown.test-util.js";
 import type { SettingsApiDeps } from "./api.js";
 import type { EngineSettings, SettingsView } from "./types.js";
@@ -64,6 +66,7 @@ function setup(opts: { putStatus?: number; putIssues?: string[]; view?: Settings
     copy: (t) => { copied.push(t); return Promise.resolve(); },
     onSaved: opts.onSaved,
     timers,
+    models: serverPages(() => c.draft()),
   });
   return { c, puts, copied, root, timers };
 }
@@ -268,7 +271,7 @@ test("each language row lists only voices that speak that language", async () =>
 test("the page says that picking a model downloads it, and offers no download before the engine told what is here", async () => {
   const { root: r } = await loaded();
   expect(r.querySelector('[data-load="missing"]')).toBeNull();
-  expect(q<HTMLElement>(r, '[data-note="downloads"]').textContent).toBe(DOWNLOADS_NOTE);
+  expect(pointsIn(q<HTMLElement>(r, '[data-note="languages"]')).map((x) => x.text)).toContain(DOWNLOADS_NOTE);
 });
 
 test("a save the engine rejects lists its issues, keeps the edit, and is not retried until the next edit", async () => {
@@ -427,7 +430,7 @@ test("a rejected merged save shows the merged settings, including the field chan
   };
   root = document.createElement("div");
   document.body.appendChild(root);
-  const c = createSettingsController({ ...withVoice({ fetchFn, baseUrl: "http://127.0.0.1:7777", token: "TOK", timeoutMs: 1000 }), root, timers: fakeTimers() });
+  const c = createSettingsController({ ...withVoice({ fetchFn, baseUrl: "http://127.0.0.1:7777", token: "TOK", timeoutMs: 1000 }), root, timers: fakeTimers(), models: serverPages(() => c.draft()) });
   await c.load();
   server = { ...server, settings: { ...server.settings, models: { ...server.settings.models, fast: "openai-compat:qwen3:8b@ollama" } } };
   q<HTMLButtonElement>(root, '[data-endpoint="ollama"] button.secondary').click();

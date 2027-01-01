@@ -17,7 +17,7 @@ export function mountAbout(host: HTMLElement, deps: AboutDeps): Promise<void> {
   host.replaceChildren(block("This app", [
     row("version", value),
     logsRow(deps.openLogs),
-    row("advanced", openButton("Open", deps.openAdvanced), "For developers: a model for each job, your own servers, the test agent, the activity log."),
+    row("advanced", openButton("Open", deps.openAdvanced), "For developers: a model for each job, the test agent, the activity log."),
     deps.more ?? null,
   ]));
   return deps.version().then(

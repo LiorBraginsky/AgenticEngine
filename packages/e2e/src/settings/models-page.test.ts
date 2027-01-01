@@ -162,6 +162,25 @@ test("a service chosen on Listens offers its voice in the same notice, and one U
   expect(await voice()).toEqual(before);
 }, T);
 
+test("a server renamed with the keyboard leaves the keyboard where it was, renames the page, and Back leads to its row", async () => {
+  const e = (engine = await startFull());
+  const { settings } = (await engineApi<SettingsView>(e, "GET", "/settings")).body;
+  await engineApi(e, "PUT", "/settings", { ...settings, endpoints: { studio: { baseUrl: "http://127.0.0.1:1234/v1", profile: "generic" } } });
+  const s = await modelsPage(e);
+  await s.locator('[name="open compat:studio"]').click();
+  await s.locator('[name="endpoint-name-studio"]').fill("My Shed");
+  await s.keyboard.press("Tab");
+  await waitFor("Remove focused", isFocused(s.locator('[name="endpoint-remove-my-shed"]')));
+  expect(await s.locator("#settings-title").innerText()).toEndWith("my-shed");
+  const name = s.locator('[name="endpoint-name-my-shed"]');
+  await name.fill("barn");
+  await s.keyboard.press("Enter");
+  await waitFor("its name focused", isFocused(s.locator('[name="endpoint-name-barn"]')));
+  await s.locator('[name="endpoint-name-barn"]').fill("attic");
+  await s.locator("#settings-back").click();
+  await waitFor("its row focused", isFocused(s.locator('[name="open compat:attic"]')));
+}, T);
+
 test("a switch on the page of a service saves at once, keeps the focus, is still on after Back, and Undo restores what was there", async () => {
   const e = (engine = await startFull({ voice: { enabled: true, mode: "easy", tts: { default: "macos-say", languages: {} } } }));
   const { catalog } = (await engineApi<SettingsView>(e, "GET", "/settings")).body;
@@ -300,7 +319,7 @@ test("Listens and Speaks open from the band: a choice says beforehand that Voice
   const s = await modelsPage(e);
   await s.setViewportSize({ width: 640, height: 480 });
   await openInner(s, "speaks");
-  await s.getByText("Choosing here turns Easy off").and(s.locator(":visible")).waitFor();
+  await s.getByText("Choosing a model turns Easy off").and(s.locator(":visible")).waitFor();
   await s.locator('[data-item="voice macos-say"]:visible').click();
   const voice = async () => (await engineApi<SettingsView>(e, "GET", "/settings")).body.settings.voice;
   await waitFor("Manual saved", async () => (await voice()).mode === "manual" || undefined);
@@ -309,6 +328,7 @@ test("Listens and Speaks open from the band: a choice says beforehand that Voice
   await s.locator("#settings-back").click();
   await waitFor("the row it came from focused", async () => (await s.locator('[data-job="speaks"]').evaluate((n) => n.contains(n.ownerDocument.activeElement))) || undefined);
   await s.locator('#settings-sidebar .ds-side-item[data-id="voice"]').click();
+  await openInner(s, "languages");
   expect(await s.locator('[name="menu speak en"]').innerText()).toContain("macOS system voice");
   await s.evaluate(`window.__TAURI_INTERNALS__.invoke("plugin:event|emit_to", { target: { kind: "AnyLabel", label: "settings" }, event: "settings://focus", payload: { section: "voice-models" } })`);
   await s.getByRole("heading", { name: "Get more voice models", level: 1 }).waitFor();
@@ -563,7 +583,7 @@ test("a local model that thinks is named in the band, with the models that liste
   });
   await speaking(e, () => ({ hears: { name: "House ears" }, hearsAgain: [], speaks: [{ langs: ["en"], model: { name: "House voice" } }] }));
   const s = await modelsPage(e);
-  await s.getByText("House voice").waitFor();
+  await s.locator("[data-job]").getByText("House voice").waitFor();
   await s.locator('[data-job="thinks"]').getByText("House mini").waitFor();
   const jobs = s.locator("[data-job]");
   expect(await Promise.all([0, 1, 2].map((i) => words(jobs.nth(i))))).toEqual([["Thinks", "House mini", "On this Mac"], ["Listens", "House ears", "On this Mac"], ["Speaks", "House voice", "On this Mac"]]);
@@ -580,12 +600,12 @@ test("what happens elsewhere shows while the page is open: a download that start
   let ears = "Old ears";
   await speaking(e, () => ({ hears: { name: ears }, hearsAgain: [], speaks: [{ langs: ["en"], model: { name: "House voice" } }] }));
   const s = await modelsPage(e);
-  await s.getByText("Old ears").waitFor();
+  await s.locator("[data-job]").getByText("Old ears").waitFor();
   const models = (await engineApi<EngineModelsView>(e, "GET", "/settings/engine-models")).body;
   const [first] = models.models;
   await e.context.route((u) => u.pathname === "/settings/engine-models", (route) => route.fulfill({ json: { ...models, canDownload: true, usedBytes: 0, states: { ...models.states, [first!.id]: { state: "downloading", bytes: first!.bytes, done: 1 } } } }));
   ears = "New ears";
-  await s.getByText("New ears").waitFor();
+  await s.locator("[data-job]").getByText("New ears").waitFor();
   await s.locator('[data-service="On this Mac"]').getByText("Downloading a model").waitFor();
 }, T);
 

@@ -123,6 +123,7 @@ test("a Listen button without a sample looks switched off and does not answer th
   await fakeVoice(e, { services: CLOUD_SERVICES });
   const s = await openPage(e, "voice");
   await s.locator(".v-setup label", { hasText: "Easy" }).click();
+  await openInner(s, "speaks");
   const at = s.locator(".v-only-voice button").first();
   await at.click();
   await waitFor("the answer without a sample", async () => ((await at.getAttribute("aria-disabled")) === "true" ? true : undefined));

@@ -248,6 +248,14 @@ test("keyboard focus stays on the tools switch, and goes to Undo after Remove", 
   expect((document.activeElement as HTMLElement).textContent).toBe("Undo");
 });
 
+test("after the last model is removed the focus goes to Get more models, where no Undo stands", async () => {
+  await mount(fakeEngine(routerView({ agent: "mock", models: { brain: null, fast: null, memory: null }, myModels: [{ ref: A, name: "Model A" }] })));
+  q('[data-action="remove"]').focus();
+  await click('[data-action="remove"]');
+  expect(q('[data-note="none"]').textContent).toContain("No model yet");
+  expect((document.activeElement as HTMLElement).dataset["action"]).toBe("get-models");
+});
+
 test("Get more models: a listed model of a person's own server is there too, with the way to add more", async () => {
   const own = "openai-compat:big@custom";
   const v = two();

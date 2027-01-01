@@ -9,16 +9,17 @@ export interface SecondPress {
 export function ignoreSecondPress(box: HTMLElement): SecondPress {
   const listening = new AbortController();
   let movedAt = Number.NEGATIVE_INFINITY;
-  let last: { x: number; y: number } | undefined;
+  let last: { x: number; y: number; target: EventTarget | null } | undefined;
   document.addEventListener("click", (e) => {
     if (e.detail === 0) return;
     const isNear = last !== undefined && Math.hypot(e.clientX - last.x, e.clientY - last.y) < NEAR;
-    if (isNear && e.timeStamp - movedAt < SECOND_MS && e.target instanceof Node && box.contains(e.target)) {
+    const isOfLabel = last?.target instanceof HTMLElement && last.target !== e.target && last.target.closest("label")?.control === e.target;
+    if (isNear && !isOfLabel && e.timeStamp - movedAt < SECOND_MS && e.target instanceof Node && box.contains(e.target)) {
       e.preventDefault();
       e.stopPropagation();
       return;
     }
-    last = { x: e.clientX, y: e.clientY };
+    last = { x: e.clientX, y: e.clientY, target: e.target };
   }, { capture: true, signal: listening.signal });
   return {
     moved() { movedAt = performance.now(); },

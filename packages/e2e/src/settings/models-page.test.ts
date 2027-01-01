@@ -781,6 +781,21 @@ test("on Thinks a press just beside Pause or Remove chooses no model, and a doub
   await row.waitFor();
 }, T);
 
+test("on Thinks a press on the words of the tools switch counts right after a model was paused", async () => {
+  const e = (engine = await startFull());
+  const s = await modelsPage(e);
+  await openInner(s, "thinks");
+  const words = s.getByText(/can use Engine's tools$/);
+  const box = s.locator('[name="my-model-tools"]');
+  const was = await box.isChecked();
+  await s.getByRole("button", { name: /^Pause / }).first().click();
+  await s.getByRole("button", { name: /^Resume / }).waitFor();
+  await waitFor("the switch to be ready", async () => (await box.isEnabled()) || undefined);
+  const now = (await words.boundingBox())!;
+  await s.mouse.click(now.x + 10, now.y + now.height / 2);
+  await waitFor("the switch to change", async () => (await box.isChecked()) !== was || undefined);
+}, T);
+
 test("on Tasks a double press on Pause pauses the model and leaves it paused", async () => {
   const e = (engine = await startFull());
   const s = await modelsPage(e);

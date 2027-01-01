@@ -175,7 +175,7 @@ export function mountMyModels(el: HTMLElement, deps: MyModelsDeps): MyModelsPane
   }
 
   function focusOn(key: string): void {
-    ([...el.querySelectorAll<HTMLElement>("[data-focus]")].find((n) => n.dataset["focus"] === key) ?? line.el.querySelector("button") ?? more.querySelector("button"))?.focus({ preventScroll: true });
+    ([...el.querySelectorAll<HTMLElement>("[data-focus]")].find((n) => n.dataset["focus"] === key) ?? part.querySelector(`button[name="${UNDO}"]`) ?? more.querySelector("button"))?.focus({ preventScroll: true });
   }
 
   function draw(): void {

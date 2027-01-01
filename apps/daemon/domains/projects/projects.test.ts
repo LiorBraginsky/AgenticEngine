@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { appendFileSync, closeSync, existsSync, fstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import type { HeadlessState } from "../bridge/index.js";
 import { cleanPath, claudeSightings, discover, gitSightings, jetbrainsApp, parseRecentProjects, SESSION_HEAD_BYTES, type Sighting } from "./discover.js";
 import { ago, openFolderMacOS, OPEN_PROJECT_TOOL, PROJECTS_LIST_TOOL, ProjectsTool, type OpenApp } from "./projects-tool.js";
-import { displayName, MAX_PROJECTS, projectId, ProjectRegistry, PROJECTS_FILENAME, REFRESH_MS, WORKSPACE_NAME, type Project } from "./registry.js";
+import { displayName, MAX_PROJECTS, projectId, ProjectRegistry, PROJECTS_FILENAME, REFRESH_MS, STILL_LOOKING, WORKSPACE_NAME, type Project } from "./registry.js";
 import { IDLE_MS, ProjectSessions, type PooledRunner, type ResumePlan } from "./sessions.js";
 
 const dirs: string[] = [];
@@ -44,7 +44,7 @@ describe("discovery", () => {
     expect(cleanPath(42)).toBeUndefined();
   });
 
-  test("Claude Code sessions: the cwd of the newest session per folder, bad ids and paths skipped", () => {
+  test("Claude Code sessions: the cwd of the newest session per folder, bad ids and paths skipped", async () => {
     const home = tempDir();
     const claude = join(home, ".claude");
     const app = mkdir(home, "WebstormProjects", "app");
@@ -53,11 +53,11 @@ describe("discovery", () => {
     claudeSession(claude, "-x-bad", "--flag", app, 3_000);
     claudeSession(claude, "-x-up", "s3", "/Users/me/../etc", 3_000);
     claudeSession(claude, "-x-rel", "s4", "relative", 3_000);
-    const s = claudeSightings(claude);
+    const s = await Array.fromAsync(claudeSightings(claude));
     expect(s).toEqual([{ path: app, source: "claude", at: 2_000_000, session: { id: "new-session", at: 2_000_000 } }]);
   });
 
-  test("a newest file that is not a conversation (no user/assistant line with a cwd) is skipped for an older one", () => {
+  test("a newest file that is not a conversation (no user/assistant line with a cwd) is skipped for an older one", async () => {
     const home = tempDir();
     const claude = join(home, ".claude");
     const app = mkdir(home, "code", "app");
@@ -65,15 +65,15 @@ describe("discovery", () => {
     const stub = join(claude, "projects", "-app", "stub.jsonl");
     writeFileSync(stub, `${JSON.stringify({ type: "pr-link", cwd: app, url: "x" })}\n`);
     utimesSync(stub, 2_000, 2_000);
-    expect(claudeSightings(claude).map((s) => s.session?.id)).toEqual(["real"]);
+    expect((await Array.fromAsync(claudeSightings(claude))).map((s) => s.session?.id)).toEqual(["real"]);
   });
 
-  test("only the head of a session file is read for its cwd", () => {
+  test("only the head of a session file is read for its cwd", async () => {
     const home = tempDir();
     const claude = join(home, ".claude");
     const file = claudeSession(claude, "-x", "s1", "/elsewhere", 1);
     writeFileSync(file, `${JSON.stringify({ pad: "x".repeat(SESSION_HEAD_BYTES) })}\n${JSON.stringify({ type: "user", cwd: "/Users/me/app" })}\n`);
-    expect(claudeSightings(claude)).toEqual([]);
+    expect(await Array.fromAsync(claudeSightings(claude))).toEqual([]);
   });
 
   test("JetBrains: product from the folder name, paths with $USER_HOME$ and entities, activation time", () => {
@@ -92,7 +92,7 @@ describe("discovery", () => {
     ]);
   });
 
-  test("git: repositories up to depth 3 under code folders; not inside a repo, node_modules or hidden folders", () => {
+  test("git: repositories up to depth 3 under code folders; not inside a repo, node_modules or hidden folders", async () => {
     const home = tempDir();
     const a = mkdir(home, "WebstormProjects", "a");
     mkdir(a, ".git");
@@ -103,23 +103,49 @@ describe("discovery", () => {
     mkdir(home, "Projects", "node_modules", "pkg", ".git");
     mkdir(home, "Projects", ".hidden", ".git");
     mkdir(home, "Desktop", "notcode", ".git");
-    const paths = gitSightings(home).map((s) => s.path).sort();
+    const paths = (await Array.fromAsync(gitSightings(home))).map((s) => s.path).sort();
     expect(paths).toEqual([deep, a].sort());
   });
 
-  test("discover combines the sources", () => {
+  test("discover combines the sources", async () => {
     const home = tempDir();
     const app = mkdir(home, "code", "app");
     mkdir(app, ".git");
     claudeSession(join(home, ".claude"), "-app", "s1", app);
     const jb = mkdir(home, "Library", "Application Support", "JetBrains", "WebStorm2025.3", "options");
     writeFileSync(join(jb, "recentProjects.xml"), `<entry key="$USER_HOME$/code/app"><value/></entry>`);
-    const kinds = discover({ home }).map((s) => `${s.source}:${s.path === app}`);
+    const kinds = (await Array.fromAsync(discover({ home }))).map((s) => `${s.source}:${s.path === app}`);
     expect(kinds.sort()).toEqual(["claude:true", "git:true", "jetbrains:true"]);
   });
 });
 
-function registry(home: string, dataDir: string, sightings: () => Sighting[], now = () => 1_000_000) {
+const reposIn = (home: string): string[] =>
+  ["code", "Documents/GitHub"].map((root) => {
+    const repo = mkdir(home, root, `repo-${basename(root)}`);
+    mkdir(repo, ".git");
+    return repo;
+  });
+
+test("a folder that the system holds back stops neither the thread nor the projects found before it", async () => {
+  const home = tempDir();
+  const [free] = reposIn(home);
+  const child = `
+    import { mock } from "bun:test";
+    import * as real from "node:fs/promises";
+    const { readdir } = { ...real };
+    mock.module("node:fs/promises", () => ({ ...real, readdir: (path, ...how) => (path.includes("Documents") ? new Promise(() => undefined) : readdir(path, ...how)) }));
+    const { ProjectRegistry } = await import(${JSON.stringify(join(import.meta.dir, "registry.ts"))});
+    const { discover } = await import(${JSON.stringify(join(import.meta.dir, "discover.ts"))});
+    const [home] = process.argv.slice(-1);
+    const r = new ProjectRegistry({ dataDir: home + "/data", home, discover: () => discover({ home }), seeds: () => [], lookWaitMs: 200 });
+    await r.refresh();
+    process.stdout.write(JSON.stringify([r.stillLooking, r.list().map((p) => p.path)]));
+    process.exit(0);`;
+  const run = Bun.spawnSync([process.execPath, "-e", child, home], { timeout: 4_000 });
+  expect({ out: run.stdout.toString(), err: run.stderr.toString() }).toStrictEqual({ out: JSON.stringify([true, [free]]), err: "" });
+});
+
+function registry(home: string, dataDir: string, sightings: () => Iterable<Sighting> | AsyncIterable<Sighting>, now = () => 1_000_000) {
   return new ProjectRegistry({ dataDir, home, discover: sightings, seeds: () => [], now, log: () => undefined });
 }
 
@@ -132,7 +158,7 @@ describe("registry", () => {
     expect(displayName(`/x/${"a".repeat(100)}`).length).toBe(48);
   });
 
-  test("merges sources, keeps the newest activity, the IDE and the newest session; persists 0600 and reloads", () => {
+  test("merges sources, keeps the newest activity, the IDE and the newest session; persists 0600 and reloads", async () => {
     const home = tempDir();
     const data = tempDir();
     const app = mkdir(home, "code", "app");
@@ -141,7 +167,7 @@ describe("registry", () => {
       { path: app, source: "jetbrains", at: 300, ide: "WebStorm" },
       { path: app, source: "claude", at: 200, session: { id: "s1", at: 200 } },
     ]);
-    r.refresh();
+    await r.refresh();
     const p = r.list()[0]!;
     expect(p).toMatchObject({ id: projectId(app), path: app, name: "app", sources: ["git", "jetbrains", "claude"], lastActive: 300, ide: "WebStorm", claudeSession: { id: "s1", at: 200, byEngine: false } });
     const file = join(data, PROJECTS_FILENAME);
@@ -153,14 +179,16 @@ describe("registry", () => {
     expect(again.get(p.id)).toEqual(p);
   });
 
-  test("projects.json holds only the declared fields, and none of a session file's text", () => {
+  test("projects.json holds only the declared fields, and none of a session file's text", async () => {
     const home = tempDir();
     const data = tempDir();
     const app = mkdir(home, "code", "app");
     const file = claudeSession(join(home, ".claude"), "-app", "s1", app);
     appendFileSync(file, `${JSON.stringify({ type: "user", cwd: app, sessionId: "s1", message: { content: "walrus umbrella" } })}\n`);
-    const r = registry(home, data, () => discover({ home }).map((s) => ({ ...s, ide: "WebStorm" })));
-    r.refresh();
+    const r = registry(home, data, async function* () {
+      for await (const s of discover({ home })) yield { ...s, ide: "WebStorm" };
+    });
+    await r.refresh();
     r.recordSession(projectId(app), "s2");
     r.forgetSession(projectId(app), "s1");
     const text = readFileSync(join(data, PROJECTS_FILENAME), "utf8");
@@ -183,7 +211,7 @@ describe("registry", () => {
     expect(registry(home, data, () => []).list()).toEqual([]);
   });
 
-  test("the home folder, the disk root and missing folders are never listed", () => {
+  test("the home folder, the disk root and missing folders are never listed", async () => {
     const home = tempDir();
     const data = tempDir();
     const r = registry(home, data, () => [
@@ -191,18 +219,18 @@ describe("registry", () => {
       { path: "/", source: "claude", at: 5 },
       { path: join(home, "gone"), source: "git", at: 5 },
     ]);
-    r.refresh();
+    await r.refresh();
     expect(r.list()).toEqual([]);
   });
 
-  test("find: id, exact name, spoken form, unique part; ambiguous names list candidates by parent", () => {
+  test("find: id, exact name, spoken form, unique part; ambiguous names list candidates by parent", async () => {
     const home = tempDir();
     const data = tempDir();
     const ae = mkdir(home, "WebstormProjects", "AgenticEngine");
     const site1 = mkdir(home, "work", "site");
     const site2 = mkdir(home, "personal", "site");
     const r = registry(home, data, () => [ae, site1, site2].map((path, i) => ({ path, source: "git" as const, at: i })));
-    r.refresh();
+    await r.refresh();
     const id = projectId(ae);
     for (const ref of [id, "AgenticEngine", "agentic engine", "Agentic-Engine", "agentic"]) {
       const f = r.find(ref);
@@ -216,7 +244,7 @@ describe("registry", () => {
     expect(r.find("nothing like it").ok).toBe(false);
   });
 
-  test("refresh runs discovery at most once a minute unless forced", () => {
+  test("refresh runs discovery at most once a minute unless forced", async () => {
     const home = tempDir();
     const data = tempDir();
     let runs = 0;
@@ -227,16 +255,16 @@ describe("registry", () => {
       () => (runs++, []),
       () => now,
     );
-    r.refresh();
-    r.refresh();
+    await r.refresh();
+    await r.refresh();
     expect(runs).toBe(1);
     now += REFRESH_MS;
-    r.refresh();
-    r.refresh(true);
+    await r.refresh();
+    await r.refresh(true);
     expect(runs).toBe(3);
   });
 
-  test("sessions Engine starts are remembered as its own; a newer outside session wins as not Engine's", () => {
+  test("sessions Engine starts are remembered as its own; a newer outside session wins as not Engine's", async () => {
     const home = tempDir();
     const data = tempDir();
     const app = mkdir(home, "code", "app");
@@ -248,7 +276,7 @@ describe("registry", () => {
       () => sightings,
       () => now,
     );
-    r.refresh();
+    await r.refresh();
     const id = projectId(app);
     r.recordSession(id, "engine-1");
     expect(r.get(id)!.claudeSession).toEqual({ id: "engine-1", at: 10_000, byEngine: true });
@@ -256,15 +284,15 @@ describe("registry", () => {
     expect(r.get(id)!.claudeSession!.id).toBe("engine-1");
     sightings = [{ path: app, source: "claude", at: 20_000, session: { id: "engine-1", at: 20_000 } }];
     now += REFRESH_MS;
-    r.refresh();
+    await r.refresh();
     expect(r.get(id)!.claudeSession).toEqual({ id: "engine-1", at: 20_000, byEngine: true });
     sightings = [{ path: app, source: "claude", at: 30_000, session: { id: "mine-in-terminal", at: 30_000 } }];
     now += REFRESH_MS;
-    r.refresh();
+    await r.refresh();
     expect(r.get(id)!.claudeSession).toEqual({ id: "mine-in-terminal", at: 30_000, byEngine: false });
   });
 
-  test("the IDE that opened a project last wins, whatever order the sources come in", () => {
+  test("the IDE that opened a project last wins, whatever order the sources come in", async () => {
     const home = tempDir();
     const data = tempDir();
     const app = mkdir(home, "code", "app");
@@ -273,7 +301,7 @@ describe("registry", () => {
       { path: app, source: "jetbrains", at: 500, ide: "WebStorm" },
       { path: app, source: "jetbrains", at: 300, ide: "IntelliJ IDEA" },
     ]);
-    r.refresh();
+    await r.refresh();
     expect(r.list()[0]!.ide).toBe("WebStorm");
   });
 
@@ -282,13 +310,13 @@ describe("registry", () => {
     const data = tempDir();
     const app = mkdir(home, "code", "app");
     const r = registry(home, data, () => [{ path: app, source: "claude", at: 1, session: { id: "s1", at: 1 } }]);
-    r.refresh();
+    await r.refresh();
     const id = projectId(app);
     r.forgetSession(id, "other");
     expect(r.get(id)!.claudeSession?.id).toBe("s1");
     r.forgetSession(id, "s1");
     expect(r.get(id)!.claudeSession).toBeUndefined();
-    r.refresh(true);
+    await r.refresh(true);
     expect(r.get(id)!.claudeSession).toBeUndefined();
     const stored = () => (JSON.parse(readFileSync(join(data, PROJECTS_FILENAME), "utf8")) as { projects: Project[] }).projects[0]!;
     expect(stored().claudeSession).toBeUndefined();
@@ -298,16 +326,44 @@ describe("registry", () => {
     expect(stored().lastActive).toBe(1_000_000);
   });
 
-  test("Engine's workspace shows under its own name; at most MAX_PROJECTS are kept", () => {
+  test("a look that ends after the stop writes nothing", async () => {
+    const home = tempDir();
+    const data = tempDir();
+    const answered = Promise.withResolvers<void>();
+    const ended = Promise.withResolvers<void>();
+    const r = new ProjectRegistry({
+      dataDir: data,
+      home,
+      seeds: () => [],
+      log: () => undefined,
+      lookWaitMs: 1,
+      async *discover() {
+        try {
+          await answered.promise;
+          yield { path: mkdir(home, "code", "app"), source: "git", at: 1 };
+        } finally {
+          ended.resolve();
+        }
+      },
+    });
+    await r.refresh();
+    r.stop();
+    answered.resolve();
+    await ended.promise;
+    while (r.stillLooking) await Bun.sleep(1);
+    expect([r.list(), existsSync(join(data, PROJECTS_FILENAME))]).toEqual([[], false]);
+  });
+
+  test("Engine's workspace shows under its own name; at most MAX_PROJECTS are kept", async () => {
     const home = tempDir();
     const data = tempDir();
     const ws = mkdir(data, "claude-workspace");
     const r = new ProjectRegistry({ dataDir: data, home, discover: () => [], seeds: () => [{ path: ws, source: "engine" }], log: () => undefined });
-    r.refresh();
+    await r.refresh();
     expect(r.list().map((p) => p.name)).toEqual([WORKSPACE_NAME]);
     const many = Array.from({ length: MAX_PROJECTS + 5 }, (_, i) => ({ path: `/nowhere/p${i}`, source: "git" as const, at: i + 1 }));
     const big = registry(home, data, () => many);
-    big.refresh(true);
+    await big.refresh(true);
     const stored = JSON.parse(readFileSync(join(data, PROJECTS_FILENAME), "utf8")) as { projects: Project[] };
     expect(stored.projects.length).toBe(MAX_PROJECTS);
     expect(stored.projects.some((p) => p.sources.includes("engine"))).toBe(true);
@@ -345,13 +401,13 @@ class FakeRunner implements PooledRunner {
   }
 }
 
-function pool(n = 7, max = 5) {
+async function pool(n = 7, max = 5) {
   const home = tempDir();
   const data = tempDir();
   const paths = Array.from({ length: n }, (_, i) => mkdir(home, "code", `p${i}`));
   let now = 1_000_000;
   const reg = new ProjectRegistry({ dataDir: data, home, discover: () => paths.map((path, i) => ({ path, source: "git" as const, at: i })), seeds: () => [], now: () => now, log: () => undefined });
-  reg.refresh();
+  await reg.refresh();
   const made: FakeRunner[] = [];
   const sessions = new ProjectSessions({
     registry: reg,
@@ -372,8 +428,8 @@ function pool(n = 7, max = 5) {
 }
 
 describe("project sessions", () => {
-  test("one worker per project, reused; the last used is current", () => {
-    const { sessions, made, project } = pool();
+  test("one worker per project, reused; the last used is current", async () => {
+    const { sessions, made, project } = await pool();
     const a = sessions.acquire(project(0));
     const b = sessions.acquire(project(1));
     expect(a).not.toBe(b);
@@ -384,8 +440,8 @@ describe("project sessions", () => {
     expect(sessions.current()?.id).toBe(project(1).id);
   });
 
-  test("continues the project's last session: a copy of the user's own, Engine's own as it is; fresh starts new", () => {
-    const { reg, sessions, made, project } = pool();
+  test("continues the project's last session: a copy of the user's own, Engine's own as it is; fresh starts new", async () => {
+    const { reg, sessions, made, project } = await pool();
     const p0 = project(0);
     p0.claudeSession = { id: "users-terminal", at: 1, byEngine: false };
     sessions.acquire(p0);
@@ -398,15 +454,15 @@ describe("project sessions", () => {
     expect((fresh as FakeRunner).resume).toBeUndefined();
   });
 
-  test("a new session is refused while the project's worker is working", () => {
-    const { sessions, project } = pool();
+  test("a new session is refused while the project's worker is working", async () => {
+    const { sessions, project } = await pool();
     const r = sessions.acquire(project(0)) as FakeRunner;
     r.run("t");
     expect(String(sessions.acquire(project(0), true))).toContain("still working");
   });
 
-  test("at most max workers: the least recently active idle one is closed; all working refuses", () => {
-    const { sessions, made, project, advance } = pool(7, 3);
+  test("at most max workers: the least recently active idle one is closed; all working refuses", async () => {
+    const { sessions, made, project, advance } = await pool(7, 3);
     for (let i = 0; i < 3; i++) {
       sessions.acquire(project(i));
       advance(10);
@@ -420,8 +476,8 @@ describe("project sessions", () => {
     expect(made.filter((m) => !m.stopped).length).toBe(3);
   });
 
-  test("idle workers are closed after IDLE_MS; working ones stay; the next task continues the session", () => {
-    const { sessions, made, project, advance } = pool();
+  test("idle workers are closed after IDLE_MS; working ones stay; the next task continues the session", async () => {
+    const { sessions, made, project, advance } = await pool();
     sessions.acquire(project(0));
     (sessions.acquire(project(1)) as FakeRunner).run("busy");
     advance(IDLE_MS);
@@ -432,8 +488,8 @@ describe("project sessions", () => {
     expect(made.length).toBe(3);
   });
 
-  test("stop closes every worker, and no worker is made after it", () => {
-    const { sessions, made, project } = pool();
+  test("stop closes every worker, and no worker is made after it", async () => {
+    const { sessions, made, project } = await pool();
     sessions.acquire(project(0));
     sessions.acquire(project(1));
     sessions.stop();
@@ -466,7 +522,7 @@ describe("project tools", () => {
   });
 
   test("projects_list: names, ids, IDE, session and working state; a query filters", async () => {
-    const { reg, sessions, project } = pool(3);
+    const { reg, sessions, project } = await pool(3);
     project(2).ide = "WebStorm";
     reg.recordSession(project(1).id, "s");
     (sessions.acquire(project(1)) as FakeRunner).run("t");
@@ -484,8 +540,51 @@ describe("project tools", () => {
     expect(tool.tools().map((t) => t.name).filter((n) => tool.onlyReads(n))).toStrictEqual([PROJECTS_LIST_TOOL]);
   });
 
+  test("while the look through the folders is held, the list says so and one look serves every call; the rest comes when it ends", async () => {
+    const home = tempDir();
+    const data = tempDir();
+    const [free, held] = reposIn(home);
+    const answered = Promise.withResolvers<void>();
+    let looks = 0;
+    const reg = new ProjectRegistry({
+      dataDir: data,
+      home,
+      seeds: () => [],
+      log: () => undefined,
+      lookWaitMs: 5,
+      async *discover() {
+        looks++;
+        yield { path: free!, source: "git", at: 1 };
+        await answered.promise;
+        yield { path: held!, source: "git", at: 2 };
+      },
+    });
+    const sessions = new ProjectSessions({ registry: reg, make: (p, resume) => new FakeRunner(p, resume, 0), installed: () => ({ ok: true }), fallbackProject: () => undefined, log: () => undefined });
+    cleanups.push(() => sessions.stop());
+    const tool = new ProjectsTool({ registry: reg, sessions, open: () => Promise.resolve(undefined) });
+    const list = async () => JSON.parse((await tool.call(PROJECTS_LIST_TOOL, {})).content) as { unfinished?: string; projects: { name: string }[] };
+    expect(await list()).toMatchObject({ unfinished: STILL_LOOKING, projects: [{ name: "repo-code" }] });
+    expect((JSON.parse((await tool.call(OPEN_PROJECT_TOOL, { project: "repo-GitHub" })).content) as { error: string }).error).toContain(STILL_LOOKING);
+    const byName = reg.find("repo");
+    expect(byName).toMatchObject({ ok: false, candidates: [{ name: "repo-code", id: projectId(free!) }] });
+    expect(reg.find(projectId(free!)).ok).toBe(true);
+    reg.touch(projectId(free!));
+    reg.flush();
+    const later = new ProjectRegistry({ dataDir: data, home, seeds: () => [], log: () => undefined, lookWaitMs: 1, async *discover() {
+      await answered.promise;
+      yield* [];
+    } });
+    void later.refresh();
+    expect([later.stillLooking, later.find("Repo Code").ok, later.find("repo").ok]).toEqual([true, true, false]);
+    await reg.refresh(true);
+    answered.resolve();
+    while (reg.stillLooking) await Bun.sleep(1);
+    const whole = await list();
+    expect([whole.unfinished, whole.projects.map((p) => p.name), looks]).toStrictEqual([undefined, ["repo-code", "repo-GitHub"], 1]);
+  });
+
   test("open_project: the project's own IDE by default, an app when asked, only registry paths; it becomes current", async () => {
-    const { reg, sessions, project } = pool(3);
+    const { reg, sessions, project } = await pool(3);
     project(2).ide = "WebStorm";
     const opened: [OpenApp, string][] = [];
     const tool = new ProjectsTool({ registry: reg, sessions, open: (app, path) => (opened.push([app, path]), Promise.resolve(undefined)) });

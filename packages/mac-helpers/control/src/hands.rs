@@ -17,7 +17,7 @@ use crate::input;
 use crate::listing::{change, element_id, listing, names, only_looks_up, same_name, Change, Name};
 use crate::page::went_out;
 use crate::place::Line;
-use crate::rpc::working_at;
+use crate::rpc::{foreseen, working_at};
 use crate::second_look::Shown;
 
 mod planned;
@@ -143,8 +143,12 @@ fn allowed(pid: i32) -> Result<(), Failed> {
 }
 
 fn tell_place(rect: Option<&Rect>) {
+    tell(&working_at(rect));
+}
+
+fn tell(what: &serde_json::Value) {
     let mut out = stdout().lock();
-    let _ = writeln!(out, "{}", working_at(rect)).and_then(|()| out.flush());
+    let _ = writeln!(out, "{what}").and_then(|()| out.flush());
 }
 
 impl Hands {

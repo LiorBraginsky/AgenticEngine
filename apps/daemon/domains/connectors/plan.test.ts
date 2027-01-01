@@ -46,6 +46,7 @@ for await (const line of console) {
     : mark === "last" && name === "Out" ? ${helper("fixtures/went-out.json")}
     : mark === true && name !== "Menu" ? ${helper("fixtures/step-of-a-plan.json")}
     : says("Done. The window now.", { code: null, ...(mark ? { same_page: false } : {}) });
+  if (name === "Ahead" && params._meta?.engine?.next) console.log(JSON.stringify(${helper("fixtures/foreseen.json")}));
   if (name === "Framed") console.log(JSON.stringify(${helper("fixtures/working-at.json")}));
   console.log(JSON.stringify({ jsonrpc: "2.0", id, result }));
 }
@@ -134,6 +135,19 @@ test("a message is typed and sent in one plan with the same checks as a single s
   expect(await plan(type("I come at 5"), enter("I come at 5"))).toMatchObject({ ok: true, content: "Done. The window now." });
   expect(calls()).toEqual(["type_text", "look_final", "look_final", "press_same_place"]);
   expect(marks()).toEqual([true, true, true, "last"]);
+  expect(turn.pendingApproval).toBeUndefined();
+});
+
+test("the program is told which press comes after the text, and both questions are asked before the text is in the field", async () => {
+  const asked: string[] = [];
+  manager.approvals.whatItDoes = async () => (asked.push(`what it does after ${calls().length} calls`), { does: "sends", line: "Ann" });
+  manager.approvals.askedFor = { work: async () => true, sending: async () => (asked.push(`asked for after ${calls().length} calls`), true) };
+  const { turn, plan } = await open("write Ann that I come at 5");
+  expect(await plan(type("I come at 5", "Ahead"), press_final("Send"))).toMatchObject({ ok: true, steps: ["done", "done"] });
+  expect(asked).toEqual(["asked for after 1 calls", "what it does after 1 calls"]);
+  expect(calls()).toEqual(["type_text", "look_final", "look_final", "press_same_place"]);
+  const marked = readFileSync(heard, "utf8").trim().split("\n").map((line) => z.object({ _meta: z.object({ engine: z.record(z.unknown()) }) }).parse(JSON.parse(line))._meta.engine["next"]);
+  expect(marked).toStrictEqual([{ element: "1-4", by_enter: false }, undefined, undefined, undefined]);
   expect(turn.pendingApproval).toBeUndefined();
 });
 

@@ -1,7 +1,8 @@
 use mac_windows::geometry::Rect;
 use serde_json::{json, Value};
 
-use crate::calls::{Answered, Call, Failed, CHECKED, TOOLS};
+use crate::calls::{Answered, Call, Failed, Look, CHECKED, TOOLS};
+use crate::place::Line;
 
 const PROTOCOL: &str = "2025-06-18";
 
@@ -53,11 +54,14 @@ pub fn working_at(rect: Option<&Rect>) -> Value {
     json!({ "jsonrpc": "2.0", "method": "notifications/engine/working_at", "params": { "rect": rect } })
 }
 
+pub fn foreseen(look: &Look, lines: &[Line], holds: Option<&str>) -> Value {
+    json!({ "jsonrpc": "2.0", "method": "notifications/engine/foreseen", "params": { "look": look, "lines": lines, "holds": holds } })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::calls::Look;
-    use crate::place::Line;
+    use crate::calls::StepIs;
 
     fn ask(request: Value) -> Option<Value> {
         answer(&request.to_string(), &mut |call| match call {
@@ -125,6 +129,25 @@ mod tests {
         let told = answer(&call.to_string(), &mut |_| Answered { on: Some("AXButton in page".into()), same_page: Some(false), went_out: true, ..Answered::only(Ok("Pressed.".into())) });
         let known: Value = serde_json::from_str(include_str!("../fixtures/went-out.json")).expect("json");
         assert_eq!(told.expect("an answer")["result"], known);
+    }
+
+    #[test]
+    fn what_the_next_press_will_find_is_told_in_the_words_the_daemon_knows() {
+        let look = Look { app: "Chats".into(), window: "Chats".into(), page: "https://chat.example/".into(), role: "AXButton".into(), name: "Send".into(), around: vec!["Type a message".into()] };
+        let lines = vec![Line { id: "00000000000000a0".into(), text: "Chats".into() }, Line { id: "00000000000000a1".into(), text: "Ann".into() }];
+        let known: Value = serde_json::from_str(include_str!("../fixtures/foreseen.json")).expect("json");
+        assert_eq!(foreseen(&look, &lines, Some("I come at 5")), known);
+    }
+
+    #[test]
+    fn only_a_step_before_the_last_one_is_told_which_press_comes_next() {
+        let call = |mark: Value| Call::parse(&json!({ "name": "type_text", "arguments": { "app": "Chats", "name": "Message", "element": "1-3", "text": "I come at 5" }, "_meta": { "engine": mark } }));
+        let next = json!({ "element": "1-4", "by_enter": false });
+        assert!(matches!(call(json!({ "in_plan": true, "next": next })), Ok(Call::InPlan(_, StepIs::Before(n))) if n.element == "1-4" && !n.by_enter));
+        for mark in [json!({ "in_plan": true }), json!({ "in_plan": true, "next": { "element": 4 } })] {
+            assert!(matches!(call(mark), Ok(Call::InPlan(_, StepIs::Any))));
+        }
+        assert!(matches!(call(json!({ "in_plan": "last", "next": next })), Ok(Call::InPlan(_, StepIs::Last))));
     }
 
     #[test]

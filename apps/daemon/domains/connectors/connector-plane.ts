@@ -31,7 +31,13 @@ export type ApprovedCallOutcome =
   | { ok: true; result: unknown }
   | { ok: false; error: string; message: string };
 
-export type ApprovedCall = Pick<PendingApproval, "threadId" | "connectorId" | "connectorInstance" | "toolName" | "arguments" | "kind" | "place" | "sends"> & { seen?: string; inPlan?: InPlan | undefined };
+export type ApprovedCall = Pick<PendingApproval, "threadId" | "connectorId" | "connectorInstance" | "toolName" | "arguments" | "kind" | "place" | "sends"> & { seen?: string; inPlan?: InPlan | undefined; next?: NextSend | undefined };
+
+export interface NextSend {
+  toolName: string;
+  arguments: Record<string, unknown>;
+  said: UserWords;
+}
 
 export interface ConnectorOffer extends CardWords {
   id: string;
@@ -68,6 +74,7 @@ interface Entry {
 
 interface Step {
   inPlan: InPlan;
+  next: NextSend | undefined;
   went: Omit<StepWent, "answer">;
 }
 
@@ -313,7 +320,7 @@ export class ConnectorTurn {
     let result: unknown;
     try {
       if (whole && gate) {
-        const call = { threadId: this.threadId, connectorId: e.connectorId, connectorInstance: e.connectorInstance, toolName: e.tool.name, arguments: input, inPlan: step?.inPlan, ...(cleared?.does === "sends" ? { sends: true, seen: cleared.seen, ...(cleared.place ? { place: cleared.place } : {}) } : {}) };
+        const call = { threadId: this.threadId, connectorId: e.connectorId, connectorInstance: e.connectorInstance, toolName: e.tool.name, arguments: input, inPlan: step?.inPlan, next: step?.next, ...(cleared?.does === "sends" ? { sends: true, seen: cleared.seen, ...(cleared.place ? { place: cleared.place } : {}) } : {}) };
         const done = await withTimeout(gate.run(call, ms), ms, "connector call");
         if (!done.ok) {
           took(`failed ${done.error}`);
@@ -346,8 +353,10 @@ export class ConnectorTurn {
     const own = [...this.entries].filter(([, { connectorId }]) => connectorId === e.connectorId);
     const known = new Map(own.flatMap(([name, { tool }]) => [[name, { name, tool }] as const, [tool.name, { name, tool }] as const]));
     const since = this.port.approvals?.work.mark();
-    const act = async (name: string, args: Record<string, unknown>, inPlan: InPlan) => {
-      const step: Step = { inPlan, went: { goesOn: false, wentOut: false, unknown: false } };
+    const act = async (name: string, args: Record<string, unknown>, inPlan: InPlan, last?: { name: string; args: Record<string, unknown> }) => {
+      const tool = last && known.get(last.name)?.tool;
+      const next = tool?.destructive && this.said ? { toolName: tool.name, arguments: last!.args, said: this.said } : undefined;
+      const step: Step = { inPlan, next, went: { goesOn: false, wentOut: false, unknown: false } };
       const answer = await this.act(name, args, asked, step);
       return { answer, ...step.went };
     };

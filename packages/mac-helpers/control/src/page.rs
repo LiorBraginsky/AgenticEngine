@@ -154,6 +154,10 @@ fn content(nodes: &[Node], field: &Node) -> String {
     std::iter::once(field.value.as_str()).chain(texts).filter(|text| !text.is_empty()).collect::<Vec<_>>().join("\n")
 }
 
+pub fn has_no_text(nodes: &[Node], field: usize) -> bool {
+    content(nodes, &nodes[field]).trim().is_empty()
+}
+
 fn differs_by_hand(before: &[Node], now: &[Node], which: impl Fn(&Node) -> bool) -> bool {
     let values = |nodes: &[Node]| {
         let mut found: Vec<_> = nodes.iter().filter(|n| which(n)).map(|n| (n.role.clone(), n.label.clone(), content(nodes, n))).collect();

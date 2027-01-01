@@ -1,5 +1,5 @@
 import { basename } from "node:path";
-import { SecondLookAsked, type PressLook } from "@agentic/contracts";
+import { type NextPress, SecondLookAsked, type PressLook, type SeenPlace } from "@agentic/contracts";
 import { PendingApprovals, type PendingApproval } from "./approvals.js";
 import type { AskedFor, Judged, UserWords } from "./asked.js";
 import { answerOf, type AnsweredApproval } from "./answers.js";
@@ -24,6 +24,11 @@ const RENAMED_PROGRAMS: ReadonlyMap<string, string> = new Map([
 function fileOf(command: string): string {
   const file = basename(command);
   return RENAMED_PROGRAMS.get(file) ?? file;
+}
+
+function nextPress(next: ApprovedCall["next"]): NextPress | undefined {
+  const element = next?.arguments["element"];
+  return typeof element === "string" ? { element, by_enter: typeof next?.arguments["text"] === "string" } : undefined;
 }
 
 export interface ConnectorGateOpts {
@@ -66,7 +71,7 @@ export class ConnectorGate implements ApprovalGatePort {
     if (call.kind === "turn_on") return this.offered.turnOn(call, deadlineMs);
     const until = this.o.now() + deadlineMs;
     const moved = call.seen !== undefined && (await this.sendCheck.hasMoved(call, deadlineMs));
-    const done: ApprovedCallOutcome = moved ? { ok: true, result: { content: [{ type: "text", text: WINDOW_CHANGED }], isError: true, _meta: { engine: { code: "window_changed" } } } } : await this.act(call, until - this.o.now());
+    const done: ApprovedCallOutcome = moved ? { ok: true, result: { content: [{ type: "text", text: WINDOW_CHANGED }], isError: true, _meta: { engine: { code: "window_changed" } } } } : await this.foreseeing(call, () => this.act(call, until - this.o.now()));
     this.sendCheck.ran(call, done);
     if (call.kind !== undefined) console.log(`[connectors] ${call.connectorId}/${call.toolName} allowed on a card: ${done.ok ? howItWent(done.result) : `failed ${done.error}`}`);
     return done;
@@ -78,11 +83,26 @@ export class ConnectorGate implements ApprovalGatePort {
     return this.sendCheck.judge(call, deadlineMs, { whatItDoes, askedFor, said });
   }
 
+  foresaw(connectorId: string, seen: SeenPlace): void {
+    this.sendCheck.foresaw(connectorId, seen);
+  }
+
+  private async foreseeing(call: ApprovedCall, act: () => Promise<ApprovedCallOutcome>): Promise<ApprovedCallOutcome> {
+    const { whatItDoes, askedFor } = this;
+    if (!call.next || !whatItDoes || !this.isWholeWork(call.connectorId)) return act();
+    this.sendCheck.expects(call, call.next, { whatItDoes, askedFor, said: call.next.said });
+    try {
+      return await act();
+    } finally {
+      this.sendCheck.expectsNothing();
+    }
+  }
+
   private act(call: ApprovedCall, deadlineMs: number): Promise<ApprovedCallOutcome> {
     if (call.kind === "work" && call.threadId !== undefined) this.work.allow(call.threadId, call.connectorId, call.connectorInstance);
     const until = this.o.now() + deadlineMs;
     const send = (toolName: string): Promise<ApprovedCallOutcome> =>
-      this.o.connectors.callChecked(call.connectorId, toolName, call.arguments, { allowAsk: true, deadlineMs: until - this.o.now(), instance: call.connectorInstance ?? null, inPlan: call.inPlan });
+      this.o.connectors.callChecked(call.connectorId, toolName, call.arguments, { allowAsk: true, deadlineMs: until - this.o.now(), instance: call.connectorInstance ?? null, inPlan: call.inPlan, next: nextPress(call.next) });
     const { place } = call;
     if (place) call = { ...call, toolName: PRESS_SAME_PLACE, arguments: { ...call.arguments, place: place.id } };
     return this.work.during(call.threadId, call.connectorId, async () => {

@@ -1,4 +1,9 @@
+use mac_windows::geometry::shortened;
+use mac_windows::reading::MAX_TEXT;
+
 use super::*;
+use crate::calls::NextPress;
+use crate::page::has_no_text;
 use crate::second_look::{look_at, shown_now, Looked};
 
 const ANOTHER_PLACE: &str = "Nothing was sent. The window no longer shows the chat that the user allowed: call read_window, and send again only if it is the right one.";
@@ -28,6 +33,19 @@ impl Hands {
 
     pub(super) fn looked_at(&self, held: &Held, line: &Lineage, target: &Target, by_enter: bool, this: &mut ThisCall) -> Option<Looked> {
         let just_read = this.just_read.take().filter(|(_, at)| at.elapsed() < STILL_FRESH).map(|(shown, _)| shown);
-        look_at(held.element, line, &target.app, by_enter, &just_read.or_else(|| shown_now(&self.ignored))?)
+        look_at(held.element, line, &target.app, by_enter, &just_read.or_else(|| shown_now(&self.ignored))?, None)
+    }
+
+    pub(super) fn foresee(&self, next: &NextPress, typed: &str, field: usize, app: &str, this: &mut ThisCall) -> Option<()> {
+        let (mut shown, _) = this.just_read.take()?;
+        let (id, n) = element_id(&next.element)?;
+        let element = self.readings.iter().find(|r| r.id == id)?.sight.element(n)?;
+        if !has_no_text(&shown.nodes, field) {
+            return None;
+        }
+        shown.nodes[field].value = shortened(typed, MAX_TEXT);
+        let Looked { look, lines, holds } = look_at(element, &element.lineage()?, app, next.by_enter, &shown, Some((field, typed)))?;
+        tell(&foreseen(&look, &lines, holds.as_deref()));
+        Some(())
     }
 }

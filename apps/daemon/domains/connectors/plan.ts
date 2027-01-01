@@ -90,7 +90,7 @@ export const stepsTold = (answer: string): z.infer<typeof StepsTold>["steps"] =>
 
 export interface PlanRun {
   known: ReadonlyMap<string, { name: string; tool: ConnectorTool }>;
-  act(name: string, input: Record<string, unknown>, inPlan: InPlan): Promise<StepWent>;
+  act(name: string, input: Record<string, unknown>, inPlan: InPlan, last?: { name: string; args: Record<string, unknown> }): Promise<StepWent>;
   speechBegan(): boolean;
 }
 
@@ -115,7 +115,7 @@ export async function runPlan(input: unknown, { known, act, speechBegan }: PlanR
       answer = JSON.stringify({ ok: false, error: REST_WAITS });
       break;
     }
-    const went = await act(name, args, n === steps.length - 1 ? "last" : true);
+    const went = await act(name, args, n === steps.length - 1 ? "last" : true, n === steps.length - 2 ? steps[n + 1] : undefined);
     ({ answer, wentOut } = went);
     const { ok, status } = Told.parse(JSON.parse(answer));
     outcomes.push(ok ? "done" : went.unknown ? "unknown" : status === "needs_approval" ? "needs_approval" : "failed");

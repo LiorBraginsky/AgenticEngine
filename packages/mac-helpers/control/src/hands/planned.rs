@@ -1,4 +1,6 @@
+use super::typing::in_field;
 use super::*;
+use crate::listing::is_own_field;
 use crate::place::field_for;
 use crate::page::{differs, goes_on, may_begin, pauses_after, same_part, step_of, Pauses, Step};
 
@@ -41,6 +43,10 @@ impl Hands {
             }
             Err(why) => return self.told(Err(why), held_in, this),
         };
+        if let (StepIs::Before(next), Call::TypeText { text, take: false, .. }) = (&order, &call) {
+            let is_own = begun.element.lineage().is_some_and(|line| is_own_field(&line.above));
+            let _ = self.foresee(next, &in_field(text, &begun.target.role, is_own), begun.target.n, &target.app, this);
+        }
         let may_send = match &call {
             Call::PressEnterFinal { .. } => Some(true),
             Call::PressSamePlace { text, .. } => Some(text.is_some()),
@@ -55,7 +61,7 @@ impl Hands {
             self.left = Some(Left { reading: begun.reading, nodes: begun.before });
             return self.told(done, held_in, this);
         }
-        if let (Ok(Did::Acted(what, _)), StepIs::Any) = (&done, order) {
+        if let (Ok(Did::Acted(what, _)), StepIs::Any | StepIs::Before(_)) = (&done, &order) {
             match self.stays(&begun) {
                 Ok(nodes) => {
                     this.same_page = Some(true);

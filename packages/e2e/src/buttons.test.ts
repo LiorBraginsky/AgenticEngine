@@ -21,6 +21,7 @@ afterAll(async () => { await closeBrowser(); });
 const SAMPLES = {
   normal: {}, primary: { kind: "primary" }, danger: { kind: "danger" }, connect: { kind: "connect" },
   armed: { kind: "danger", attrs: { "data-armed": "" } }, off: { kind: "danger", disabled: true }, unready: { kind: "connect", attrs: { "aria-disabled": "true" } },
+  short: { kind: "plain", className: "sample-short" }, marked: { kind: "link", className: "sample-marked" },
   plain: { kind: "plain" }, link: { kind: "link" }, small: { kind: "danger", size: "small" },
 } as const;
 type Sample = keyof typeof SAMPLES;
@@ -35,8 +36,10 @@ async function openSamples(): Promise<Page> {
   await page.evaluate(`(async (code, samples) => {
     const { button } = await import(URL.createObjectURL(new Blob([code], { type: "text/javascript" })));
     const box = Object.assign(document.createElement("div"), { id: "samples" });
-    Object.assign(box.style, { position: "fixed", zIndex: "3", inset: "40px 40px auto 240px", padding: "20px", display: "flex", flexWrap: "wrap", gap: "16px", background: "var(--ds-win)" });
-    for (const [id, look] of Object.entries(samples)) { const b = button("Sample " + id, look); b.id = id; box.append(b); }
+    Object.assign(box.style, { position: "fixed", zIndex: "3", inset: "40px 40px auto 240px", padding: "20px", display: "flex", flexWrap: "wrap", alignItems: "center", gap: "16px", background: "var(--ds-win)" });
+    for (const [id, look] of Object.entries(samples)) { const b = button("Model " + id, look); b.id = id; box.append(b); }
+    document.styleSheets[0].insertRule(".sample-short.ds-btn { height: auto; padding: 2px 0; }");
+    document.styleSheets[0].insertRule(".sample-marked.ds-btn { text-decoration: underline; }");
     document.querySelector("main").append(box);
   })(${JSON.stringify(code)}, ${JSON.stringify(SAMPLES)})`);
   return page;
@@ -86,6 +89,35 @@ test("red shudders under a falling curtain, green and the main one fade, words g
   for (const id of ["off", "unready"] as const) {
     const { rest, first, end } = await touch(page, id);
     expect({ id, first, end }).toEqual({ id, first: rest, end: rest });
+  }
+}, T);
+
+async function linesUnder(page: Page, id: Sample): Promise<number> {
+  const picture = await page.locator(`#${id}`).screenshot();
+  return page.evaluate(`(async (bytes) => {
+    const image = await createImageBitmap(new Blob([new Uint8Array(bytes)], { type: "image/png" }));
+    const pen = new OffscreenCanvas(image.width, image.height).getContext("2d");
+    pen.drawImage(image, 0, 0);
+    const { data } = pen.getImageData(0, 0, image.width, image.height);
+    const light = (x, y) => data[(y * image.width + x) * 4];
+    const inked = Array.from({ length: image.height }, (_, y) => {
+      let run = 0, longest = 0;
+      for (let x = 0; x < image.width; x += 1) {
+        run = Math.abs(light(x, y) - light(0, 0)) > 40 ? run + 1 : 0;
+        longest = Math.max(longest, run);
+      }
+      return longest > image.width * 0.6;
+    });
+    return inked.filter((on, y) => on && !inked[y - 1]).length;
+  })(${JSON.stringify([...picture])})`);
+}
+
+test("the line under words is seen once, also in a low button and where the words have a line of their own", async () => {
+  const page = await openSamples();
+  await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
+  for (const id of ["plain", "short", "marked"] as const) {
+    await touch(page, id);
+    expect({ id, lines: await linesUnder(page, id) }).toEqual({ id, lines: 1 });
   }
 }, T);
 

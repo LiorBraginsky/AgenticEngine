@@ -126,8 +126,13 @@ test("a Listen button without a sample looks switched off and does not answer th
   const at = s.locator(".v-only-voice button").first();
   await at.click();
   await waitFor("the answer without a sample", async () => ((await at.getAttribute("aria-disabled")) === "true" ? true : undefined));
+  await away(s);
+  const rest = await waitFor("the redrawn button that looks switched off", async () => {
+    const now = await lookOf(at);
+    return now.opacity === "0.45" ? now : undefined;
+  });
   await at.hover();
-  expect(await lookOf(at)).toMatchObject({ opacity: "0.45", layer: "none" });
+  expect(await lookOf(at)).toEqual(rest);
 }, T);
 
 test("in the first run Back answers the pointer like every button, and the buttons of the setup form keep their own look", async () => {

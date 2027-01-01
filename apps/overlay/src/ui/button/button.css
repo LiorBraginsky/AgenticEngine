@@ -12,7 +12,7 @@
 }
 .ds-btn-primary {
   --ds-btn-tone: var(--ds-accent-fg); --ds-btn-line: transparent; --ds-btn-rest: var(--ds-accent);
-  --ds-btn-wash: color-mix(in oklab, var(--ds-accent) 82%, var(--ds-text));
+  --ds-btn-wash: color-mix(in oklab, var(--ds-accent) 72%, var(--ds-text));
   transition-duration: var(--ds-btn-fade-main);
 }
 .ds-btn-danger { --ds-btn-tone: var(--ds-stop); }
@@ -40,7 +40,7 @@
 .ds-btn-bad { --ds-btn-tone: var(--ds-stop); }
 .ds-btn:is(.ds-btn-plain, .ds-btn-link):not(.ds-btn-in-text, :has(> .ds-icon)) {
   background-image: linear-gradient(currentColor, currentColor); background-origin: content-box; background-repeat: no-repeat;
-  background-position: 100% calc(50% + 0.72em); background-size: 0% 1.5px;
+  background-position: 100% min(50% + 0.72em, 100%); background-size: 0% 1.5px;
   transition: background-size var(--ds-btn-draw) var(--ds-ease), scale var(--ds-btn-fade) var(--ds-ease);
 }
 
@@ -56,11 +56,12 @@
 :root .ds-btn:is(.ds-btn-danger:not([data-armed]), .ds-btn-connect):not(:disabled, [aria-disabled="true"]):is(:hover, :focus-visible) { color: color-mix(in oklab, var(--ds-btn-tone) 35%, var(--ds-text)); }
 :root .ds-btn-danger:not(:disabled, [aria-disabled="true"]):is(:hover, :focus-visible) { background-size: 100% 100%; }
 :root .ds-btn-danger:not([data-armed], :disabled, [aria-disabled="true"]):is(:hover, :focus-visible) { animation: ds-btn-shudder var(--ds-btn-shake) linear; }
-:root .ds-btn:is(.ds-btn-plain, .ds-btn-link):not(.ds-btn-in-text, :has(> .ds-icon), :disabled, [aria-disabled="true"]):is(:hover, :focus-visible) { scale: 1.015; background-position-x: 0; background-size: 100% 1.5px; }
+:root .ds-btn:is(.ds-btn-plain, .ds-btn-link):not(.ds-btn-in-text, :has(> .ds-icon), :disabled, [aria-disabled="true"]):is(:hover, :focus-visible) { scale: 1.015; text-decoration: none; background-position-x: 0; background-size: 100% 1.5px; }
 :root .ds-btn:is(.ds-btn-plain, .ds-btn-link):has(> .ds-icon):not(:disabled, [aria-disabled="true"]):hover { text-decoration: underline; }
 :root .ds-btn-icon:not(:disabled, [aria-disabled="true"]):hover { color: var(--ds-text); background-image: linear-gradient(var(--ds-btn-hover), var(--ds-btn-hover)); }
 :root .ds-btn:not(.ds-btn-in-text, :disabled, [aria-disabled="true"]):active { scale: 0.985; }
 @keyframes ds-btn-shudder { 20% { translate: -1.5px 0; } 40% { translate: 1.5px 0; } 60% { translate: -1px 0; } 80% { translate: 0.6px 0; } }
 @media (prefers-reduced-motion: reduce) {
   :root .ds-btn.ds-btn.ds-btn.ds-btn.ds-btn { transition: none; animation: none; scale: none; }
+  :root .ds-btn:not(:disabled, [aria-disabled="true"]):active { filter: brightness(0.94); }
 }

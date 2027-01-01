@@ -129,13 +129,14 @@ test("Manual with a voice of its own, then Cloud through a custom provider, then
   await openInner(page, "listens");
   await control("use service custom").click();
   await page.locator("#settings-back").click();
-  await page.locator(".v-setup").getByText("Your voice goes to Custom provider", { exact: true }).waitFor();
+  await page.locator(".v-setup").getByText("Voice is off, nothing goes there", { exact: true }).waitFor();
   const chosen = { services: ["custom"], custom: { baseUrl: ADDRESS, hearModel: "ear-1" }, hear: { service: "custom" } };
   await waitFor("Cloud in the file", () => (Bun.deepEquals(file(), { ...manual, mode: "cloud", cloud: chosen }) ? true : undefined));
   expect(readFileSync(join(dir, "settings.json"), "utf8")).not.toContain(TYPED);
 
   await control("voice-enabled").click();
   await waitFor("voice on", () => file().enabled || undefined);
+  await page.locator(".v-setup").getByText("Your voice goes to Custom provider", { exact: true }).waitFor();
   expect(await speak(daemon)).toBe("heard in the cloud");
   expect(cloud.uploads).toEqual([{ path: "/v1/audio/transcriptions", model: "ear-1", key: `Bearer ${TYPED}` }]);
 

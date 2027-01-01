@@ -50,7 +50,7 @@ const ROOM = "data-notice-room";
 
 function giveBack(pane: HTMLElement, isNewPage: boolean): void {
   if (!pane.hasAttribute(ROOM) || pane.querySelector("[data-toast]:not([hidden])") !== null) return;
-  const room = Number.parseFloat(getComputedStyle(pane).marginBottom) || 0;
+  const room = Number.parseFloat(window.getComputedStyle(pane).marginBottom) || 0;
   const isStill = pane.scrollTop <= Math.max(0, pane.scrollHeight - pane.clientHeight - room);
   if (isNewPage || isStill) {
     pane.removeAttribute(ROOM);

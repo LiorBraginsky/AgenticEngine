@@ -11,7 +11,7 @@ import { REPO_ROOT, SCRATCH_PREFIX, type Run } from "./run.js";
 import { freePort } from "../free-port.js";
 
 const TAURI = join(REPO_ROOT, "apps/overlay/src-tauri");
-const APP = join(TAURI, "target/release/bundle/macos/overlay.app");
+const APP = join(TAURI, "target/release/bundle/macos/Engine.app");
 const APP_DAEMON = join(APP, "Contents/MacOS/agentic-daemon");
 const APP_ORT = join(APP, "Contents/Resources/ort-wasm");
 

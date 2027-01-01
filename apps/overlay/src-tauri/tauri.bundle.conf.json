@@ -1,7 +1,7 @@
 {
   "bundle": {
     "externalBin": [
-      "target/sidecar/agentic-daemon"
+      "target/sidecar/Engine Core"
     ],
     "resources": {
       "target/sidecar/ort-wasm/": "ort-wasm/",

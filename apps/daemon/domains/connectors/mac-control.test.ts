@@ -333,6 +333,13 @@ test("when the app was moved, control starts from its new place; another program
   expect(commandNow()).toBe("/Applications/Engine.app/mac-control");
 });
 
+test("control that was added before its program was renamed starts from the new name, and stays on", async () => {
+  const id = only().id;
+  const command = "/Applications/Engine.app/Contents/Resources/mac-helpers/Engine Control";
+  await startAnew(command).closeAll();
+  expect(store.list()).toMatchObject([{ id, enabled: true, transport: { command } }]);
+});
+
 test("control that does not start stays off, so it is offered again", async () => {
   store.update(only().id, { enabled: false });
   const broken = startAnew(join(dir, "gone", "mac-control"));

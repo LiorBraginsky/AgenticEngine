@@ -6,20 +6,20 @@ import { block, h, setting } from "../dom.js";
 import { nameOf } from "../index-of-settings.js";
 import { formatSize } from "../../onboarding/language.js";
 import { sizeOf } from "../mac-row.js";
-import { hasChat } from "../service-offer.js";
+import { hasChat, pageIdOf } from "../service-offer.js";
 import type { VoiceLanguage, VoiceModel } from "../types.js";
 import { isSpokenByService, listed, modelHere, neededModels, newlyNeeded, resumedBy, tableLanguages, withKnownServices, type VoiceSettings } from "./choices.js";
 import { canHear, cloudOf, serviceLabel, textGoesTo, voiceGoesTo } from "./cloud-choice.js";
 import { cloudLanguages } from "./cloud-languages.js";
 import { modelsProblem } from "./disk.js";
-import { GET_VOICE, type Screen } from "./live.js";
+import { GET_VOICE, type Screen, type ServiceName } from "./live.js";
 import { cutShortIn, isReady } from "./load.js";
 import { loadControl, loadFor, refusalOf } from "./load-control.js";
 import { labelOf, languageName, languagesLine, modelOf, NOT_LISTED, shortLabel, shortLanguages } from "./models-text.js";
 import { afterPress, hasKey, hearingService, isChosen, knownOf, movesOf, speakingService, speakingServices, usedFor, useModel, useService, type Move, type Press } from "./pick.js";
 import { REASON_WORDS } from "./player.js";
 import type { CloudVoiceRow } from "./services-store.js";
-import { keyProblem } from "./services.js";
+import { troubleOf } from "./service-trouble.js";
 import { listenButton } from "./speaker.js";
 import { helperIds } from "./stage.js";
 
@@ -103,20 +103,18 @@ function aboutData(s: Screen, x: VoiceServiceView, more: readonly TooltipPoint[]
   );
 }
 
+const fixLink = (s: Screen, { id, label }: ServiceName, page: string): HTMLElement => button(`Open ${label}`, { onClick: () => s.openService({ id, label }), attrs: { name: `fix ${id}`, "data-item": page } });
+
 function lostRow(s: Screen, id: string, key: string, title: string): HTMLElement {
   const problem = s.services.loaded() ? "Not in this Engine version" : "Services not read yet";
-  return choiceRow(s, { key, title, sub: chosenBut(problem), isUsed: true, press: () => undefined, end: button("Open Voice and language", { onClick: () => s.openVoice(), attrs: { name: `fix ${id}`, "data-item": `fix ${id}` } }) });
+  return choiceRow(s, { key, title, sub: chosenBut(problem), isUsed: true, press: () => undefined, end: fixLink(s, { id, label: id }, pageIdOf(s.view, { id })) });
 }
 
 const isLost = (s: Screen, id: string | undefined): id is string => id !== undefined && !s.services.list().some((x) => x.id === id);
 
 function toFix(s: Screen, x: VoiceServiceView): HTMLElement {
-  const page = hasChat(s.view, x) ? x.keyProvider : undefined;
-  return button(page === undefined ? "Open Voice and language" : `Open ${x.label}`, { onClick: () => s.openService(x), attrs: { name: `fix ${x.id}`, "data-item": page ?? `fix ${x.id}` } });
+  return fixLink(s, x, pageIdOf(s.view, x));
 }
-
-const KEY_TROUBLES: Readonly<Record<VoiceServiceView["key"], string>> = { present: "", missing: "Its key is missing", denied: "macOS won't share its key", unavailable: "Can't read the Keychain" };
-const troubleOf = (s: Screen, x: VoiceServiceView): string => (keyProblem(s.voice, x) === "" ? "" : KEY_TROUBLES[x.key] || "It is not connected");
 
 const chosenBut = (problem: string): string => `Chosen. ${problem}`;
 
@@ -132,7 +130,7 @@ function hearingServices(s: Screen): HTMLElement[] {
   const ready = hearingAble(s);
   const able = s.services.list().filter((x) => x.id === now || ready.includes(x));
   if (able.length === 0 && now === undefined) return [];
-  const brokenOf = (x: VoiceServiceView): string => (x.id === now ? troubleOf(s, x) : "");
+  const brokenOf = (x: VoiceServiceView): string => (x.id === now ? troubleOf(s.voice, x) : "");
   return [block("Your services", [
     h("div", { className: "v-picks" }, [...(isLost(s, now) ? [lostRow(s, now, `service ${now}`, now)] : []), ...able.flatMap((x) => [choiceRow(s, {
       key: `service ${x.id}`, title: x.label, sub: brokenOf(x) !== "" ? chosenBut(brokenOf(x)) : voiceGoesTo(x.label).replace(/\.$/, ""), isUsed: x.id === now,
@@ -187,7 +185,7 @@ function voiceServices(s: Screen): HTMLElement[] {
   const able = speakingServices(s.voice, s.services.list());
   const lost = now !== undefined && isLost(s, now.service) ? [block(now.service, [h("div", { className: "v-picks" }, [lostRow(s, now.service, `service ${now.service} ${now.voice}`, now.name)])])] : [];
   return [...lost, ...s.services.list().filter((x) => x.id === now?.service || able.includes(x)).map((x) => {
-    const problem = x.id === now?.service ? troubleOf(s, x) : "";
+    const problem = x.id === now?.service ? troubleOf(s.voice, x) : "";
     const mine = tableLanguages(s.voice);
     const unlisted = x.starter === undefined ? [] : mine.filter((l) => x.starter?.languages.includes(l) === false);
     const known = x.starter === undefined ? (x.note ?? `${NOT_LISTED}.`) : `${languagesLine(x.starter.languages, mine)}.`;

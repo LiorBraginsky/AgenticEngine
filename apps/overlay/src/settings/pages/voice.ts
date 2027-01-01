@@ -1,10 +1,9 @@
 import { LANGUAGE_PACKS, parseVoiceLanguage } from "../../onboarding/language.js";
 import { fetchProactiveStatus, restoreTrigger, unmuteToday } from "../../proactive/api.js";
 import { createFallbackSlots } from "../../voice/fallback.js";
-import { sentItem, serviceItem } from "../model-service.js";
+import { itemOf, sentItem } from "../model-service.js";
 import { pageInfo } from "../page-list.js";
 import { listeningSection, proactivitySection } from "../sections-voice.js";
-import { hasChat } from "../service-offer.js";
 import { createVoiceLive } from "../voice/live.js";
 import { VOICE_PARTS } from "../voice/page.js";
 import { createStageOrb } from "../voice/stage-orb.js";
@@ -27,15 +26,9 @@ export const voice: SettingsPage = {
       orb,
       openLibrary: (from) => ctx.open("get-voice", { id: from, label: pageInfo("get-voice").label }),
       openVoice: () => ctx.open("voice"),
-      openService: (view, service) => {
-        if (hasChat(view, service) && service.keyProvider !== undefined) ctx.open("service", serviceItem(view, service.keyProvider));
-        else ctx.open("voice");
-      },
+      openConnect: () => ctx.open("connect"),
+      openService: (page, service) => ctx.open("service", itemOf(page, service)),
       openSent: (view, id) => ctx.open("service-data", sentItem(view, id)),
-      flush: async () => {
-        await ctx.controller().flush();
-        return !ctx.controller().unsaved();
-      },
     });
     live.refresh();
     return {

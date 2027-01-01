@@ -28,7 +28,7 @@ test("a saved cloud choice keeps Cloud on the page and stays as it was when anot
   const cloud = { services: ["gone"], hear: { service: "gone" } };
   const p = await openVoice({ voice: { mode: "cloud", cloud, listen: { en: "parakeet-tdt-0.6b-v3" } } });
   expect(modes(p)).toEqual([["easy", false], ["manual", false], ["cloud", true]]);
-  expect(p.main().querySelector('[data-service="gone"]')?.textContent).toContain("Not available in this version of Engine.");
+  expect(p.main().querySelector('[data-service="gone"]')?.textContent).toContain("Not in this Engine version");
   await p.pick("voice-mode", "easy");
   expect(p.voice()).toMatchObject({ mode: "easy", cloud, listen: { en: "parakeet-tdt-0.6b-v3" } });
 });

@@ -11,7 +11,7 @@ import { finalCard, type CardFor } from "./final-card.js";
 import { approvalCardApp, STOP_WORK_TOOL } from "./approval-card.js";
 import type { CardWords } from "./catalog.js";
 import { appFromResource, boundAppToolResult, howItWent, isPlainObject, resultText, wrapResultText } from "./results.js";
-import { AT_ONCE, AT_WORK, NOT_ASKED, OVERTAKEN, SPEAKING, STOP_WORK, TURN_ON_TOOL, WAITS, turnOnTool, TurnOnInput } from "./work-tools.js";
+import { AT_ONCE, AT_WORK, NOT_ASKED, OVERTAKEN, STOPPED, SPEAKING, STOP_WORK, TURN_ON_TOOL, WAITS, turnOnTool, TurnOnInput } from "./work-tools.js";
 import { howItLeft, NOT_LOOKED_AT, REST_WAITS, runPlan, type StepWent } from "./plan.js";
 import type { Since } from "./interruptions.js";
 import { WORK_BUDGET_MS, WORK_CALLS_MAX, type Work } from "./work.js";
@@ -243,22 +243,24 @@ export class ConnectorTurn {
 
   dispatch(name: string, input: unknown): Promise<string> {
     this.finished = undefined;
-    if (this.entries.get(name)?.wholeWork === undefined) return this.act(name, input);
-    const done = this.inLine.then(() => this.act(name, input));
+    const asked = this.port.approvals?.work.mark();
+    if (this.entries.get(name)?.wholeWork === undefined) return this.act(name, input, asked);
+    const done = this.inLine.then(() => this.act(name, input, asked));
     this.inLine = done.catch(() => undefined);
     return done;
   }
 
-  private async act(name: string, input: unknown, step?: Step): Promise<string> {
+  private async act(name: string, input: unknown, asked: Since | undefined, step?: Step): Promise<string> {
     if (name === TURN_ON_TOOL) return this.offerToTurnOn(input);
     if (name === STOP_WORK_TOOL && this.stoppable) return this.stopWork();
     const e = this.entries.get(name);
     if (!e) return refusal("unknown tool");
-    return e.tool.runsSteps ? this.doSteps(e, input) : this.decide(e, input, step);
+    return e.tool.runsSteps ? this.doSteps(e, input, asked) : this.decide(e, input, asked, step);
   }
 
-  private async decide(e: Entry, input: unknown, step?: Step): Promise<string> {
+  private async decide(e: Entry, input: unknown, asked: Since | undefined, step?: Step): Promise<string> {
     if (this.overtaken) return notRun(e, "overtaken", OVERTAKEN);
+    if (asked?.ended()) return notRun(e, "stopped", STOPPED);
     const gate = this.port.approvals;
     const whole = e.wholeWork !== undefined;
     let lookAsked = false;
@@ -266,11 +268,13 @@ export class ConnectorTurn {
     this.begun ||= whole;
     if (e.wholeWork && !this.covers(e)) {
       const wanted = this.wanted.work(e.connectorId, e.wholeWork.ask);
-      if (e.tool.readOnly ? !this.mayRead && (await wanted) : await wanted) {
+      if (!e.tool.readOnly || !this.mayRead) {
+        const wasAsked = await wanted;
         if (this.since?.saidMore()) return notRun(e, "overtaken", OVERTAKEN);
-        this.budget.extendTo(WORK_BUDGET_MS);
-        if (e.tool.readOnly) lookAsked = true;
-        else this.startWork(e);
+        if (asked?.ended()) return notRun(e, "stopped", STOPPED);
+        if (wasAsked) this.budget.extendTo(WORK_BUDGET_MS);
+        if (wasAsked && e.tool.readOnly) lookAsked = true;
+        else if (wasAsked) this.startWork(e);
       }
     }
     const allowed = whole && !e.tool.destructive && this.covers(e);
@@ -338,13 +342,13 @@ export class ConnectorTurn {
     return wrapResultText(e.connectorName, flat, whole ? AT_WORK : undefined);
   }
 
-  private async doSteps(e: Entry, input: unknown): Promise<string> {
+  private async doSteps(e: Entry, input: unknown, asked: Since | undefined): Promise<string> {
     const own = [...this.entries].filter(([, { connectorId }]) => connectorId === e.connectorId);
     const known = new Map(own.flatMap(([name, { tool }]) => [[name, { name, tool }] as const, [tool.name, { name, tool }] as const]));
     const since = this.port.approvals?.work.mark();
     const act = async (name: string, args: Record<string, unknown>, inPlan: InPlan) => {
       const step: Step = { inPlan, went: { goesOn: false, wentOut: false, unknown: false } };
-      const answer = await this.act(name, args, step);
+      const answer = await this.act(name, args, asked, step);
       return { answer, ...step.went };
     };
     const plan = await runPlan(input, { known, act, speechBegan: () => since?.beganToSpeak() === true });

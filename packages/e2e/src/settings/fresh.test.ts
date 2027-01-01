@@ -4,7 +4,7 @@ import type { SettingsView } from "@agentic/contracts";
 import { CLEANUP_LIMIT_MS, closeBrowser, Engine, settled, waitFor } from "../harness.js";
 import { engineApi } from "../verify/instances.js";
 import { openInner, startFull } from "./full-settings.js";
-import { CLOUD_SERVICES, fakeVoice, installed } from "./voice-fixture.js";
+import { CLOUD_SERVICES, fakeVoice, openVoiceService, installed } from "./voice-fixture.js";
 
 const T = 60_000;
 const RECHECK_MS = 3000;
@@ -281,14 +281,14 @@ test("the form for the key of a voice service stays as typed, also without the f
   const cut = await cutOff(e);
   const s = await openTab(e, "Voice and language");
   await s.locator(".v-setup label", { hasText: "Cloud" }).click();
-  await s.locator('[name="service larkspur"]').click();
+  await openVoiceService(s, "larkspur");
   const key = s.locator('[name="service-key"]');
   await key.fill("half");
   await key.evaluate((n) => { (n as unknown as { __mine: boolean }).__mine = true; (n as unknown as { blur(): void }).blur(); });
   await goAndComeBack(s, cut);
   await darkElsewhere(e, s);
   expect([await key.inputValue(), await key.evaluate((n) => (n as unknown as { __mine?: boolean }).__mine), await hasFollowed(s)]).toEqual(["half", true, false]);
-  await s.locator(".v-connect").getByRole("button", { name: "Cancel" }).click();
+  await s.locator("#settings-back").click();
   await followed(s);
 }, T);
 

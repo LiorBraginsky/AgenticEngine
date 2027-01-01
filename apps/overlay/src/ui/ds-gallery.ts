@@ -137,7 +137,7 @@ export function mountDsGallery(root: HTMLElement, theme: Theme): void {
     ]),
     h("div", "", { display: "flex", gap: "8px", justifyContent: "flex-end" }),
   );
-  main.lastElementChild?.append(button("Delete a model", { kind: "danger", onClick: () => { ask({ title: "Delete Studio Ears?", text: "Engine will not hear you until you download it again. This frees 1.6 GB.", yes: "Delete", onYes: () => undefined }); } }), button("Test connection"), button("Get a key", { kind: "primary" }));
+  main.lastElementChild?.append(button("Delete a model", { kind: "danger", onClick: () => { ask({ title: "Delete Studio Ears?", text: "Engine will not hear you until you download it again. This frees 1.6 GB.", yes: "Delete", onYes: () => undefined }); } }), button("Connect", { kind: "connect" }), button("Test connection"), button("Get a key", { kind: "primary" }));
   win.append(nav.el, main);
 
   const glass = dsRoot("glass");

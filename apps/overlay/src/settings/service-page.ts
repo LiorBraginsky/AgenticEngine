@@ -1,7 +1,7 @@
 import { button, status } from "../ui/index.js";
 import type { SettingsApiDeps } from "./api.js";
 import { CUSTOM_ENDPOINT } from "./custom-server.js";
-import { dataLine } from "./data-line.js";
+import { dataLine, dataOf } from "./data-line.js";
 import { accountOf, dataConditionOf, dataNotice, termsNote, TROUBLE_NAMES, typedNotice } from "./data-notice.js";
 import type { RetentionWatch } from "./data-retention.js";
 import { block, h, keeper, refill, setting } from "./dom.js";
@@ -11,9 +11,10 @@ import type { PageId } from "./page-list.js";
 import type { PageItem } from "./tabs.js";
 import { mountProviderSetup, optionFor, type ProviderSetup, type SetupWay } from "./provider-setup.js";
 import type { KeyTrouble } from "./remote-models.js";
-import { answersAfter, answersInstead, beforeKey, planUse, termsOf, whatItGets } from "./service-offer.js";
-import type { KeyStatus, SettingsView } from "./types.js";
+import { answersAfter, answersInstead, beforeKey, isVoicePage, planUse, serviceIn, whatItGets } from "./service-offer.js";
+import type { EngineSettings, KeyStatus, SettingsView } from "./types.js";
 import type { Callbacks } from "./ui-types.js";
+import { createVoiceServicePage } from "./voice-service-page.js";
 
 export type ServicePart = "service" | "service-key" | "service-data";
 
@@ -22,19 +23,21 @@ const SWITCHES: readonly string[] = ["local", "custom", "sign-in", "remote"];
 
 export interface ServicePageDeps {
   api: SettingsApiDeps;
-  oneKey: Pick<OneKey, "draw" | "known" | "hasServices">;
+  oneKey: Pick<OneKey, "draw" | "known" | "hasServices" | "reload">;
   retention: RetentionWatch;
   macModels: HTMLElement;
   open(page: PageId, item?: PageItem): void;
   onKeys(keys: KeyStatus[]): void;
   onSaved(): void;
+  flush(): Promise<boolean>;
 }
 
 export interface ServicePage {
-  show(part: ServicePart, view: SettingsView, cb: Pick<Callbacks, "copy" | "voice">): HTMLElement;
+  show(part: ServicePart, view: SettingsView, cb: Pick<Callbacks, "copy" | "edit" | "voice">): HTMLElement;
   open(part: ServicePart, item?: PageItem): void;
   leave(part: ServicePart): void;
   refresh(): void;
+  saved(settings: EngineSettings): void;
   current(): string | undefined;
 }
 
@@ -51,13 +54,13 @@ interface Done {
   trouble: KeyTrouble["kind"] | undefined;
 }
 
-export function createServicePage({ api, oneKey, retention, macModels, open: openPage, onKeys, onSaved }: ServicePageDeps): ServicePage {
+export function createServicePage({ api, oneKey, retention, macModels, open: openPage, onKeys, onSaved, flush }: ServicePageDeps): ServicePage {
   const bodies: Readonly<Record<ServicePart, HTMLElement>> = { service: h("div", { className: "st-page" }), "service-key": h("div", { className: "st-page" }), "service-data": h("div", { className: "st-page" }) };
   const form = h("section", { className: "card sp-form" });
   const once = keeper();
   let onStep = (): void => undefined;
   let view: SettingsView | undefined;
-  let cb: Pick<Callbacks, "copy" | "voice"> | undefined;
+  let cb: Pick<Callbacks, "copy" | "edit" | "voice"> | undefined;
   let at: At | undefined;
   let isWaiting = false;
   let isSettingUpMac = false;
@@ -67,8 +70,9 @@ export function createServicePage({ api, oneKey, retention, macModels, open: ope
   const isRunning = (): boolean => setup.busy() || setup.screen() === "working";
   const keyFor = (v: SettingsView, id: string): KeyStatus | undefined => v.status.keys.find((k) => k.provider === id);
   const hasKey = (v: SettingsView, id: string): boolean => (keyFor(v, id)?.state ?? "missing") !== "missing";
+  const isVoice = (v: SettingsView, id: string): boolean => isVoicePage(oneKey.known(v), id);
   const hasForm = (v: SettingsView, { part, id }: At): boolean =>
-    part === "service-data" ? false : id === LOCAL ? isSettingUpMac : id === CUSTOM_ENDPOINT || (v.keyEntry === true && (part === "service-key" || !hasKey(v, id)));
+    part === "service-data" || isVoice(v, id) ? false : id === LOCAL ? isSettingUpMac : id === CUSTOM_ENDPOINT || (v.keyEntry === true && (part === "service-key" || !hasKey(v, id)));
 
   function start(): void {
     if (view === undefined || at === undefined) return;
@@ -80,7 +84,7 @@ export function createServicePage({ api, oneKey, retention, macModels, open: ope
     setup.reset();
     isSettingUpMac = at.id === LOCAL && !usesLocal(view);
     draw();
-    form.querySelector("input")?.focus();
+    (isVoice(view, at.id) ? bodies[at.part] : form).querySelector("input")?.focus();
   }
 
   function onScreen(): void {
@@ -134,12 +138,10 @@ export function createServicePage({ api, oneKey, retention, macModels, open: ope
     return once("before", [id, lines], () => h("div", { className: "sp-changes hint", attrs: { "data-note": "changes" } }, lines.map((text) => h("p", { text }))));
   }
 
-  const isKnown = (v: SettingsView, id: string): boolean => v.catalog.providers.some((p) => p.keyProvider === id);
-
   function dataRow(v: SettingsView, id: string): HTMLElement | null {
-    if (!isKnown(v, id)) return null;
-    const of = { id, label: serviceAt(v, id).name, terms: termsOf(oneKey.known(v), id), condition: dataConditionOf(v, id), state: retention.stateOf(id), plan: planUse(v, id), isRead: oneKey.hasServices() };
-    return once("data", of, () => setting("services", dataLine({ ...of, api, onSent: () => openPage("service-data", sentItem(v, id)) })));
+    const of = dataOf(oneKey.known(v), id, retention.stateOf(id), oneKey.hasServices());
+    if (of === undefined) return null;
+    return once("data", [id, of], () => setting("services", dataLine({ ...of, id, api, onSent: () => openPage("service-data", sentItem(v, id, serviceIn(oneKey.known(v), id))) })));
   }
 
   const said = (title: string, text: Node): HTMLElement =>
@@ -223,6 +225,7 @@ export function createServicePage({ api, oneKey, retention, macModels, open: ope
     const screen = setup.screen();
     const isEditing = hasForm(v, now) || (screen !== "choose" && screen !== "done");
     if (part === "service-data") return sentParts(v, id);
+    if (isVoice(v, id)) return voicePage.parts(v, part, id, dataRow(v, id), cb?.voice?.browse);
     if (id === LOCAL && !isSettingUpMac) return [macModels];
     if (part === "service-key") return formParts(v, now);
     if (isEditing) return [dataRow(v, id), ...formParts(v, now)];
@@ -251,6 +254,12 @@ export function createServicePage({ api, oneKey, retention, macModels, open: ope
   });
   onStep = onScreen;
 
+  const voicePage = createVoiceServicePage({
+    api, oneKey, flush, open: openPage, draw,
+    edit: (change) => cb?.edit((draft) => change(draft.voice)),
+    isHere: (part, id) => at?.part === part && at.id === id,
+  });
+
   return {
     show(part, next, callbacks) {
       const isFirst = view === undefined;
@@ -265,15 +274,22 @@ export function createServicePage({ api, oneKey, retention, macModels, open: ope
       if (item === undefined || (at?.part === part && at.id === item.id)) return;
       if (done?.id !== item.id) done = undefined;
       at = { part, id: item.id };
+      voicePage.open(item.id);
       start();
     },
     leave(part) {
       if (at?.part !== part) return;
+      voicePage.leave(part);
       at = undefined;
       if (!isRunning()) setup.reset();
       bodies[part].replaceChildren();
     },
     refresh: draw,
+    saved(settings) {
+      if (view === undefined) return;
+      view = { ...view, settings };
+      draw();
+    },
     current: () => at?.id,
   };
 }

@@ -1,4 +1,5 @@
-import { join } from "node:path";
+import { join, relative } from "node:path";
+import { listFolder, readText } from "@agentic/kernel";
 import { z } from "zod";
 import releaseJson from "./model-server-release.json";
 
@@ -81,4 +82,34 @@ export function sidecarPaths(
     modelServerDir: join(dir, "model-server"),
     macHelpersDir: join(dir, "mac-helpers"),
   };
+}
+
+type Env = Readonly<Record<string, string | undefined>>;
+export interface BuildPlace {
+  home: string;
+  repo: string;
+}
+
+const BETWEEN_FLAGS = "\x1f";
+const PINNED_DOWNLOADS = ["Contents/Resources/bin", "Contents/Resources/model-server"];
+
+export function withoutBuildPaths(env: Env, { home, repo }: BuildPlace): Record<string, string | undefined> {
+  const given = env["CARGO_ENCODED_RUSTFLAGS"]?.split(BETWEEN_FLAGS) ?? env["RUSTFLAGS"]?.split(" ") ?? [];
+  const flags = [...given.filter((f) => f !== ""), `--remap-path-prefix=${home}=~`, `--remap-path-prefix=${repo}=engine`];
+  return { ...env, CARGO_ENCODED_RUSTFLAGS: flags.join(BETWEEN_FLAGS) };
+}
+
+function filesUnder(dir: string): string[] {
+  return listFolder(dir).flatMap(({ name, kind }) => (kind === "folder" ? filesUnder(join(dir, name)) : kind === "file" ? [join(dir, name)] : []));
+}
+
+export function filesWithBuildPaths(app: string, { home, repo }: BuildPlace): string[] {
+  return filesUnder(app)
+    .filter((file) => !PINNED_DOWNLOADS.some((dir) => file.startsWith(`${join(app, dir)}/`)))
+    .filter((file) => {
+      const text = readText(file);
+      return text.includes(`${home}/`) || text.includes(`${repo}/`);
+    })
+    .map((file) => relative(app, file))
+    .sort();
 }

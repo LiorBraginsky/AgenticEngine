@@ -71,9 +71,26 @@ export function createSettingsController(deps: SettingsControllerDeps): Settings
   let nextIsUndo = false;
   let joins: UndoEntry | null = null;
   let saveGen = 0;
+  let passed: HTMLElement | undefined;
+  let changed: HTMLElement | undefined;
 
   const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
   const isDirty = (): boolean => view !== null && draft !== null && !same(view.settings, draft);
+
+  const isInNotice = (el: Element | null): boolean => el !== null && el.closest("[data-toast]") !== null;
+
+  function placeOf(el: Element | null): HTMLElement | undefined {
+    const control = controlOf(el);
+    return control instanceof HTMLElement && deps.root.contains(control) ? control : undefined;
+  }
+
+  function byName(name: string | null | undefined): (HTMLElement & Partial<HTMLInputElement>) | undefined {
+    return [...deps.root.querySelectorAll<HTMLElement & Partial<HTMLInputElement>>("[name]")].find((n) => n.getAttribute("name") === name && (n.type !== "radio" || n.checked));
+  }
+
+  deps.root.addEventListener("focusin", ({ target }) => {
+    if (target instanceof Element && !isInNotice(target)) passed = placeOf(target) ?? passed;
+  });
 
   function setConn(c: ConnState): void {
     if (ui.conn === c) return;
@@ -111,8 +128,10 @@ export function createSettingsController(deps: SettingsControllerDeps): Settings
   const cb = {
     edit(mutate: (d: EngineSettings) => void, rerender = true): void {
       if (!draft) return;
+      if (!isInNotice(document.activeElement)) changed = placeOf(document.activeElement);
       mutate(draft);
       ui.dirty = isDirty();
+      if (!ui.dirty) joins = null;
       if (!ui.dirty && (ui.issues.length || ui.toast?.kind === "error")) {
         ui.issues = [];
         showToast(null);
@@ -127,8 +146,16 @@ export function createSettingsController(deps: SettingsControllerDeps): Settings
     more(): void {
       const more = ui.toast?.more;
       if (more === undefined) return;
-      joins = undoStack.at(-1) ?? null;
+      const before = structuredClone(draft);
       cb.edit(more.press);
+      if (ui.dirty && !same(before, draft)) joins = undoStack.at(-1) ?? null;
+    },
+    goBack(): void {
+      for (const place of [changed, passed]) {
+        const el = place?.isConnected === true ? place : byName(place?.getAttribute("name"));
+        el?.focus({ preventScroll: true });
+        if (el !== undefined && document.activeElement === el) return;
+      }
     },
     discard(): void {
       if (!view || ui.saving) return;
@@ -163,7 +190,7 @@ export function createSettingsController(deps: SettingsControllerDeps): Settings
     const caret = typeof active?.selectionStart === "number" ? active.selectionStart : null;
     render(deps.root, view, draft, ui, cb);
     if (name === null || document.activeElement === holder) return;
-    const again = [...deps.root.querySelectorAll<HTMLElement & Partial<HTMLInputElement>>("[name]")].find((n) => n.getAttribute("name") === name && (n.type !== "radio" || n.checked));
+    const again = byName(name);
     if (!again) return;
     again.focus({ preventScroll: true });
     if (caret !== null && typeof again.setSelectionRange === "function") {

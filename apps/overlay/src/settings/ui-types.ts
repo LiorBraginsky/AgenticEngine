@@ -42,6 +42,7 @@ export interface Callbacks {
   edit(mutate: (draft: EngineSettings) => void, rerender?: boolean): void;
   undo(): void;
   more?(): void;
+  goBack?(): void;
   discard(): void;
   copy(text: string): void;
   proactive?: ProactiveSettingsCallbacks;

@@ -54,7 +54,9 @@ export function updateToast(root: HTMLElement, ui: UiState, cb: Callbacks): void
   else root.appendChild(next);
   if (held === undefined) return;
   const buttons = [...next.querySelectorAll("button")];
-  (buttons.find((b) => b.getAttribute("name") === held) ?? buttons[0])?.focus({ preventScroll: true });
+  const button = buttons.find((b) => b.getAttribute("name") === held) ?? buttons[0];
+  if (button === undefined) cb.goBack?.();
+  else button.focus({ preventScroll: true });
 }
 
 export function pageHost(root: HTMLElement, id: PageId): HTMLElement {

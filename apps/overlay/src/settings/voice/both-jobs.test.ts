@@ -102,9 +102,43 @@ test("another service that speaks gives way only to the press; a language that s
   const p = await open({ voice: { enabled: false, mode: "cloud", cloud: { services: ["lark"], speak, localLanguages: ["uk"] } } });
   await press(p, "listens", "service north");
   expect(p.voice().cloud).toMatchObject({ hear: { service: "north" }, speak });
-  expect([said(p), about(p)]).toEqual(["Northwind listens when Voice is on.", "Its voice sends Engine's answers. Ukrainian stays on this Mac. Free tier: not private. Paid with your key"]);
+  expect([said(p), about(p)]).toEqual(["Northwind listens when Voice is on.", "Its voice sends Engine's answers. It replaces Lina from Larkspur. Ukrainian stays on this Mac. Free tier: not private. Paid with your key"]);
   await more(p, USE);
   expect(p.voice().cloud).toMatchObject({ speak: { service: "north", voice: "v1" }, localLanguages: ["uk"] });
+});
+
+test("the offer to listen names the service that would stop listening", async () => {
+  const p = await open({ voice: { mode: "cloud", cloud: { services: ["ears"], hear: { service: "ears" } } } });
+  await press(p, "speaks", "service north v2");
+  expect(about(p)).toBe("Listening sends your voice. It replaces Eastwind. Free tier: not private. Paid with your key");
+});
+
+test("an offer pressed when the service already speaks changes nothing, and Undo of a later change leaves the voice alone", async () => {
+  const p = await open();
+  await press(p, "listens", "service north");
+  const speak = { service: "north", voice: "v1", name: "Ada" };
+  p.elsewhere((s) => { s.voice.cloud = { ...s.voice.cloud!, speak }; });
+  await p.c.load();
+  await more(p, USE);
+  p.c.edit((d) => { d.voice.speed = "fast"; });
+  await saved(p);
+  expect(p.c.undo()).toBe(true);
+  await saved(p);
+  expect(p.voice().cloud).toEqual({ services: ["north"], hear: { service: "north" }, speak });
+});
+
+test("Undo in the notice gives the focus back to the choice it was about", async () => {
+  const p = await open();
+  p.live.opened("listens");
+  await settle();
+  const item = p.listens().querySelector<HTMLElement>('[data-item="service north"]')!;
+  item.focus();
+  const name = document.activeElement?.getAttribute("name");
+  item.click();
+  await saved(p);
+  await more(p, "Undo");
+  expect([said(p), document.activeElement?.getAttribute("name")]).toEqual(["Undone", name]);
+  expect(p.listens().contains(document.activeElement)).toBe(true);
 });
 
 test("a refused save of the second job keeps the first one and says so; the same Undo still takes the first back", async () => {

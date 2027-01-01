@@ -158,6 +158,7 @@ test("a service chosen on Listens offers its voice in the same notice, and one U
   await waitFor("Undo focused", isFocused(s.getByRole("button", { name: "Undo" })));
   await s.keyboard.press("Enter");
   await s.getByText("Undone").waitFor();
+  await waitFor("the chosen service focused again", isFocused(s.locator('[data-item="service northwind"]:visible')));
   expect(await voice()).toEqual(before);
 }, T);
 

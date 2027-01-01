@@ -47,18 +47,26 @@ function unlisted(voice: VoiceSettings, { starter }: VoiceServiceView): string {
 
 const paid = (x: VoiceServiceView): string => (x.custom === true ? "" : "Paid with your key");
 
-function voiceToo(voice: VoiceSettings, x: VoiceServiceView, badge: string): ToldMore | undefined {
+const insteadOf = (doer: string | undefined): string => (doer === undefined ? "" : `It replaces ${doer}`);
+
+function speaksNow(voice: VoiceSettings, services: readonly VoiceServiceView[]): string | undefined {
+  const now = speakingService(voice);
+  const by = services.find((s) => s.id === now?.service)?.label;
+  return by === undefined ? now?.name : `${now?.name ?? ""} from ${by}`;
+}
+
+function voiceToo(voice: VoiceSettings, x: VoiceServiceView, badge: string, now: string | undefined): ToldMore | undefined {
   const first = firstVoice(voice, x);
   const here = tableLanguages(voice).filter((l) => isKeptLocal(voice, l));
   if (first === undefined || !canSpeak(voice, x) || here.length === tableLanguages(voice).length) return undefined;
   const stays = here.length === 0 ? "" : `${listed(here.map(languageName))} ${here.length === 1 ? "stays" : "stay"} on this Mac`;
-  return { label: "Use its voice too", text: sentence(["Its voice sends Engine's answers", unlisted(voice, x), stays, badge, paid(x)]), press: (next) => useService(next.voice, x.id, first) };
+  return { label: "Use its voice too", text: sentence(["Its voice sends Engine's answers", insteadOf(now), unlisted(voice, x), stays, badge, paid(x)]), press: (next) => useService(next.voice, x.id, first) };
 }
 
-function earsToo(voice: VoiceSettings, x: VoiceServiceView, badge: string, download: string | undefined): ToldMore | undefined {
+function earsToo(voice: VoiceSettings, x: VoiceServiceView, badge: string, { now, download }: { now: string | undefined; download: string | undefined }): ToldMore | undefined {
   if (!canHear(voice, x)) return undefined;
   const note = x.starter === undefined && x.custom !== true ? (x.note ?? "") : "";
-  return { label: "Let it listen too", text: sentence(["Listening sends your voice", note, download === undefined ? "" : `${download} to download`, badge, paid(x)]), press: (next) => useService(next.voice, x.id) };
+  return { label: "Let it listen too", text: sentence(["Listening sends your voice", insteadOf(now), note, download === undefined ? "" : `${download} to download`, badge, paid(x)]), press: (next) => useService(next.voice, x.id) };
 }
 
 export function toldAfter({ before, after, page, services, earDownload, badgeOf }: Saved): Told | undefined {
@@ -70,6 +78,6 @@ export function toldAfter({ before, after, page, services, earDownload, badgeOf 
   if (jobs.length === 0) return undefined;
   const text = `${x.label} ${listed(jobs)} ${voice.enabled ? "now" : "when Voice is on"}.`;
   const other = OTHER[job];
-  const more = serviceOf(voice, other) === x.id || !hasKey(voice, x) ? undefined : other === "speaks" ? voiceToo(voice, x, badgeOf(x)) : earsToo(voice, x, badgeOf(x), earDownload);
+  const more = serviceOf(voice, other) === x.id || !hasKey(voice, x) ? undefined : other === "speaks" ? voiceToo(voice, x, badgeOf(x), speaksNow(voice, services)) : earsToo(voice, x, badgeOf(x), { now: services.find((s) => s.id === hearingService(voice))?.label, download: earDownload });
   return { text, ...(more === undefined ? {} : { more }) };
 }

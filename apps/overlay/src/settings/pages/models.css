@@ -1,4 +1,4 @@
-#answers-now-root { margin: 0 -32px; }
+#answers-now-root { margin: 0 calc(-1 * var(--ds-bleed, 32px)); }
 .sp-row > .sp-lead { flex: none; display: flex; justify-content: center; width: 24px; }
 .sp-row > .sp-lead:empty { width: 24px; }
 .sp-used { display: flex; color: var(--ds-text-2); }

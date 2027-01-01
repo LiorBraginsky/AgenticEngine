@@ -17,7 +17,7 @@ import { connText, pageHost, render } from "./settings/render.js";
 import { createRevealer, type Place } from "./settings/reveal.js";
 import { mountTabs, mountTitle } from "./settings/tabs.js";
 import type { ConnState } from "./settings/ui-types.js";
-import { button, status } from "./ui/index.js";
+import { button, scrollPage, status } from "./ui/index.js";
 
 noteBackgroundFailures(() => noteEvent(invoke, "background-failed"));
 
@@ -37,6 +37,7 @@ async function main(): Promise<void> {
   showAppearance(getAppearance(localStorage));
   const root = byId("settings-root");
   const mainEl = byId("settings-main");
+  scrollPage(mainEl);
   const title = byId("settings-title");
   const hooks = new Map<PageId, PageHooks>();
   const reveal = createRevealer(mainEl, title);

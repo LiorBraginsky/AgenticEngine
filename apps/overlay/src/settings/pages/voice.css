@@ -1,5 +1,5 @@
 .v-page { display: flex; flex-direction: column; gap: var(--ds-space-7); }
-.v-stage { margin: -6px -32px 0; padding: 22px 32px; background: color-mix(in oklab, var(--ds-accent) 13%, transparent); }
+.v-stage { margin: -6px calc(-1 * var(--ds-bleed, 32px)) 0; padding: 22px var(--ds-bleed, 32px); border-radius: var(--ds-bleed-radius, 0); background: color-mix(in oklab, var(--ds-accent) 13%, transparent); }
 .v-stage-row { display: flex; align-items: center; gap: 24px; }
 .v-orb { flex: none; width: 76px; height: 76px; transition: opacity 0.2s; }
 .v-stage-row[data-on="false"] .v-orb { opacity: 0.4; }

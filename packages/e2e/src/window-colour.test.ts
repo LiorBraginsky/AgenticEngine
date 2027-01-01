@@ -545,3 +545,22 @@ test("nothing fixed lies behind a scrolled page of Settings: WebKit then leaves 
   }));
   expect(underTheStrip).toEqual([]);
 }, T);
+
+test("where the scroll bar takes a column of its own, the coloured band of every tab stands the same way from both edges and nothing moves between tabs", async () => {
+  const e = await openEngine();
+  const settings = await e.open("settings", "settings.html");
+  await settings.locator("#settings-root .card").first().waitFor({ state: "attached" });
+  const page = settings.locator("#settings-main");
+  const edges = async (tab: string, band: string): Promise<number[]> => {
+    await settings.locator(`.ds-side-item[data-id="${tab}"]`).click();
+    const [outer, inner, title] = await Promise.all([page.boundingBox(), settings.locator(band).first().boundingBox(), settings.locator("#settings-title").boundingBox()]);
+    return [inner!.x - outer!.x, outer!.x + outer!.width - inner!.x - inner!.width, title!.x - outer!.x];
+  };
+  const bands = [["general", ".hotkey-stage"], ["look", ".lk-desk"], ["voice", ".v-stage"], ["models", ".ds-band"]] as const;
+  await settings.locator("#settings-main[data-bar]").waitFor();
+  const bar = await page.evaluate((n) => { const el = n as unknown as { offsetWidth: number; clientWidth: number }; return el.offsetWidth - el.clientWidth; });
+  for (const [tab, band] of bands) expect([tab, ...await edges(tab, band)]).toEqual([tab, 16, bar, 32]);
+  await settings.addStyleTag({ content: "#settings-main { scrollbar-width: none; }" });
+  await settings.locator("#settings-main:not([data-bar])").waitFor();
+  for (const [tab, band] of bands) expect([tab, ...await edges(tab, band)]).toEqual([tab, 0, 0, 32]);
+}, T);

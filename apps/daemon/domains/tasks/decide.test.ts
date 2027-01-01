@@ -127,9 +127,11 @@ describe("what a permission covers", () => {
     expect(verdictOf(act.command(DEMO, true), "auto", [], [{ ...replaced, internet: true }, grant(`${DEMO}/sub`)])).toBe(FOLDER);
   });
 
+  const later: Partial<TaskStep> = { ...past.person(), createdAt: 1 };
+
   test("a denied card gives nothing, also after a new message", () => {
-    expect(verdictOf(act.read(`${DEMO}/a`), "auto", [past.answered({ kind: "folder", path: DEMO, cloud: false }, folderAt(DEMO), "deny"), past.person()])).toBe(FOLDER);
-    expect(verdictOf(act.write(report), "auto", [past.answered(file(report), reportScope, "deny"), past.person()])).toBe(FILE);
+    expect(verdictOf(act.read(`${DEMO}/a`), "auto", [past.answered({ kind: "folder", path: DEMO, cloud: false }, folderAt(DEMO), "deny"), later])).toBe(FOLDER);
+    expect(verdictOf(act.write(report), "auto", [past.answered(file(report), reportScope, "deny"), later])).toBe(FILE);
   });
 
   test("after Deny the task asks for that folder no more, in no way, until the person writes to it", () => {
@@ -141,9 +143,10 @@ describe("what a permission covers", () => {
       for (const mode of ["manual", "auto"] as const) expect(verdictOf(action, mode, [past.person(), noFile])).toBe(DENIED);
       expect(verdictOf(action, "bypass", [past.person(), noFile])).toBe("run");
       expect(verdictOf(action, "auto", [noFile], [grant(Documents)])).toBe("run");
-      expect(verdictOf(action, "auto", [noFile, past.person()])).toStartWith("ask ");
-      expect(verdictOf(action, "auto", [noFile, { ...past.person(), answer: "deny" }])).toBe(DENIED);
-      expect(verdictOf(action, "auto", [noFile, { ...past.person(), status: "queued" }])).toBe(DENIED);
+      expect(verdictOf(action, "auto", [noFile, later])).toStartWith("ask ");
+      expect(verdictOf(action, "auto", [{ ...noFile, endedAt: 2 }, later])).toBe(DENIED);
+      expect(verdictOf(action, "auto", [noFile, { ...later, answer: "deny" }])).toBe(DENIED);
+      expect(verdictOf(action, "auto", [noFile, { ...later, status: "queued" }])).toBe(DENIED);
     }
     expect(verdictOf(act.list(DEMO), "auto", [past.answered({ kind: "folder", path: `${DEMO}/sub`, cloud: false }, folderAt(`${DEMO}/sub`), "deny")])).toBe(DENIED);
     expect(verdictOf(act.write(`${DEMO}/r.md`, "create"), "auto", [noFolder])).toBe(DENIED);

@@ -8,6 +8,8 @@ import type { ModelClient, ModelRequest } from "../models/index.js";
 import type { EngineToolTurn } from "../providers/index.js";
 import { requestOfTurn } from "../../../../test-setup/turn-request.js";
 import { createTasks, type Tasks, type TasksDeps } from "./feature.js";
+import { foldersDenied } from "./decide.js";
+import { writeAsk } from "./saved.js";
 import { TaskStore } from "./store.js";
 import { readStepText, writeStepText } from "./texts.js";
 import { noTalk } from "./tool-fixtures.js";
@@ -432,6 +434,18 @@ test.each([
   expect(status).toBe(200);
   await ended(task!.id);
   expect(store.task(task!.id)!.result).toBe("ready");
+});
+
+test("a task that was denied a folder hears only the person's own words, and they lift the denial", async () => {
+  const id = await begin();
+  const n = store.addStep(id, { kind: "tool", status: "queued", name: "write_file", callId: "c", input: "{}" }, Date.now())!;
+  const ask = writeAsk({ ask: { kind: "folder", path: "/work", cloud: false }, answers: ["deny", "always", "task"], scope: { path: "/work", ino: 1 }, connectorId: null, given: [] });
+  store.db.query("UPDATE task_steps SET status = 'done', answer = 'deny', ask = ?, ended_at = ? WHERE task_id = ? AND n = ?").run(ask, Date.now(), id, n);
+  expect((await use("task_message", { task: id, text: "ask for the folder again" }, { ...own(), untrustedSeen: true })).error).toContain("only their own words");
+  expect(foldersDenied(store.steps(id))).toStrictEqual(["/work"]);
+  await until(() => Date.now() > store.step(id, n)!.endedAt!);
+  expect((await use("task_message", { task: id, text: "the folder is fine" })).ok).toBe(true);
+  expect(foldersDenied(store.steps(id))).toBeEmpty();
 });
 
 test("after outside text nothing is added to a task whose start card waits; the person's own words are", async () => {

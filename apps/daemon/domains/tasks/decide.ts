@@ -200,17 +200,20 @@ function decideConnector(action: Extract<Action, { kind: "connector" }>, mode: T
 
 const folderAskedFor = (request: TaskAsk): string | undefined => (request.kind === "folder" ? request.path : request.kind === "file" ? dirname(request.path) : undefined);
 
+export function foldersDenied(steps: readonly TaskStep[]): string[] {
+  const wroteAt = Math.max(...steps.map((s) => (s.kind === "user" && s.status === "done" && s.answer !== "deny" ? s.createdAt : -Infinity)));
+  return steps.flatMap((s) => {
+    const saved = s.answer === "deny" && (s.endedAt ?? s.createdAt) >= wroteAt ? readAsk(s.ask) : undefined;
+    return (saved && folderAskedFor(saved.ask)) ?? [];
+  });
+}
+
 function wasDenied(request: TaskAsk, { n, steps, around }: Situation): boolean {
   const wanted = folderAskedFor(request);
   if (wanted === undefined) return false;
-  const before = steps.filter((s) => s.n < n);
-  const sinceMessage = before.slice(before.findLastIndex((s) => s.kind === "user" && s.status === "done" && s.answer !== "deny") + 1);
-  return sinceMessage.some((s) => {
-    const saved = s.answer === "deny" ? readAsk(s.ask) : undefined;
-    const denied = saved && folderAskedFor(saved.ask);
-    if (denied === undefined) return false;
-    return wanted === denied || (isUnder(wanted, denied) && !isClosedFolder(denied, around.home)) || (request.kind === "folder" && isUnder(denied, wanted));
-  });
+  return foldersDenied(steps.filter((s) => s.n !== n)).some(
+    (denied) => wanted === denied || (isUnder(wanted, denied) && !isClosedFolder(denied, around.home)) || (request.kind === "folder" && isUnder(denied, wanted)),
+  );
 }
 
 export function decide(action: Action, mode: TaskMode, situation: Situation): Decision {

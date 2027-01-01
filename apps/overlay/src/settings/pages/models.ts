@@ -112,8 +112,7 @@ export const models: SettingsPage = {
       "mac-models": () => openService(LOCAL),
     };
     const goToJob = (job: Job): void => {
-      if (job === "thinks") return open("thinks");
-      goTo(speech === "off" || speech === "failed" ? "voice-on" : job === "listens" ? "listens-with" : "speaks-with");
+      open(job);
     };
     const band = mountAnswersNow(nowRoot, {
       onPress: goToJob,
@@ -160,6 +159,7 @@ export const models: SettingsPage = {
     const focus = (section: unknown): void => {
       if (section === "quick-setup") fixKey();
       if (section === "my-models") goTo("my-models");
+      if (section === "voice-models") open("get-voice");
     };
     focus(location.hash.slice(1));
     background(listen<{ section?: unknown }>(EV_SETTINGS_FOCUS, (e) => focus(e.payload.section)), "settings");

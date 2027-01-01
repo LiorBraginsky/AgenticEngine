@@ -31,7 +31,7 @@ async function openVoice(e: Engine): Promise<Page> {
 const saved = async (e: Engine): Promise<SettingsView["settings"]["voice"]> => (await engineApi<SettingsView>(e, "GET", "/settings")).body.settings.voice;
 const control = (s: Page, name: string) => s.locator(`[name="${name}"]`);
 const speaker = (s: Page) => s.locator('[data-language="en"] [name^="menu speaker"]');
-const STRAY = `[...document.querySelectorAll("#settings-main .st-page[data-tab=voice] :is(input, select, button), #settings-main .st-page[data-tab=voice-models] :is(input, select, button)")].map((n) => n.closest("[data-setting]")?.dataset.setting ?? n.outerHTML.slice(0, 120))`;
+const STRAY = `[...document.querySelectorAll("#settings-main .st-page[data-tab=voice] :is(input, select, button), #settings-main .st-page[data-tab=get-voice] :is(input, select, button)")].map((n) => n.closest("[data-setting]")?.dataset.setting ?? n.outerHTML.slice(0, 120))`;
 const CUT = `[...document.querySelectorAll(".v-tile")].filter((t) => [...t.querySelectorAll(".dd-card-state button")].some((b) => b.getBoundingClientRect().right > t.getBoundingClientRect().right - 8)).length`;
 const WIDER = `(() => { const m = document.getElementById("settings-main"); return m.scrollWidth - m.clientWidth; })()`;
 
@@ -54,14 +54,14 @@ test("Easy to Manual: a language added by its own name is saved by the engine an
   expect((await saved(e)).mode).toBe("manual");
 }, T);
 
-test("the orb is drawn on the page, and All voice models leads back to its button", async () => {
+test("the orb is drawn on the page, and Get more voice models leads back to its button", async () => {
   const e = (engine = await startFull());
   const other = VOICE_MODELS.find((m) => m.stage === "stt" && m.sizeMb > 0 && !m.isDefault)!;
   await fakeVoice(e, { states: { [other.id]: installed(1615) } });
   const s = await openVoice(e);
   await s.locator(".v-orb .presence-orb").waitFor();
   await control(s, "all-voice-models").click();
-  await s.getByRole("heading", { name: "All voice models", level: 1 }).waitFor();
+  await s.getByRole("heading", { name: "Get more voice models", level: 1 }).waitFor();
   const row = s.locator(`[data-model="${other.id}"]`);
   await row.getByRole("button", { name: /^Delete/ }).click();
   await s.getByRole("alertdialog").getByText("This frees 1.6 GB.").waitFor();
@@ -78,7 +78,7 @@ test("Cloud with services: a voice is chosen from the list, the page says where 
   await control(s, "service northwind").click();
   await waitFor("the service saved", async () => (await saved(e)).cloud?.services.includes("northwind") || undefined);
   await control(s, "menu cloud-speak").click();
-  await s.getByText("The text of answers goes to Northwind Voice.").waitFor();
+  await s.locator(".dd-panel[data-open]").getByText("The text of answers goes to Northwind Voice.").waitFor();
   const known: string[] = SETTINGS.map((x) => x.id);
   expect(((await s.evaluate(STRAY)) as string[]).filter((id) => !known.includes(id))).toEqual([]);
   await s.locator('[data-pick="northwind v2"]').click();

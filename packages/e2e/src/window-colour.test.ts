@@ -510,3 +510,20 @@ test("Settings and Memory reach under the title bar, in Graphite as in a colour:
   expect(await overTheTop()).toEqual(["drags", "drags", "drags", "drags"]);
   expect(titleBarCalls(e)).toHaveLength(2);
 }, T);
+
+test("nothing fixed lies behind a scrolled page of Settings: WebKit then leaves strips of the page unpainted", async () => {
+  const e = await openEngine();
+  const settings = await e.open("settings", "settings.html");
+  await settings.locator("#settings-root .card").first().waitFor({ state: "attached" });
+  const fixed = await settings.locator("#settings-main *").evaluateAll((all) => all.flatMap((el) => {
+    const { position, zIndex } = (globalThis as unknown as { getComputedStyle(e: unknown): { position: string; zIndex: string } }).getComputedStyle(el);
+    return position === "fixed" || position === "sticky" ? [{ name: (el as unknown as { className: string }).className, behind: Number(zIndex) < 0 }] : [];
+  }));
+  expect(fixed).toContainEqual({ name: "ds-top-strip", behind: false });
+  expect(fixed.filter(({ behind }) => behind)).toEqual([]);
+  const underTheStrip = await settings.locator('#settings-main > *, #settings-root > *, [data-cards="status"] > *').evaluateAll((all) => all.flatMap((el) => {
+    const { position, display } = (globalThis as unknown as { getComputedStyle(e: unknown): { position: string; display: string } }).getComputedStyle(el);
+    return position === "static" && display !== "contents" ? [(el as unknown as { className: string }).className] : [];
+  }));
+  expect(underTheStrip).toEqual([]);
+}, T);

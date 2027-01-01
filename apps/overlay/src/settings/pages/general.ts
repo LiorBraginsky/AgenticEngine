@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { parseHotkeyNotes } from "../../hotkeys/notes.js";
 import { background } from "../../lifecycle/background.js";
 import { mountAbout } from "../about.js";
+import { openLogs } from "../api.js";
 import { mountReset } from "../reset.js";
 import { shortcutsSection } from "../sections-shortcuts.js";
 import { panelRoot, type SettingsPage } from "./page.js";
@@ -14,7 +15,7 @@ export const general: SettingsPage = {
     const about = panelRoot("about-root", "This app");
     const reset = document.createElement("div");
     host.append(about);
-    background(mountAbout(about, { version: getVersion, openAdvanced: () => ctx.open("advanced"), more: reset }), "settings");
+    background(mountAbout(about, { version: getVersion, openLogs: () => openLogs(ctx.api), openAdvanced: () => ctx.open("advanced"), more: reset }), "settings");
     mountReset(reset, {
       reset: () => invoke<unknown>("reset_engine"),
       clearLocal: () => localStorage.clear(),

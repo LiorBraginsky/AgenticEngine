@@ -1,0 +1,16 @@
+{
+  "about": "Licence texts of libraries whose package carries none. bySource: the project of the package, as its manifest names it. programs: what the app holds that is not a package.",
+  "bySource": {
+    "github.com/madsmtm/objc2": "objc2.txt",
+    "github.com/dropbox/rust-alloc-no-stdlib": "rust-alloc-no-stdlib.txt",
+    "github.com/servo/stylo": "mozilla-public-2.0.txt",
+    "github.com/vercel/ai": "vercel-ai.txt",
+    "github.com/microsoft/onnxruntime": "onnxruntime.txt",
+    "github.com/nicolasdeveloper/guid-typescript": "guid-typescript.txt"
+  },
+  "programs": [
+    { "name": "Bun", "source": "github.com/oven-sh/bun", "files": ["bun.md", "lgpl-2.0.txt", "lgpl-2.1.txt"] },
+    { "name": "Rust standard library", "source": "github.com/rust-lang/rust", "files": ["rust.txt"] },
+    { "name": "uv", "source": "github.com/astral-sh/uv", "files": ["uv.txt"] }
+  ]
+}

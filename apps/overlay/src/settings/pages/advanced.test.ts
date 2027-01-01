@@ -25,7 +25,7 @@ test("the activity log calls the AI what the catalogue calls it", async () => {
   const unused = (): never => {
     throw new Error("the activity log must not need this");
   };
-  const ctx: PageContext = { api: { fetchFn, baseUrl: "http://127.0.0.1:7777", token: "T", timeoutMs: 1000 }, head: document.createElement("header"), controller: unused, open: unused };
+  const ctx: PageContext = { api: { fetchFn, baseUrl: "http://127.0.0.1:7777", token: "T", timeoutMs: 1000 }, head: document.createElement("header"), controller: unused, open: unused, rename: unused };
   advanced.mount!(host, ctx);
   for (let i = 0; i < 50; i++) await Promise.resolve();
   expect(host.querySelector(".who-now li .who-v")?.textContent).toBe("grok-4.7 (Grok)");

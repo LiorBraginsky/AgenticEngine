@@ -38,11 +38,11 @@ export async function openModels(api: SettingsApiDeps, { browse, voice, proactiv
   const macModels = document.createElement("section");
   const retention = watchRetention(api);
   const oneKey = createOneKey({ api, onModels: () => undefined, onChange: tell, openThinks: () => go("thinks"), openSpeaks: () => go("speaks"), troubleOf: (provider) => retention.stateOf(provider).trouble?.kind, onSaved: () => controller.load() });
-  const page = createServicePage({ api, oneKey, retention, macModels, open: go, onKeys: (keys) => controller.seeKeys(keys), onSaved: () => { void controller.load(); }, flush: async () => {
+  const page = createServicePage({ api, oneKey, retention, macModels, open: go, rename: (to, item) => went.push(`${to} ${item.id}`), onKeys: (keys) => controller.seeKeys(keys), onSaved: () => { void controller.load(); }, draft: () => controller.draft(), flush: async () => {
     await controller.flush();
     return !controller.unsaved();
   } });
-  const deps = { known: oneKey.known, hasServices: oneKey.hasServices, stateOf: retention.stateOf, open: go, reveal: (id: string) => { went.push(id); } };
+  const deps = { known: oneKey.known, hasServices: oneKey.hasServices, stateOf: retention.stateOf, open: go };
   const connectList = createConnectList(deps);
   const list = createServicesList({ ...deps, mac: () => NOTHING_HERE, troubleOf: (provider) => retention.stateOf(provider).trouble?.kind });
   function tell(): void {

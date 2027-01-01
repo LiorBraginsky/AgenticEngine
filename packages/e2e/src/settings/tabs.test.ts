@@ -90,11 +90,14 @@ test("every control on every Settings page has a name tied to it", async () => {
   for (const id of PAGE_IDS) {
     await show(s, id);
     if (id === "connectors") await s.getByRole("button", { name: "Open Notes" }).click();
-    if (id === "advanced") await s.getByRole("button", { name: "Edit: studio" }).click();
     await check(id);
   }
   await ownServer(s);
   await check("your own server");
+  await show(s, "models");
+  await s.locator('[data-service="studio"]:visible').click();
+  await s.locator('[name="endpoint-name-studio"]').waitFor();
+  await check("a server added by hand");
   for (const name of ["voice-enabled", "speakFirst", "private-place", "quiet-start", "theme", "tasks-mode", "setup-key", "change-key", "custom-tools", "custom-key", "endpoint-name-studio", "menu speak uk"]) expect(seen).toContain(name);
 }, T);
 

@@ -162,6 +162,25 @@ test("a service chosen on Listens offers its voice in the same notice, and one U
   expect(await voice()).toEqual(before);
 }, T);
 
+test("a server renamed with the keyboard leaves the keyboard where it was, renames the page, and Back leads to its row", async () => {
+  const e = (engine = await startFull());
+  const { settings } = (await engineApi<SettingsView>(e, "GET", "/settings")).body;
+  await engineApi(e, "PUT", "/settings", { ...settings, endpoints: { studio: { baseUrl: "http://127.0.0.1:1234/v1", profile: "generic" } } });
+  const s = await modelsPage(e);
+  await s.locator('[name="open compat:studio"]').click();
+  await s.locator('[name="endpoint-name-studio"]').fill("My Shed");
+  await s.keyboard.press("Tab");
+  await waitFor("Remove focused", isFocused(s.locator('[name="endpoint-remove-my-shed"]')));
+  expect(await s.locator("#settings-title").innerText()).toEndWith("my-shed");
+  const name = s.locator('[name="endpoint-name-my-shed"]');
+  await name.fill("barn");
+  await s.keyboard.press("Enter");
+  await waitFor("its name focused", isFocused(s.locator('[name="endpoint-name-barn"]')));
+  await s.locator('[name="endpoint-name-barn"]').fill("attic");
+  await s.locator("#settings-back").click();
+  await waitFor("its row focused", isFocused(s.locator('[name="open compat:attic"]')));
+}, T);
+
 test("a switch on the page of a service saves at once, keeps the focus, is still on after Back, and Undo restores what was there", async () => {
   const e = (engine = await startFull({ voice: { enabled: true, mode: "easy", tts: { default: "macos-say", languages: {} } } }));
   const { catalog } = (await engineApi<SettingsView>(e, "GET", "/settings")).body;

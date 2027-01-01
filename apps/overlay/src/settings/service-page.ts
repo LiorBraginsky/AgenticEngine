@@ -1,16 +1,20 @@
-import { button, status } from "../ui/index.js";
+import { button, pressRow, status } from "../ui/index.js";
 import type { SettingsApiDeps } from "./api.js";
 import { CUSTOM_ENDPOINT } from "./custom-server.js";
 import { dataLine, dataOf } from "./data-line.js";
 import { accountOf, dataConditionOf, dataNotice, termsNote, TROUBLE_NAMES, typedNotice } from "./data-notice.js";
 import type { RetentionWatch } from "./data-retention.js";
-import { block, h, keeper, refill, setting } from "./dom.js";
-import { KEY_PROBLEMS, keyItem, LOCAL, sentItem, serviceAt, serviceItem, usesLocal } from "./model-service.js";
+import { block, field, h, keeper, refill, setting } from "./dom.js";
+import { isKeylessServer, KEY_PROBLEMS, keyItem, LOCAL, macServers, NEW_SERVER, sentItem, serverNameOf, serverPageId, serviceAt, serviceItem, serviceMark, usesLocal } from "./model-service.js";
+import { newServerForm } from "./new-server-form.js";
+import { myModels } from "./my-models.js";
 import type { OneKey } from "./one-key-row.js";
 import type { PageId } from "./page-list.js";
 import type { PageItem } from "./tabs.js";
 import { mountProviderSetup, optionFor, type ProviderSetup, type SetupWay } from "./provider-setup.js";
+import { parseRef } from "./refs.js";
 import type { KeyTrouble } from "./remote-models.js";
+import { createServerCard } from "./server-card.js";
 import { answersAfter, answersInstead, beforeKey, isVoicePage, planUse, serviceIn, whatItGets } from "./service-offer.js";
 import type { EngineSettings, KeyStatus, SettingsView } from "./types.js";
 import type { Callbacks } from "./ui-types.js";
@@ -19,6 +23,7 @@ import { createVoiceServicePage } from "./voice-service-page.js";
 export type ServicePart = "service" | "service-key" | "service-data";
 
 const TERMINAL = "Keys are stored in the macOS Keychain, never in files. Run the command in Terminal to add one, then restart the engine.";
+const ROW_MARK = 22;
 const SWITCHES: readonly string[] = ["local", "custom", "sign-in", "remote"];
 
 export interface ServicePageDeps {
@@ -27,8 +32,10 @@ export interface ServicePageDeps {
   retention: RetentionWatch;
   macModels: HTMLElement;
   open(page: PageId, item?: PageItem): void;
+  rename(page: PageId, item: PageItem): void;
   onKeys(keys: KeyStatus[]): void;
   onSaved(): void;
+  draft(): EngineSettings | null;
   flush(): Promise<boolean>;
 }
 
@@ -54,7 +61,7 @@ interface Done {
   trouble: KeyTrouble["kind"] | undefined;
 }
 
-export function createServicePage({ api, oneKey, retention, macModels, open: openPage, onKeys, onSaved, flush }: ServicePageDeps): ServicePage {
+export function createServicePage({ api, oneKey, retention, macModels, open: openPage, rename, onKeys, onSaved, draft, flush }: ServicePageDeps): ServicePage {
   const bodies: Readonly<Record<ServicePart, HTMLElement>> = { service: h("div", { className: "st-page" }), "service-key": h("div", { className: "st-page" }), "service-data": h("div", { className: "st-page" }) };
   const form = h("section", { className: "card sp-form" });
   const once = keeper();
@@ -65,14 +72,17 @@ export function createServicePage({ api, oneKey, retention, macModels, open: ope
   let isWaiting = false;
   let isSettingUpMac = false;
   let done: Done | undefined;
+  let visit = 0;
+  const renamed = new Map<string, string>();
 
   const troubleOf = (provider: string): KeyTrouble["kind"] | undefined => retention.stateOf(provider).trouble?.kind;
   const isRunning = (): boolean => setup.busy() || setup.screen() === "working";
   const keyFor = (v: SettingsView, id: string): KeyStatus | undefined => v.status.keys.find((k) => k.provider === id);
   const hasKey = (v: SettingsView, id: string): boolean => (keyFor(v, id)?.state ?? "missing") !== "missing";
+  const isKeyless = (v: SettingsView, id: string): boolean => id !== CUSTOM_ENDPOINT && isKeylessServer(v, id);
   const isVoice = (v: SettingsView, id: string): boolean => isVoicePage(oneKey.known(v), id);
   const hasForm = (v: SettingsView, { part, id }: At): boolean =>
-    part === "service-data" || isVoice(v, id) ? false : id === LOCAL ? isSettingUpMac : id === CUSTOM_ENDPOINT || (v.keyEntry === true && (part === "service-key" || !hasKey(v, id)));
+    part === "service-data" || isVoice(v, id) || id === NEW_SERVER || isKeyless(v, id) ? false : id === LOCAL ? isSettingUpMac : id === CUSTOM_ENDPOINT || (v.keyEntry === true && (part === "service-key" || !hasKey(v, id)));
 
   function start(): void {
     if (view === undefined || at === undefined) return;
@@ -84,7 +94,7 @@ export function createServicePage({ api, oneKey, retention, macModels, open: ope
     setup.reset();
     isSettingUpMac = at.id === LOCAL && !usesLocal(view);
     draw();
-    (isVoice(view, at.id) ? bodies[at.part] : form).querySelector("input")?.focus();
+    (isVoice(view, at.id) || at.id === NEW_SERVER ? bodies[at.part] : form).querySelector("input")?.focus();
   }
 
   function onScreen(): void {
@@ -220,7 +230,67 @@ export function createServicePage({ api, oneKey, retention, macModels, open: ope
     return [oneKey.draw(v, id, cb?.voice?.browse), keyBlock(v, id), needsCommand ? command(v, key) : null, plan(v, id)];
   }
 
+  const serverCard = createServerCard({
+    edit: (mutate, rerender) => cb?.edit(mutate, rerender),
+    providers: () => view?.catalog.providers ?? [],
+    onRename(from, to) {
+      renamed.set(from, to);
+      renamed.set(to, from);
+    },
+    onRemove: () => openPage("models"),
+  });
+
+  const settingsWith = (v: SettingsView, name: string): EngineSettings | undefined => [draft(), v.settings].find((s) => s !== null && Object.hasOwn(s.endpoints, name)) ?? undefined;
+
+  function followRename(v: SettingsView, now: At): void {
+    const name = serverNameOf(v, now.id);
+    const other = name === undefined ? undefined : renamed.get(name);
+    const names = draft()?.endpoints ?? {};
+    if (name === undefined || other === undefined || Object.hasOwn(names, name) || !Object.hasOwn(names, other)) return;
+    now.id = serverPageId(v, other);
+    if (!isRunning()) setup.reset();
+    rename("service", serviceItem(v, now.id));
+  }
+
+  const pickRow = (): HTMLElement => once("pick", "", () => setting("services", block("Its model", [
+    field("Model", button("Open Advanced", { onClick: () => openPage("advanced"), attrs: { name: "pick-model" } }), "Picked there for each job"),
+  ])));
+
+  const needsPick = (v: SettingsView, id: string, name: string): boolean =>
+    id !== CUSTOM_ENDPOINT && !macServers(v).some((s) => s.id === id) && (isKeyless(v, id) || (hasKey(v, id) && !myModels(v).some((m) => parseRef(m.ref)?.endpoint === name)));
+
+  function serverParts(v: SettingsView, id: string): (HTMLElement | null)[] {
+    const name = serverNameOf(v, id);
+    if (name === undefined) return [];
+    const settings = settingsWith(v, name);
+    if (settings !== undefined) return [serverCard(name, settings), needsPick(v, id, name) ? pickRow() : null];
+    return id === CUSTOM_ENDPOINT ? [] : [once("gone", id, () => h("p", { className: "hint", attrs: { role: "status" }, text: `${name} is no longer in your settings.` }))];
+  }
+
+  function serversOnMac(v: SettingsView): HTMLElement | null {
+    const all = macServers(v);
+    return all.length === 0 ? null : once("mac-servers", all, () => setting("mac-models", block("Where Engine finds them", all.map(({ id, name, address }) => pressRow({
+      title: name, sub: address, look: "door", lead: serviceMark({ name, local: true }, ROW_MARK), onClick: () => openPage("service", serviceItem(v, id)), attrs: { name: `open ${id}`, "data-item": id },
+    })))));
+  }
+
+  const newServer = (): HTMLElement => once("new-server", visit, () => newServerForm({
+    api,
+    onAdded(name, next) {
+      view = next;
+      onSaved();
+      if (at?.id === NEW_SERVER) openPage("service", serviceItem(next, serverPageId(next, name)));
+    },
+  }));
+
   function partsOfPage(v: SettingsView, now: At): (HTMLElement | null)[] {
+    if (now.part !== "service") return servicePartsOf(v, now);
+    if (now.id === NEW_SERVER) return [newServer()];
+    if (isKeyless(v, now.id)) return serverParts(v, now.id);
+    return [...servicePartsOf(v, now), ...serverParts(v, now.id), now.id === LOCAL ? serversOnMac(v) : null];
+  }
+
+  function servicePartsOf(v: SettingsView, now: At): (HTMLElement | null)[] {
     const { id, part } = now;
     const screen = setup.screen();
     const isEditing = hasForm(v, now) || (screen !== "choose" && screen !== "done");
@@ -236,6 +306,7 @@ export function createServicePage({ api, oneKey, retention, macModels, open: ope
 
   function draw(): void {
     if (view === undefined || at === undefined) return;
+    if (at.part === "service") followRename(view, at);
     if (at.part === "service" && isUntouched() && hasKey(view, at.id)) return setup.reset();
     if (setup.screen() === "choose" && hasForm(view, at)) {
       setup.see(view);
@@ -274,6 +345,7 @@ export function createServicePage({ api, oneKey, retention, macModels, open: ope
       if (item === undefined || (at?.part === part && at.id === item.id)) return;
       if (done?.id !== item.id) done = undefined;
       at = { part, id: item.id };
+      visit += 1;
       voicePage.open(item.id);
       start();
     },

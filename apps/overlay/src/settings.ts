@@ -54,6 +54,7 @@ async function main(): Promise<void> {
     if (item !== undefined) reveal({ item: item.id });
     else reveal(UP_TO[from] ?? (id === "service" ? "services" : from));
   });
+  let leaveNotice = (): void => undefined;
   const tabs = mountTabs(byId("settings-sidebar"), mainEl, {
     storage: localStorage,
     header: finder.field,
@@ -61,7 +62,7 @@ async function main(): Promise<void> {
     onRename: (id, item) => showTitle(id, id, item, true),
     onChange: (id, from, item) => {
       finder.close();
-      if (id !== from) controller.leave();
+      if (id !== from) leaveNotice();
       showTitle(id, from, item);
       for (const [page, hook] of hooks) if (page !== id) hook.onLeave?.();
       hooks.get(id)?.onOpen?.(item);
@@ -97,6 +98,7 @@ async function main(): Promise<void> {
     onDraft: (draft) => all.forEach((p) => p.onDraft?.(draft)),
     onSaved: (settings) => all.forEach((p) => p.onSaved?.(settings)),
   });
+  leaveNotice = () => controller.leave();
   if (token === "") {
     showConn("no-token");
     render(root, null, null, { conn: "no-token", saving: false, dirty: false, issues: [], toast: null, hotkeyNotes: {} }, {

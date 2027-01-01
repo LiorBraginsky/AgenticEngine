@@ -10,6 +10,11 @@ test("a plain button can sit tight in its line", () => {
   expect(button("Get a key", { kind: "plain", tight: false }).className).toBe("ds-btn ds-btn-plain");
 });
 
+test("a button that connects something is green", () => {
+  expect(button("Connect", { kind: "connect" }).className).toBe("ds-btn ds-btn-connect");
+  expect(button("Connect", { kind: "connect", size: "small" }).className).toBe("ds-btn ds-btn-connect ds-btn-compact");
+});
+
 test("a link has a size and a tone, and says nothing about the usual ones", () => {
   expect(button("Add a model", { kind: "link" }).className).toBe("ds-btn ds-btn-link");
   expect(button("Add a model", { kind: "link", size: "regular", tone: "accent" }).className).toBe("ds-btn ds-btn-link");

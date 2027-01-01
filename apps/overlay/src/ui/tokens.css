@@ -30,7 +30,7 @@
   --ds-side-item-gap: 8px;
   --ds-side-icon:     15px;
   --ds-btn-gap:       5px;
-  --ds-btn-pad:       10px;
+  --ds-btn-pad:       12px;
   --ds-btn-plain-pad: 4px;
   --ds-field-pad:     8px;
   --ds-btn-hover:     transparent;
@@ -74,6 +74,8 @@
   --ds-ok:         #1f8f3a;
   --ds-warn:       #b25e00;
   --ds-bad:        #c4271c;
+  --ds-go:         #14552a;
+  --ds-stop:       #a8231a;
   --ds-series-1: #257de0;
   --ds-series-2: #d95a14;
   --ds-series-3: #008f73;
@@ -106,6 +108,8 @@
     --ds-ok:         #32c759;
     --ds-warn:       #ff9f0a;
     --ds-bad:        #ff453a;
+    --ds-go:         var(--ds-ok);
+    --ds-stop:       var(--ds-bad);
     --ds-series-1: #338ced;
     --ds-series-2: #e76624;
     --ds-series-3: #00a888;
@@ -141,6 +145,8 @@
   --ds-ok:         #32c759;
   --ds-warn:       #ff9f0a;
   --ds-bad:        #ff453a;
+  --ds-go:         var(--ds-ok);
+  --ds-stop:       var(--ds-bad);
   --ds-series-1: #338ced;
   --ds-series-2: #e76624;
   --ds-series-3: #00a888;

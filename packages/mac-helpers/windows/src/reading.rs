@@ -10,8 +10,9 @@ use objc2_core_graphics::{kCGNullWindowID, kCGWindowAlpha, kCGWindowBounds, kCGW
 
 use crate::accessibility::{as_element, as_elements, is_allowed, names, Element};
 use crate::closed::Closed;
-use crate::geometry::{is_blind, lies_over, main_under, paragraphs, real_window, same_page, shortened, union, without_count, Leaf, Rect};
-use crate::window::{takes_text, Node, Unseen, Window};
+use crate::geometry::{lies_over, main_under, paragraphs, real_window, same_page, shortened, union, without_count, Rect};
+use crate::silence::{blind, Blind, Told, Waited};
+use crate::window::{takes_text, Kind, Node, Unseen, Window};
 
 const MAX_NODES: usize = 1500;
 const MAX_CHILDREN: usize = 1500;
@@ -26,7 +27,7 @@ const SMALLEST: (f64, f64) = (120.0, 80.0);
 const PANEL: (f64, f64) = (480.0, 320.0);
 const SAME_PLACE: f64 = 3.0;
 
-const ATTRIBUTES: [&str; 13] = [
+const ATTRIBUTES: [&str; 14] = [
     "AXRole",
     "AXSubrole",
     "AXTitle",
@@ -40,6 +41,7 @@ const ATTRIBUTES: [&str; 13] = [
     "AXSelected",
     "AXEnabled",
     "AXHelp",
+    "AXElementBusy",
 ];
 
 const WITH_VALUE: [&str; 13] = [
@@ -59,7 +61,9 @@ const WITH_VALUE: [&str; 13] = [
 ];
 
 thread_local! {
+    static TOLD_TO_SPEAK: RefCell<HashSet<i32>> = RefCell::default();
     static WOKEN: RefCell<HashSet<i32>> = RefCell::default();
+    static WAITED: RefCell<Waited> = RefCell::default();
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -76,6 +80,7 @@ struct Part {
     range: Option<(usize, usize)>,
     viewport: Option<Element>,
     page: Option<Rc<Page>>,
+    told: Told,
 }
 
 struct Page {
@@ -119,6 +124,7 @@ pub struct Seen {
     pub nodes: Vec<Node>,
     pub partial: bool,
     pub blind: bool,
+    pub unread: Option<String>,
 }
 
 impl Front {
@@ -247,32 +253,49 @@ fn read(front: Front, closed: fn(&str) -> Option<Closed>) -> Result<Seen, Unseen
     if let Some(why) = closed(&bundle) {
         return Err(Unseen::Closed(why));
     }
+    let is_up = running.as_ref().is_some_and(|a| a.isFinishedLaunching());
     let app = Element::app(front.pid);
-    app.turn_on("AXManualAccessibility");
+    let was_told = TOLD_TO_SPEAK.with_borrow(|told| told.contains(&front.pid));
+    if !was_told && app.has_answered_to("AXManualAccessibility") && is_up {
+        TOLD_TO_SPEAK.with_borrow_mut(|told| told.insert(front.pid));
+    }
     let window = window_of(&app, &front).ok_or(Unseen::NoWindow)?;
     let over = lying_over(&app, &front);
     let mut read = Reading::of(&window, &over, &front);
-    if read.blind() {
+    let may_help = |read: &Reading| read.blind().is_some_and(|b| WAITED.with_borrow(|waited| waited.may_help(front.number, read.address(), &b, Instant::now())));
+    if may_help(&read) {
+        if was_told {
+            app.turn_on("AXManualAccessibility");
+        }
         app.turn_on("AXEnhancedUserInterface");
         let wait = if WOKEN.with_borrow(|woken| woken.contains(&front.pid)) { WAKE_AGAIN_FOR } else { WAKE_FOR };
         let started = Instant::now();
-        while read.blind() && started.elapsed() < wait {
+        while may_help(&read) && started.elapsed() < wait {
             sleep(WAKE_STEP);
             read = Reading::of(&window, &over, &front);
         }
-        if running.as_ref().is_some_and(|a| a.isFinishedLaunching()) {
+        if is_up {
             WOKEN.with_borrow_mut(|woken| woken.insert(front.pid));
+            if let Some(still) = read.blind() {
+                WAITED.with_borrow_mut(|waited| waited.did_not_help(front.number, read.address(), &still, Instant::now()));
+            }
         }
     }
     let name = running.and_then(|a| a.localizedName()).map(|n| n.to_string());
     let blind = read.blind();
+    let unread = match &blind {
+        Some(Blind::SaysNothing) => Some("nothing said".into()),
+        Some(Blind::Part(silent)) => Some(silent.name()),
+        None => read.partial.then(|| "too much".into()),
+    };
     let title = shortened(&window.text("AXTitle").unwrap_or_default(), MAX_TEXT);
     Ok(Seen {
         window: Window { app: name.unwrap_or_default(), title: title.clone(), rect: front.rect },
         sight: Sight { front, window, title, parts: read.parts },
         nodes: read.nodes,
         partial: read.partial,
-        blind,
+        blind: blind.is_some(),
+        unread,
     })
 }
 
@@ -329,13 +352,13 @@ impl Reading {
                 read.nodes.push(Node {
                     n: at,
                     parent,
-                    role: if secret || (role == "AXGroup" && !subrole.is_empty()) { subrole } else { role.clone() },
+                    role: if secret || (role == "AXGroup" && !subrole.is_empty()) { subrole.clone() } else { role.clone() },
                     label: shortened(&label, MAX_TEXT),
                     value: String::new(),
                     rect,
                     marks: marks.iter().filter(|(_, on)| *on).map(|(name, _)| *name).collect(),
                 });
-                read.parts.push(Part { element: next.element.clone(), over: next.over.clone(), range: None, viewport: next.viewport.clone(), page: page.clone() });
+                read.parts.push(Part { element: next.element.clone(), over: next.over.clone(), range: None, viewport: next.viewport.clone(), page: page.clone(), told: Told { kind: Kind { role: role.clone(), subrole }, children: v.count(6), is_busy: v.is_true(13) } });
                 if !secret && WITH_VALUE.contains(&role.as_str()) {
                     read.text_of(at, &role, &next.clip);
                 }
@@ -357,6 +380,7 @@ impl Reading {
         let over = self.parts[at].over.clone();
         let viewport = self.parts[at].viewport.clone();
         let page = self.parts[at].page.clone();
+        let told = self.parts[at].told.clone();
         let seen = if role == "AXTextArea" { element.visible_text() } else { None };
         let Some((start, text)) = seen.or_else(|| element.text("AXValue").map(|t| (0, t))) else { return };
         let found = paragraphs(&text, start);
@@ -366,7 +390,7 @@ impl Reading {
                 let Some(whole) = element.rect_of_text(p.start, p.len) else { break };
                 let Some(rect) = whole.meet(clip) else { continue };
                 self.nodes.push(Node { n: self.nodes.len(), parent: Some(at), role: "paragraph".into(), label: String::new(), value: shortened(&p.text, MAX_TEXT), rect, marks: vec![] });
-                self.parts.push(Part { element: element.clone(), over: over.clone(), range: Some((p.start, p.len)), viewport: viewport.clone(), page: page.clone() });
+                self.parts.push(Part { element: element.clone(), over: over.clone(), range: Some((p.start, p.len)), viewport: viewport.clone(), page: page.clone(), told: told.clone() });
             }
             self.partial |= found.len() > MAX_PARAGRAPHS;
             if self.nodes.len() > before {
@@ -376,13 +400,13 @@ impl Reading {
         self.nodes[at].value = shortened(&text, MAX_TEXT);
     }
 
-    fn blind(&self) -> bool {
-        let mut has_children = vec![false; self.nodes.len()];
-        for p in self.nodes.iter().filter_map(|n| n.parent) {
-            has_children[p] = true;
-        }
-        let leaves: Vec<Leaf> = self.nodes.iter().filter(|n| !has_children[n.n]).map(|n| Leaf { rect: n.rect, says_something: n.role.starts_with("AXText") || !n.label.is_empty() || !n.value.trim().is_empty() }).collect();
-        is_blind(&self.window, &leaves)
+    fn blind(&self) -> Option<Blind> {
+        let told: Vec<Told> = self.parts.iter().map(|p| p.told.clone()).collect();
+        blind(&self.window, &self.nodes, &told)
+    }
+
+    fn address(&self) -> Option<&str> {
+        self.parts.iter().find_map(|p| p.page.as_ref())?.address.as_deref()
     }
 }
 

@@ -13,6 +13,7 @@ export { barChart, seriesKey, type BarChartOptions, type BarColumn, type BarSeri
 export { jobBand, jobRow, type JobRowOptions } from "./job-band/job-band.js";
 export { letterMark } from "./letter-mark/letter-mark.js";
 export { longText, type LongText, type LongTextOptions } from "./long-text/long-text.js";
+export { scrollPage } from "./scroll-page/scroll-page.js";
 export { showPageTitle } from "./page-title/page-title.js";
 export { chip, type ChipOptions } from "./chip/chip.js";
 export { notification, NOTIFICATION_MS, type NotificationOptions } from "./notification/notification.js";

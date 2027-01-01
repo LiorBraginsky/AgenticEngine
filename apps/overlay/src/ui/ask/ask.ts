@@ -3,7 +3,7 @@ import { el } from "../dom/dom.js";
 
 export interface AskOptions {
   title: string;
-  text: string;
+  text: string | readonly string[];
   yes: string;
   onYes(): void;
 }
@@ -13,7 +13,7 @@ let asked = 0;
 export function ask({ title, text, yes, onYes }: AskOptions): HTMLDialogElement {
   const id = `ds-ask-${++asked}`;
   const from = document.activeElement;
-  const [name, words] = [el("h2", "ds-ask-title", [title]), el("p", "ds-ask-text", [text])];
+  const [name, words] = [el("h2", "ds-ask-title", [title]), el("div", "ds-ask-text", [text].flat().map((line) => el("p", "", [line])))];
   name.id = id;
   words.id = `${id}-text`;
   const box = el("dialog", "ds ds-ask", [name, words]);

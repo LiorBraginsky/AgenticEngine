@@ -151,14 +151,14 @@ test("when the address of your own voice server was saved and its key was not, t
   expect([said(), p.cloud()?.custom?.baseUrl]).toEqual(["The address is saved, but the key is not: the Keychain is locked", "https://new.invalid/v1"]);
 });
 
-test("a key already in the Keychain needs no typing; Disconnect leaves it there and stops every use", async () => {
+test("a key already in the Keychain needs no typing; Stop using leaves it there and stops every use", async () => {
   const other = { ...LARK, id: "other", label: "Eastwind", keyProvider: "speech:other" };
   const p = await open({ services: [{ ...LARK }, other], voice: { mode: "cloud", cloud: { services: ["other"], hear: { service: "other" } } } });
   expect(find("form")).toBeNull();
   const look = (): boolean[] => ["ds-btn-connect", "ds-btn-danger"].map((c) => find('[name="service lark"]')!.classList.contains(c));
   expect(look()).toEqual([true, false]);
   await press("service lark");
-  expect(look()).toEqual([false, true]);
+  expect([look(), find('[name="service lark"]')?.textContent]).toEqual([[false, false], "Stop using"]);
   expect(p.cloud()).toEqual({ services: ["other", "lark"], hear: { service: "other" } });
   await press("one-key speaks");
   expect(p.cloud()?.speak?.service).toBe("lark");

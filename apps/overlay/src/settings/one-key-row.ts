@@ -4,10 +4,12 @@ import type { TroubleOf } from "./answers-now.js";
 import { loadSettings, type SettingsApiDeps } from "./api.js";
 import { field, h, heading, keeper, put, setting, yesNo } from "./dom.js";
 import { BY_SERVICE, easyNote, HERE, isVoicePart, jobRows, saidAfter, saidAfterSet, type JobRow } from "./job-rows.js";
-import { downloadsFor, giveJobs, pressJob, sawOff, seeView, takenBack, thinksInstead, type Context, type Earlier } from "./job-switch.js";
+import { downloadsFor, giveJobs, pressJob, sawOff, seeView, takenBack, thinksInstead, undoOf, type Context, type Earlier } from "./job-switch.js";
 import { change, type ListChange } from "./my-models.js";
 import { isAsApplied, labelOf, missingNow, PARTS, putBack, touchedBy, type Known, type Offer, type Part, type Touched } from "./one-key.js";
+import { afterLeaving, leaving, type Leave } from "./leave-service.js";
 import { aboutBack, saidBack, wayBack, withStep, type Step, type WayBack } from "./put-back.js";
+import { serviceAt } from "./model-service.js";
 import { notesBefore, readySets, type ReadySet } from "./ready-sets.js";
 import { ignoreSecondPress } from "./second-press.js";
 import { named, offerOf, partsOf, payerLine } from "./service-offer.js";
@@ -26,6 +28,8 @@ const UNDO = "one-key-back";
 const SETS = ["set voice", "set all", "set think"] as const;
 const PUT_BACK = "one-key-put-back";
 const BACK = "back";
+const STOP = "stop";
+const RELEASE = "release";
 
 export type BrowseModels = (kind: "stt" | "tts", from?: string) => void;
 
@@ -41,6 +45,9 @@ export interface OneKeyDeps {
 
 export interface OneKey {
   draw(view: SettingsView, provider: string, browse?: BrowseModels): HTMLElement;
+  leaving(view: SettingsView, provider: string, isForGood: boolean): Leave;
+  stop(provider: string): void;
+  release(provider: string, seen: SettingsView, remove: (way: Leave) => Promise<boolean>): Promise<string | undefined>;
   ask(provider: string): void;
   endAsk(): void;
   known(view: SettingsView): Known;
@@ -66,14 +73,17 @@ interface Waiting {
   parts: readonly Part[];
   on: boolean;
   set?: SetRow;
+  leave?: () => Promise<void>;
 }
 
 interface Edit {
   at: string;
-  row: Part | SetRow | typeof BACK;
+  row: Part | SetRow | typeof BACK | typeof STOP | typeof RELEASE;
   focus: readonly string[];
+  seen?: EngineSettings;
   change(next: EngineSettings, latest: SettingsView): string | undefined;
   done(saved: SettingsView, before: EngineSettings, lostReply: Touched[] | undefined): void;
+  then?(): Promise<void>;
 }
 
 function setRowOf(id: string, row: HTMLButtonElement, about: HTMLElement): HTMLElement {
@@ -149,17 +159,17 @@ export function createOneKey({ api, onSaved, onModels, openThinks, openSpeaks, t
     view = next;
   }
 
-  async function saveEdit({ at, row, change: edit, done, focus }: Edit): Promise<void> {
-    const shown = view;
-    if (shown === undefined) return;
+  async function saveEdit({ at, row, change: edit, done, then, focus, seen = view?.settings }: Edit): Promise<string | undefined> {
+    if (seen === undefined) return CHANGED_ELSEWHERE;
+    let why: string | undefined;
     busy = true;
     failed.delete(`${at} ${row}`);
     redraw();
     let wanted: Touched[] = [];
-    let before = shown.settings;
+    let before = seen;
     const tracked = (next: EngineSettings, latest: SettingsView): string | undefined => {
       before = latest.settings;
-      const refused = touchedBy(shown.settings, latest.settings).length > 0 ? CHANGED_ELSEWHERE : edit(next, latest);
+      const refused = touchedBy(seen, latest.settings).length > 0 ? CHANGED_ELSEWHERE : edit(next, latest);
       wanted = refused === undefined ? touchedBy(latest.settings, next) : [];
       return refused;
     };
@@ -174,7 +184,11 @@ export function createOneKey({ api, onSaved, onModels, openThinks, openSpeaks, t
         see(saved);
         steps.set(at, withStep(steps.get(at) ?? [], before, r.kind === "ok" ? touchedBy(before, saved.settings) : wanted));
         done(saved, before, r.kind === "ok" ? undefined : wanted);
-      } else if (r.kind === "failed") failed.set(`${at} ${row}`, `Not saved. ${r.text}`);
+        await then?.();
+      } else if (r.kind === "failed") {
+        why = r.text;
+        failed.set(`${at} ${row}`, `Not saved. ${why}`);
+      }
       running = undefined;
       redraw();
       await onSaved();
@@ -187,13 +201,15 @@ export function createOneKey({ api, onSaved, onModels, openThinks, openSpeaks, t
       else if (isLost && at === provider) focusOn(...focus);
       next();
     }
+    return why;
   }
 
   function next(): void {
     if (busy || view === undefined) return;
     running = waiting.shift();
     if (running === undefined) return;
-    const { at, parts, on, set } = running;
+    const { at, parts, on, set, leave } = running;
+    if (leave !== undefined) return background(leave(), "settings/one-key");
     const [first] = parts;
     const uses = offerOf(known(view), at)?.uses;
     if (first === undefined || (uses !== undefined && parts.every((p) => uses.has(p) === on))) {
@@ -218,10 +234,77 @@ export function createOneKey({ api, onSaved, onModels, openThinks, openSpeaks, t
 
   function remember(at: string, what: Omit<Applied, "touched">, saved: SettingsView, before: EngineSettings, lostReply: Touched[] | undefined): void {
     applied.set(at, { ...what, touched: lostReply ?? touchedBy(before, saved.settings) });
+    download(what.parts, saved, before);
+  }
+
+  function download(parts: readonly Part[], saved: SettingsView, before: EngineSettings): void {
     if (models.view()?.canDownload !== true) return;
-    const loads = what.parts.filter(isVoicePart).map((part) => downloadsFor(known(saved), before.voice, saved.settings.voice, part));
+    const loads = parts.filter(isVoicePart).map((part) => downloadsFor(known(saved), before.voice, saved.settings.voice, part));
     const wanted = new Set(loads.flatMap(({ ids, helpers }) => [...ids, ...helpers]));
     if (wanted.size > 0) background(models.download([...wanted]), "settings/one-key");
+  }
+
+  const wayOut = (v: SettingsView, at: string, isForGood: boolean): Leave => leaving(known(v), at, contextOf(at), isForGood);
+
+  function stop(at: string): void {
+    if (busy || view === undefined) return;
+    if (wayOut(view, at, false).isAnswerless) return openThinks();
+    undone = "";
+    failed.clear();
+    let way: Leave | undefined;
+    let was: Known | undefined;
+    background(saveEdit({
+      at, row: STOP, focus: [UNDO],
+      change: (settings, latest) => {
+        [way, was] = [wayOut(latest, at, false), known(latest)];
+        return way.isAnswerless ? CHANGED_ELSEWHERE : void Object.assign(settings, way.next);
+      },
+      done: (saved, before, lostReply) => {
+        if (way === undefined || was === undefined) return;
+        for (const part of way.moved) sawOff(earlier, saved, part, before);
+        const { name } = serviceAt(saved, at);
+        remember(at, { parts: way.moved, on: false, said: `${way.stuck.length > 0 ? "" : `${name} is not used now. `}${afterLeaving(was, way, true)}`.trim() }, saved, before, lostReply);
+      },
+    }), "settings/one-key");
+  }
+
+  function forget(at: string): void {
+    applied.delete(at);
+    steps.delete(at);
+    if (asked === at) asked = undefined;
+    undone = "";
+  }
+
+  async function saveRelease(at: string, shown: EngineSettings, remove: (way: Leave) => Promise<boolean>): Promise<string | undefined> {
+    let way: Leave | undefined;
+    const why = await saveEdit({
+      at, row: RELEASE, focus: [], seen: shown,
+      change: (settings, latest) => {
+        way = wayOut(latest, at, true);
+        Object.assign(settings, way.next);
+        return undefined;
+      },
+      done: (saved, before) => {
+        for (const part of way?.moved ?? []) sawOff(earlier, saved, part, before);
+        download(way?.moved ?? [], saved, before);
+      },
+      then: async () => {
+        if (way !== undefined && await remove(way)) forget(at);
+        width = 0;
+      },
+    });
+    failed.delete(`${at} ${RELEASE}`);
+    return why;
+  }
+
+  function release(at: string, shown: SettingsView, remove: (way: Leave) => Promise<boolean>): Promise<string | undefined> {
+    for (const w of waiting.filter((x) => x.at === at)) waiting.splice(waiting.indexOf(w), 1);
+    see(shown);
+    return new Promise((resolve, reject) => {
+      waiting.push({ at, parts: [], on: false, leave: () => saveRelease(at, shown.settings, remove).then(resolve, reject) });
+      redraw();
+      next();
+    });
   }
 
   function closeSets(at: string): void {
@@ -237,7 +320,7 @@ export function createOneKey({ api, onSaved, onModels, openThinks, openSpeaks, t
   }
 
   function flip(part: Part, on: boolean): void {
-    if (view === undefined) return;
+    if (view === undefined || isLeaving()) return redraw();
     if (part === "thinks" && !on && thinksInstead(view, provider, contextOf(provider)) === undefined) {
       redraw();
       openThinks();
@@ -252,6 +335,7 @@ export function createOneKey({ api, onSaved, onModels, openThinks, openSpeaks, t
     next();
   }
 
+  const isLeaving = (): boolean => [running, ...waiting].some((w) => w?.at === provider && w.leave !== undefined);
   const isSaving = (): boolean => [running, ...waiting].some((w) => w?.at === provider);
 
   function choose({ id, gives }: ReadySet): void {
@@ -289,7 +373,7 @@ export function createOneKey({ api, onSaved, onModels, openThinks, openSpeaks, t
     if (busy) return;
     background(saveEdit({
       at, row: first ?? BACK, focus: [`one-key ${first ?? ""}`, PUT_BACK, ...PARTS.map((p) => `one-key ${p}`)],
-      change: (settings, latest) => (takenBack(latest.settings, { parts, touched }) !== undefined ? void putBack(settings, touched) : CHANGED_ELSEWHERE),
+      change: (settings, latest) => (undoOf(known(latest), { parts, touched }) !== undefined ? void putBack(settings, touched) : CHANGED_ELSEWHERE),
       done: (saved, before) => {
         if (on === true) for (const part of parts) sawOff(earlier, saved, part, before);
         applied.delete(at);
@@ -322,7 +406,7 @@ export function createOneKey({ api, onSaved, onModels, openThinks, openSpeaks, t
 
   function backRow(k: Known, last: Applied | undefined): HTMLElement[] {
     const way = wayBackNow(k, provider);
-    const undoes = last === undefined ? undefined : takenBack(k.view.settings, last);
+    const undoes = last === undefined ? undefined : undoOf(k, last);
     if (way === undefined || (undoes !== undefined && touchedBy(undoes, way.next).length === 0)) return [];
     const { short, facts, notes } = aboutBack(k, way);
     return [once("back", [provider, short, facts, busy], () => field("What you had before", button("Put back what I had", { disabled: busy, onClick: () => goBack(provider), attrs: { name: PUT_BACK } }), short, false, facts)), ...notes.map(noteLine)];
@@ -429,10 +513,10 @@ export function createOneKey({ api, onSaved, onModels, openThinks, openSpeaks, t
     const isPressed = isSaving();
     const sets = offer === undefined ? [] : setsNow(k, offer);
     const isAsking = sets.length > 0;
-    const back = last === undefined || isPressed ? null : button("Undo", { kind: "plain", tight: true, onClick: () => undo(provider, last), attrs: { name: UNDO } });
+    const back = last === undefined || isPressed || undoOf(k, last) === undefined ? null : button("Undo", { kind: "plain", tight: true, onClick: () => undo(provider, last), attrs: { name: UNDO } });
     const text = isPressed ? "" : last?.said ?? undone;
     const rows = offer === undefined || isAsking ? [] : rowsOf(k, offer);
-    const problems = [...SETS, BACK, ...PARTS].flatMap((p) => { const why = failed.get(`${provider} ${p}`); return why !== undefined ? [once(`problem ${p}`, [provider, why], () => h("p", { className: "error", attrs: { role: "alert", "data-note": "one-key-failed" }, text: why }))] : []; });
+    const problems = [...SETS, BACK, STOP, ...PARTS].flatMap((p) => { const why = failed.get(`${provider} ${p}`); return why !== undefined ? [once(`problem ${p}`, [provider, why], () => h("p", { className: "error", attrs: { role: "alert", "data-note": "one-key-failed" }, text: why }))] : []; });
     const name = offer?.service.label ?? "";
     const title = isAsking ? `What should ${name} do?` : `What ${name} does for you`;
     list.setAttribute("aria-label", title);
@@ -468,6 +552,9 @@ export function createOneKey({ api, onSaved, onModels, openThinks, openSpeaks, t
       } else redraw();
       return box;
     },
+    leaving: wayOut,
+    stop,
+    release,
     ask(at) {
       asked = at;
       secondPress.moved();

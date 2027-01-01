@@ -57,7 +57,8 @@ export function serviceIn(k: Known, id: string): Service {
 }
 
 export function named(view: SettingsView, services: readonly VoiceServiceView[]): VoiceServiceView[] {
-  return services.map((s) => (hasChat(view, s) && s.keyProvider !== undefined ? { ...s, label: serviceAt(view, s.keyProvider).name } : s));
+  const isGone = (provider: string): boolean => view.status.keys.some((k) => k.provider === provider && k.state === "missing");
+  return services.map((s) => (hasChat(view, s) && s.keyProvider !== undefined ? { ...s, label: serviceAt(view, s.keyProvider).name, ...(isGone(s.keyProvider) ? { key: "missing" as const } : {}) } : s));
 }
 
 export function speechService(view: SettingsView, services: readonly VoiceServiceView[], { via }: SpeechModel): Service {

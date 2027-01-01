@@ -127,6 +127,19 @@ export async function storeKey(deps: SettingsApiDeps, provider: string, value: s
   return toView(res);
 }
 
+export type KeyRemovalResult = LoadResult | { kind: "refused"; error: string; detail: string | undefined };
+
+const KEY_REMOVE_TIMEOUT_MS = 60_000;
+
+export async function deleteKey(deps: SettingsApiDeps, provider: string, address?: string): Promise<KeyRemovalResult> {
+  const res = reached(await clientOf(deps).send("settings.key-remove", { body: { provider, ...(address !== undefined ? { address } : {}) } }, { timeoutMs: deps.timeoutMs ?? KEY_REMOVE_TIMEOUT_MS }));
+  if (res === null) return { kind: "unreachable" };
+  if (res.status === 401) return { kind: "unauthorized" };
+  if (res.ok) return toView(res);
+  const { detail, error } = await refusalBody(res);
+  return { kind: "refused", error: typeof error === "string" ? error : "", detail: typeof detail === "string" ? detail : undefined };
+}
+
 export type VoiceModelsResult =
   | { kind: "ok"; view: VoiceModelsView }
   | { kind: "unauthorized" }

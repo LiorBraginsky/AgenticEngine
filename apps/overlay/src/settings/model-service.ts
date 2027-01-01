@@ -1,5 +1,5 @@
 import type { MyModel } from "@agentic/contracts";
-import { icon, letterMark } from "../ui/index.js";
+import { icon, letterMark, type IconName } from "../ui/index.js";
 import { CUSTOM_ENDPOINT, isLoopbackUrl } from "./custom-server.js";
 import { keyOf, myModels, problemOf, providerOf, talkingRef } from "./my-models.js";
 import { pageInfo } from "./page-list.js";
@@ -20,6 +20,7 @@ export interface Service {
   name: string;
   logo?: string;
   local?: true;
+  mark?: IconName;
 }
 
 function serviceName(view: SettingsView, choice: string): string | undefined {
@@ -39,6 +40,7 @@ export function serviceOf(view: SettingsView, ref: string): Service {
 
 function drawnMark(s: Service, size: number): Element | undefined {
   if (s.local === true) return icon("laptop", size);
+  if (s.mark !== undefined) return icon(s.mark, size);
   if (s.name === OWN_SERVER) return icon("plug", size);
   if (s.logo === undefined || !PATH_DATA.test(s.logo)) return undefined;
   const svg = document.createElementNS(SVG_NS, "svg");
@@ -109,13 +111,11 @@ export function serviceAt(view: SettingsView, id: string): Service {
   return { name, ...(option?.logo !== undefined ? { logo: option.logo } : {}) };
 }
 
-export function serviceItem(view: SettingsView, id: string): PageItem {
-  const service = serviceAt(view, id);
-  return { id, label: service.name, mark: () => serviceMark(service, TITLE_MARK) };
-}
+export const itemOf = (id: string, service: Service): PageItem => ({ id, label: service.name, mark: () => serviceMark(service, TITLE_MARK) });
+export const serviceItem = (view: SettingsView, id: string, service = serviceAt(view, id)): PageItem => itemOf(id, service);
 
-export const sentItem = (view: SettingsView, id: string): PageItem => ({ ...serviceItem(view, id), label: `What ${serviceAt(view, id).name} gets` });
-export const keyItem = (view: SettingsView, id: string): PageItem => ({ ...serviceItem(view, id), label: pageInfo("service-key").label });
+export const sentItem = (view: SettingsView, id: string, service = serviceAt(view, id)): PageItem => ({ ...serviceItem(view, id, service), label: `What ${service.name} gets` });
+export const keyItem = (view: SettingsView, id: string, service = serviceAt(view, id)): PageItem => ({ ...serviceItem(view, id, service), label: pageInfo("service-key").label });
 
 export function serviceRows(view: SettingsView): ServiceRow[] {
   const rows = new Map<string, ServiceRow>();

@@ -5,7 +5,7 @@ import { SETTINGS } from "../../../../apps/overlay/src/settings/index-of-setting
 import { CLEANUP_LIMIT_MS, closeBrowser, Engine, waitFor } from "../harness.js";
 import { engineApi } from "../verify/instances.js";
 import { startFull } from "./full-settings.js";
-import { CLOUD_SERVICES, fakeVoice, installed } from "./voice-fixture.js";
+import { backToVoice, CLOUD_SERVICES, fakeVoice, installed, openVoiceService } from "./voice-fixture.js";
 
 const T = 60_000;
 let engine: Engine | undefined;
@@ -75,8 +75,10 @@ test("Cloud with services: a voice is chosen from the list, the page says where 
   await fakeVoice(e, { services: CLOUD_SERVICES });
   const s = await openVoice(e);
   await s.locator('.v-setup label', { hasText: "Cloud" }).click();
-  await control(s, "service northwind").click();
+  await openVoiceService(s, "northwind");
+  await control(s, "service northwind").filter({ hasText: /^Connect$/ }).click();
   await waitFor("the service saved", async () => (await saved(e)).cloud?.services.includes("northwind") || undefined);
+  await backToVoice(s);
   await control(s, "menu cloud-speak").click();
   await s.locator(".dd-panel[data-open]").getByText("The text of answers goes to Northwind Voice.").waitFor();
   const known: string[] = SETTINGS.map((x) => x.id);
@@ -84,9 +86,37 @@ test("Cloud with services: a voice is chosen from the list, the page says where 
   await s.locator('[data-pick="northwind v2"]').click();
   await waitFor("the voice saved", async () => (await saved(e)).cloud?.speak?.name === "Bruno" || undefined);
   expect((await saved(e)).cloud).toEqual({ services: ["northwind"], speak: { service: "northwind", voice: "v2", name: "Bruno" } });
-  await control(s, "service own").click();
+  await openVoiceService(s, "own");
   await control(s, "service-address").waitFor();
   expect(((await s.evaluate(STRAY)) as string[]).filter((id) => !known.includes(id))).toEqual([]);
+}, T);
+
+test("a voice service is found by its name, connected in Models, listens from its own page, and Voice shows the same", async () => {
+  const e = (engine = await startFull());
+  await fakeVoice(e, { services: CLOUD_SERVICES });
+  const s = await e.open("settings", "settings.html");
+  await s.getByText("Engine connected").waitFor();
+  const found = s.getByRole("option").filter({ hasText: "Northwind Voice" });
+  await waitFor("the service found", async () => {
+    await s.getByPlaceholder("Find a setting").fill("");
+    await s.getByPlaceholder("Find a setting").fill("northwind");
+    return (await found.count()) > 0 || undefined;
+  });
+  expect(await found.innerText()).toContain("Models, Connect a service");
+  await found.click();
+  await s.locator("#settings-title").getByText("Northwind Voice").waitFor();
+  await control(s, "service northwind").click();
+  await control(s, "one-key listens").click();
+  await waitFor("it listens", async () => (await saved(e)).cloud?.hear?.service === "northwind" || undefined);
+  await s.locator("#settings-back").click();
+  await s.locator('[name="open speech:northwind"]').getByText("Listens", { exact: true }).waitFor();
+  expect(await s.evaluate("document.activeElement.name")).toBe("open speech:northwind");
+  await s.locator('#settings-sidebar .ds-side-item[data-id="voice"]').click();
+  await s.locator('.st-page[data-tab="voice"] [data-service="northwind"]').click();
+  await control(s, "service northwind").filter({ hasText: "Disconnect" }).click();
+  await waitFor("it is not used", async () => Bun.deepEquals((await saved(e)).cloud, { services: [] }) || undefined);
+  await s.locator("#settings-back").click();
+  await s.getByText("No service is connected yet.").waitFor();
 }, T);
 
 test("the smallest window holds every mode without a sideways scroll", async () => {
@@ -132,8 +162,10 @@ test("in the smallest window every list of the page stays inside it and cuts no 
   for (const name of ["menu listen en", "menu speak en", "add-language"]) await look(name);
   await look("the voices of English", speaker(s));
   await s.locator(".v-setup label", { hasText: "Cloud" }).click();
-  await control(s, "service northwind").click();
+  await openVoiceService(s, "northwind");
+  await control(s, "service northwind").filter({ hasText: /^Connect$/ }).click();
   await waitFor("the service saved", async () => (await saved(e)).cloud?.services.includes("northwind") || undefined);
+  await backToVoice(s);
   for (const name of ["menu cloud-hear", "menu cloud-speak"]) await look(name);
 }, T);
 
@@ -154,16 +186,18 @@ test("news while a list is open moves nothing in it: the place, the words and th
   await s.keyboard.press("Escape");
 
   await s.locator(".v-setup label", { hasText: "Cloud" }).click();
-  await control(s, "service northwind").click();
+  await openVoiceService(s, "northwind");
+  await control(s, "service northwind").filter({ hasText: /^Connect$/ }).click();
   await waitFor("the service saved", async () => (await saved(e)).cloud?.services.includes("northwind") || undefined);
+  await backToVoice(s);
   await control(s, "menu cloud-speak").click();
   await s.locator('[data-pick="northwind v3"]').waitFor();
   await s.keyboard.type("abcd");
   await s.keyboard.press("ArrowLeft");
   await s.keyboard.press("ArrowLeft");
-  await e.context.route((u) => u.pathname === "/settings/voice-services", (route) => (route.request().method() === "GET" ? route.fulfill({ headers: { "access-control-allow-origin": "*" }, json: { services: CLOUD_SERVICES.slice(0, 2) } }) : route.fallback()));
+  await e.context.route((u) => u.pathname === "/settings/voice-services", (route) => (route.request().method() === "GET" ? route.fulfill({ headers: { "access-control-allow-origin": "*" }, json: { services: [{ ...CLOUD_SERVICES[0], label: "Renamed" }] } }) : route.fallback()));
   await s.evaluate("window.dispatchEvent(new Event('focus'))");
-  await s.locator('[data-service="own"]').waitFor({ state: "detached" });
+  await s.locator('[data-service="northwind"]').getByText("Renamed").waitFor({ state: "attached" });
   await s.keyboard.type("X");
   expect(await s.evaluate("[document.activeElement.value, document.activeElement.closest('.dd-panel').matches(':popover-open')]")).toEqual(["abXcd", true]);
 }, T);

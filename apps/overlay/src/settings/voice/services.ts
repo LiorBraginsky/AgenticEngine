@@ -1,82 +1,33 @@
-import type { VoiceServiceView } from "@agentic/contracts";
-import { button, icon } from "../../ui/ds.js";
+import { button, icon, pressRow, status } from "../../ui/index.js";
 import { block, h, setting } from "../dom.js";
-import type { VoiceSettings } from "./choices.js";
-import { cloudOf, connect, disconnect, isConnected } from "./cloud-choice.js";
-import { connectForm, startForm, takesNoKey } from "./connect-form.js";
+import { nameOf } from "../index-of-settings.js";
+import { pageIdOf } from "../service-offer.js";
+import { abilitiesOf, cloudOf, isConnected, isListed } from "./cloud-choice.js";
+import { troubleOf } from "./service-trouble.js";
 import type { Screen } from "./live.js";
 
-const KEY_WORDS: Readonly<Record<VoiceServiceView["key"], string>> = {
-  present: "",
-  missing: "Its key is missing.",
-  denied: "macOS did not let Engine read its key.",
-  unavailable: "Engine can't read the Keychain now.",
-};
-
-export const NOT_IN_ENGINE = "Not available in this version of Engine.";
-
-export function keyProblem(voice: VoiceSettings, service: VoiceServiceView): string {
-  if (service.custom !== true) return KEY_WORDS[service.key];
-  if (!isConnected(voice, service)) return "It is not connected.";
-  return service.key === "missing" || takesNoKey(cloudOf(voice).custom?.baseUrl ?? "") ? "" : KEY_WORDS[service.key];
-}
-
-function abilities(service: VoiceServiceView): string {
-  const can = service.hears && service.speaks ? "Hears and speaks" : service.hears ? "Hears only" : "Speaks only";
-  return [`${can}.`, service.note, service.terms?.text].filter(Boolean).join(" ");
-}
-
-function connectedWords(s: Screen, service: VoiceServiceView): string {
-  if (service.custom === true && takesNoKey(cloudOf(s.voice).custom?.baseUrl ?? "")) return "Connected. It runs on this Mac and gets no key.";
-  if (service.key !== "present") return service.key === "missing" ? "Connected without a key." : `Connected. ${KEY_WORDS[service.key]}`;
-  return "Connected. The key stays in your Keychain if you disconnect.";
-}
-
-function about(s: Screen, service: VoiceServiceView): string {
-  if (isConnected(s.voice, service)) return `${abilities(service)} ${connectedWords(s, service)}`;
-  if (cloudOf(s.voice).services.includes(service.id)) return `${abilities(service)} ${KEY_WORDS[service.key]}`;
-  return abilities(service);
-}
-
-function serviceRow(s: Screen, service: VoiceServiceView): HTMLElement {
-  const connected = isConnected(s.voice, service);
-  const form = s.ui.connecting?.service === service.id ? s.ui.connecting : null;
-  const openForm = (): void => s.set({ connecting: startForm(s, service) }, service.custom === true ? "service-address" : "service-key");
-  const press = (): void => {
-    if (connected) s.edit((voice) => disconnect(voice, service.id), `service ${service.id}`);
-    else if (service.key === "present" && service.custom !== true) s.edit((voice) => connect(voice, service.id), `service ${service.id}`);
-    else openForm();
-  };
-  const act = button(connected ? "Disconnect" : "Connect", { onClick: press });
-  act.name = `service ${service.id}`;
-  act.setAttribute("aria-label", `${connected ? "Disconnect" : "Connect"} ${service.label}`);
-  const change = button(service.custom === true ? "Change" : "Change key", { onClick: openForm });
-  change.name = `change ${service.id}`;
-  change.setAttribute("aria-label", `${change.textContent}: ${service.label}`);
-  return h("li", { className: "v-service", attrs: { "data-service": service.id, "data-connected": String(connected) } }, [
-    h("div", { className: "v-service-head" }, [
-      h("span", { className: "v-lead" }, [icon(service.custom === true ? "plus" : "wave", 18)]),
-      h("div", { className: "v-row-text" }, [h("span", { className: "field-label", text: service.label }), h("span", { className: "hint", text: about(s, service) })]),
-      ...(form === null ? [connected ? change : null, act] : []),
-    ]),
-    form === null ? null : connectForm(s, service, form),
-  ]);
-}
-
-function unknownRow(s: Screen, id: string): HTMLElement {
-  return h("li", { className: "v-service", attrs: { "data-service": id } }, [h("div", { className: "v-service-head" }, [
-    h("span", { className: "v-lead" }, [icon("wave", 18)]),
-    h("div", { className: "v-row-text" }, [h("span", { className: "field-label", text: id }), h("span", { className: "hint", text: NOT_IN_ENGINE })]),
-    button("Disconnect", { onClick: () => s.edit((voice) => disconnect(voice, id)) }),
-  ])]);
+const ROW_MARK = 22;
+interface Row {
+  id: string;
+  label: string;
+  page: string;
+  problem: string;
+  does?: string;
+  isOwn?: boolean;
 }
 
 export function services(s: Screen): HTMLElement {
   const known = s.services.list();
-  const unknown = s.services.loaded() ? cloudOf(s.voice).services.filter((id) => !known.some((x) => x.id === id)) : [];
-  const none = s.services.loaded() && known.length === 0 && unknown.length === 0;
-  return setting("voice-setup", block("Services", [
-    none ? h("p", { className: "hint", text: "This version of Engine has no cloud services yet." }) : null,
-    h("ul", { className: "v-services" }, [...known.map((x) => serviceRow(s, x)), ...unknown.map((id) => unknownRow(s, id))]),
-  ]));
+  const gone = s.services.loaded() ? cloudOf(s.voice).services.filter((id) => !known.some((x) => x.id === id)) : [];
+  const rows: Row[] = [
+    ...known.filter((x) => isConnected(s.voice, x) || isListed(s.voice, x.id)).map((x) => ({ id: x.id, label: x.label, page: pageIdOf(s.view, x), problem: troubleOf(s.voice, x), does: abilitiesOf(x), isOwn: x.custom === true })),
+    ...gone.map((id) => ({ id, label: id, page: pageIdOf(s.view, { id }), problem: "Not in this Engine version" })),
+  ];
+  const connect = setting("connect", button(nameOf("connect"), { kind: "link", onClick: () => s.openConnect(), attrs: { name: "connect-service" } }));
+  return setting("voice-setup", block("Services", rows.length === 0
+    ? [h("p", { className: "hint", text: "No service is connected yet." })]
+    : rows.map(({ id, label, page, problem, does = "", isOwn = false }) => pressRow({
+      title: label, sub: problem === "" ? does : status(problem, "warn"), look: "door", lead: icon(isOwn ? "plug" : "wave", ROW_MARK),
+      onClick: () => s.openService({ id, label }), attrs: { name: `service ${id}`, "data-service": id, "data-item": page },
+    })), connect));
 }

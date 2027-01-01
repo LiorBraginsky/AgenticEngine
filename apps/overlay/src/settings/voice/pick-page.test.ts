@@ -135,7 +135,7 @@ test("a chosen service whose key can't be used stays on both pages, marked as ch
       expect([row.getAttribute("aria-pressed"), row.querySelector(".ds-press-sub")?.textContent, page.textContent?.includes("In use")]).toEqual(["true", `Chosen. ${problem}`, false]);
       page.querySelector<HTMLElement>('[name="fix north"]')!.click();
     }
-    expect(p.fixed()).toEqual(["north", "north"]);
+    expect(p.fixed()).toEqual(["speech:north", "speech:north"]);
     expect(p.gets.some((g) => g.includes("voices?service=north"))).toBe(false);
     closePages();
   }
@@ -346,7 +346,7 @@ test("a chosen service that is not in Engine's list stays on both pages with the
       expect([row?.getAttribute("aria-pressed"), row?.querySelector(".ds-press-sub")?.textContent]).toEqual(["true", "Chosen. Not in this Engine version"]);
       page.querySelector<HTMLElement>('[name="fix north"]')?.click();
     }
-    expect(p.toVoice()).toBe(2);
+    expect(p.fixed()).toEqual(["speech:north", "speech:north"]);
     closePages();
   }
   const down = await open({ isDown: true, voice: { mode: "cloud", cloud } });

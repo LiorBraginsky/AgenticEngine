@@ -37,9 +37,12 @@ export async function openModels(api: SettingsApiDeps, { browse, voice, proactiv
   let view: SettingsView | undefined;
   const macModels = document.createElement("section");
   const retention = watchRetention(api);
-  const oneKey = createOneKey({ api, onModels: () => undefined, onChange: tell, openThinks: () => go("thinks"), troubleOf: (provider) => retention.stateOf(provider).trouble?.kind, onSaved: () => controller.load() });
-  const page = createServicePage({ api, oneKey, retention, macModels, open: go, onKeys: (keys) => controller.seeKeys(keys), onSaved: () => { void controller.load(); } });
-  const deps = { known: oneKey.known, open: go, reveal: (id: string) => { went.push(id); } };
+  const oneKey = createOneKey({ api, onModels: () => undefined, onChange: tell, openThinks: () => go("thinks"), openSpeaks: () => go("speaks"), troubleOf: (provider) => retention.stateOf(provider).trouble?.kind, onSaved: () => controller.load() });
+  const page = createServicePage({ api, oneKey, retention, macModels, open: go, onKeys: (keys) => controller.seeKeys(keys), onSaved: () => { void controller.load(); }, flush: async () => {
+    await controller.flush();
+    return !controller.unsaved();
+  } });
+  const deps = { known: oneKey.known, hasServices: oneKey.hasServices, stateOf: retention.stateOf, open: go, reveal: (id: string) => { went.push(id); } };
   const connectList = createConnectList(deps);
   const list = createServicesList({ ...deps, mac: () => NOTHING_HERE, troubleOf: (provider) => retention.stateOf(provider).trouble?.kind });
   function tell(): void {
@@ -61,6 +64,10 @@ export async function openModels(api: SettingsApiDeps, { browse, voice, proactiv
     timers: { set: () => 0, clear: () => undefined },
     copy: (text) => { copied.push(text); return Promise.resolve(); },
     ...(voice !== undefined ? { voice } : browse === undefined ? {} : { voice: { show: () => document.createElement("div"), browse } }),
+    onSaved: (settings) => {
+      page.saved(settings);
+      list.saved(settings);
+    },
     models: {
       show(part, next, cb) {
         view = next;

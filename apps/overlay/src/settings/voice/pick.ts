@@ -1,7 +1,7 @@
 import { DEFAULT_STT, listensWith, modelKnows, recommendedVoice, setListening, voiceMode, type CloudVoice, type VoiceServiceView } from "@agentic/contracts";
 import type { VoiceLanguage, VoiceModel } from "../types.js";
 import { BUILT_IN_VOICES, isSpokenByService, languagesOf, modelHere, pickListening, speakHere, tableLanguages, type VoiceSettings } from "./choices.js";
-import { canSpeak, cloudOf, connect, hearWith, isConnected, speakWith } from "./cloud-choice.js";
+import { canSpeak, cloudOf, hearWith, isConnected, speakWith } from "./cloud-choice.js";
 
 type Model = Pick<VoiceModel, "id" | "stage" | "languages">;
 
@@ -62,7 +62,6 @@ export function useService(voice: VoiceSettings, service: string, speak?: { voic
     else hearWith(voice, null);
   }
   voice.mode = "cloud";
-  connect(voice, service);
   if (speak === undefined) hearWith(voice, service);
   else speakWith(voice, { service, ...speak });
 }

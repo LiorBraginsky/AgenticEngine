@@ -3,7 +3,7 @@ import { LANGUAGE_PACKS } from "../onboarding/language.js";
 import { BRAIN_VAR, modelName, myModels, providerOf, talkingRef } from "./my-models.js";
 import type { EngineSettings, SettingsView, VoiceLanguage, VoiceModelsView } from "./types.js";
 import { listed, modelHere, neededModels, tableLanguages, type VoiceSettings } from "./voice/choices.js";
-import { canHear, canSpeak, cloudOf } from "./voice/cloud-choice.js";
+import { canHear, canSpeak, cloudOf, voiceToStart } from "./voice/cloud-choice.js";
 import { loadOf } from "./voice/load.js";
 
 export const PARTS = ["thinks", "listens", "speaks", "remembers"] as const;
@@ -20,14 +20,14 @@ export interface Known {
 
 export interface Offer {
   service: VoiceServiceView;
-  model: MyModel;
+  model?: MyModel;
   uses: ReadonlySet<Part>;
   can: ReadonlySet<Part>;
 }
 
 export const DOES: Readonly<Record<VoicePart, (voice: VoiceSettings, s: VoiceServiceView) => boolean>> = {
   listens: canHear,
-  speaks: (voice, s) => canSpeak(voice, s) && s.starter !== undefined,
+  speaks: (voice, s) => canSpeak(voice, s) && voiceToStart(voice, s) !== undefined,
 };
 export const speechGoesTo = (service: string): string => `What Engine says aloud goes to ${service}.`;
 const CLOUD_PART = { listens: "hear", speaks: "speak" } as const;

@@ -8,7 +8,7 @@ import { DOES, doerOf, followsThinking, isForced, labelOf, MEMORY_VAR, PARTS, se
 import { offerOf, partsOnPlan } from "./service-offer.js";
 import type { EngineSettings, VoiceLanguage } from "./types.js";
 import { listed, speaksWith, tableLanguages } from "./voice/choices.js";
-import { isUnlisted, ownRowLanguages, unlistedNote } from "./voice/cloud-choice.js";
+import { canSpeak, isUnlisted, ownRowLanguages, unlistedNote } from "./voice/cloud-choice.js";
 import { loadNote, loadOf } from "./voice/load.js";
 
 export const HERE = "here ";
@@ -22,6 +22,7 @@ export interface JobRow {
   isUsed: boolean;
   isOn?: boolean;
   isStuck?: true;
+  isToChoose?: true;
   aside?: string;
   note?: string;
   pick?: { value: string; options: DropdownOption[] };
@@ -94,6 +95,9 @@ function rowFor(k: Known, offer: Offer, part: Part, simulate: Simulate): JobRow 
   const isUsed = offer.uses.has(part);
   const plain = { id: part, title: TITLES[part], isUsed, ...(isUsed || now === undefined ? {} : { aside: bare(now) ?? "" }) };
   if (isForcedPart(k, part)) return { ...plain, short: "An environment variable decides this", facts: [{ title: "Why", text: FORCED[part] ?? "" }] };
+  if (part === "speaks" && !isUsed && canSpeak(view.settings.voice, offer.service) && !DOES.speaks(view.settings.voice, offer.service)) {
+    return { ...plain, isToChoose: true, short: SENDS.speaks, facts: [{ title: "Turning it on", text: `${offer.service.label} has many voices. Choose one on the page Speaks, and it speaks.` }] };
+  }
   if (isVoicePart(part) && !isUsed && !DOES[part](view.settings.voice, offer.service)) {
     return { ...plain, short: capital(LACKS[part]), facts: [{ title: "Why", text: `${offer.service.label} ${LACKS[part]}. ${now ?? ""} keeps doing this.` }] };
   }

@@ -11,14 +11,13 @@ import { VOICE_PARTS } from "./page.js";
 
 export const HELPER = { id: "ear-helper", label: "Ear helper", sizeMb: 10, license: "MIT" };
 
-export function voiceLive(api: SettingsApiDeps, extra: { openLibrary?: () => void; openVoice?: () => void; openService?: (view: SettingsView, service: VoiceServiceView) => void; flush?: () => Promise<boolean>; setTimer?: (fn: () => void) => unknown; clearTimer?: () => void } = {}): VoiceLive {
+export function voiceLive(api: SettingsApiDeps, extra: { openLibrary?: () => void; openVoice?: () => void; openConnect?: () => void; openService?: (page: string) => void; setTimer?: (fn: () => void) => unknown; clearTimer?: () => void } = {}): VoiceLive {
   const live: VoiceLive = createVoiceLive({
     api,
     draw: VOICE_PARTS,
     fallbacks: createFallbackSlots((model) => live.retry(model)),
     orb: { el: document.createElement("div"), wake: () => undefined },
     openLibrary: () => undefined,
-    flush: () => Promise.resolve(true),
     ...extra,
   });
   return live;
@@ -103,11 +102,8 @@ export async function openVoice(o: OpenOptions = {}) {
   const live = voiceLive(api, {
     openLibrary: () => { opened++; },
     openVoice: () => { toVoice++; },
-    openService: (_view, service) => { fixed.push(service.id); },
-    flush: async () => {
-      await c.flush();
-      return !c.unsaved();
-    },
+    openConnect: () => { fixed.push("connect"); },
+    openService: (page) => { fixed.push(page); },
     setTimer: (fn) => timers.push(fn),
     clearTimer: () => { timers.length = 0; },
   });

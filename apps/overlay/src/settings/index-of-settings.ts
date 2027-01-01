@@ -28,7 +28,7 @@ export const SETTINGS = [
   { id: "inner-panel", name: "Inner panel", page: "look", words: "glass solid transparent depth color colour" },
 
   { id: "voice-on", name: "Voice conversation", page: "voice", words: "turn on off microphone mic talk speak listen" },
-  { id: "voice-setup", name: "Voice setup", page: "voice", words: "easy manual cloud service provider connect key api custom" },
+  { id: "voice-setup", name: "Voice setup", page: "voice", words: "easy manual cloud how engine listens speaks" },
   { id: "reply-language", name: "Reply language", page: "voice", words: "answer translate" },
   { id: "speaking-speed", name: "Speaking speed", page: "voice", words: "slow normal fast faster slower tempo rate speech" },
   { id: "listens-with", name: "Listens with", page: "voice", words: "hears speech recognition microphone transcription dictation model" },
@@ -66,7 +66,7 @@ export const SETTINGS = [
 
   { id: "answers-now", name: "What thinks, listens and speaks", page: "models", words: "the model that answers you now current brain ai llm problem" },
   { id: "services", name: "Services", page: "models", words: "and api keys connected connect a service another provider account sign in subscription plan how engine thinks token password secret keychain change what is sent privacy data terms who reads" },
-  { id: "connect", name: "Connect a service", page: "models", words: "add another new provider account api key" },
+  { id: "connect", name: "Connect a service", page: "models", words: "add another new provider account api key voice speech listens speaks" },
   { id: "mac-models", name: "On this Mac", page: "models", words: "local models thinking listening speaking voice offline private free download remove delete disk space models take storage size gb" },
 
   { id: "my-models", name: "My models", page: "thinks", words: "switch choose change ai llm brain which model answers you remove from the list" },

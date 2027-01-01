@@ -195,3 +195,44 @@ test("a failed task stays in the list however many tasks ended after it, in the 
   const { tasks } = await list();
   expect([tasks.length, tasks[0]!.title, tasks.at(-1)!.id]).toStrictEqual([ENDED_TASKS_MAX + 2, "failed last", failed]);
 });
+
+test("a done task whose last step the person did not allow says so; one that did something after the no is done", async () => {
+  const id = create("A");
+  const step = (answer: "deny" | null): void => {
+    end(id, "working", null, 2);
+    const n = store.addStep(id, tool("write_file", { path: "/d/a.md" }), 2)!;
+    db.query("UPDATE task_steps SET answer = ? WHERE task_id = ? AND n = ?").run(answer, id, n);
+    store.addStep(id, { kind: "model", status: "done", output: "words" }, 2);
+  };
+  const notAllowed = async () => [(await list()).tasks[0]!.notAllowed, (await view(id)).task.notAllowed];
+  step("deny");
+  expect(await notAllowed()).toStrictEqual([undefined, undefined]);
+  end(id, "done", "I could not save it", 3);
+  expect(await notAllowed()).toStrictEqual([true, true]);
+  step(null);
+  end(id, "done", "saved elsewhere", 3);
+  expect(await notAllowed()).toStrictEqual([undefined, undefined]);
+  step("deny");
+  end(id, "done", "I could not save it", 4);
+  const ask = (text: string, answer: "deny" | null): void => {
+    end(id, "working", null, 4);
+    const n = store.addStep(id, { kind: "user", status: "done", said: { text } }, 4)!;
+    db.query("UPDATE task_steps SET answer = ? WHERE task_id = ? AND n = ?").run(answer, id, n);
+    end(id, "done", "Here is the summary", 5);
+  };
+  ask("not allowed either", "deny");
+  expect(await notAllowed()).toStrictEqual([true, true]);
+  ask("just tell me the summary", null);
+  expect(await notAllowed()).toStrictEqual([undefined, undefined]);
+  end(id, "working", null, 6);
+  const card = store.addStep(id, tool("write_file", { path: "/d/b.md" }), 6)!;
+  store.addStep(id, { kind: "user", status: "done", said: { text: "also in French" } }, 7);
+  db.query("UPDATE task_steps SET answer = 'deny', status = 'done', ended_at = 8 WHERE task_id = ? AND n = ?").run(id, card);
+  end(id, "done", "I could not save it", 9);
+  expect(await notAllowed()).toStrictEqual([true, true]);
+  db.query("UPDATE task_steps SET answer = 'once', ended_at = 9 WHERE task_id = ? AND n = ?").run(id, card + 1);
+  expect(await notAllowed()).toStrictEqual([undefined, undefined]);
+  step("deny");
+  end(id, "failed", null, 10);
+  expect(await notAllowed()).toStrictEqual([undefined, undefined]);
+});

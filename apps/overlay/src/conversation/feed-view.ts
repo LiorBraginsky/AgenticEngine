@@ -126,7 +126,7 @@ function fileButton(title: string, file: NonNullable<FeedTask["file"]>): HTMLBut
 function taskRow(mk: FeedMarker, task: FeedTask, when: string): HTMLElement {
   const row = div(`feed-row feed-task${isNews(task.status) ? " feed-news" : ""}`);
   row.dataset.key = mk.key;
-  row.dataset["status"] = task.status;
+  row.dataset["status"] = task.look ?? task.status;
   const dot = div("feed-task-dot");
   dot.setAttribute("aria-hidden", "true");
   const words = div("feed-task-words");

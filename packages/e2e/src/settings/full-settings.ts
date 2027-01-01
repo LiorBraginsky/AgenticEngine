@@ -65,7 +65,7 @@ const turns = ({ house, ears, voices }: Names): TurnsView => ({
   ],
 });
 
-function everyDay(row: UsageRow, now = new Date()): UsageDayRow[] {
+function everyDay(row: UsageRow, now: Date): UsageDayRow[] {
   const days = now.getDate();
   const share = (n: number | null, i: number): number => Math.floor(((n ?? 0) * (i + 1)) / days) - Math.floor(((n ?? 0) * i) / days);
   return Array.from({ length: days }, (_, i) => ({
@@ -77,7 +77,7 @@ function everyDay(row: UsageRow, now = new Date()): UsageDayRow[] {
   })).filter((r) => r.calls > 0 || r.cost.usd > 0);
 }
 
-const usage = ({ paid, local }: Names): UsageDaysReply => {
+const usage = ({ paid, local }: Names, now: Date): UsageDaysReply => {
   const [big = "", small = big] = paid.suggestedModels;
   const row = (model: string, provider: string, activity: UsageRow["activity"], calls: number, [input, output, cacheRead]: [number, number, number], usd: number): UsageRow => ({
     model, provider, activity, billing: usd === 0 ? "local" : "metered", calls, endpoint: usd === 0 ? "house" : null,
@@ -90,7 +90,7 @@ const usage = ({ paid, local }: Names): UsageDaysReply => {
       row(big, paid.vendor, "conversation", 96, [188240, 21930, 640220], 0.79),
       row(small, paid.vendor, "memory", 104, [331904, 40118, 0], 0.05),
       row("house-mini", local.vendor, "conversation", 12, [38120, 4410, 0], 0),
-    ].flatMap((r) => everyDay(r)),
+    ].flatMap((r) => everyDay(r, now)),
   };
 };
 
@@ -143,6 +143,8 @@ export async function openInner(s: Page, id: string): Promise<void> {
 export async function startFull(settings: Record<string, unknown> = {}): Promise<Engine> {
   const e = await Engine.start({ settings: { version: 1, ...settings } });
   try {
+    const now = new Date();
+    await e.context.clock.setFixedTime(now);
     const names = await fillIn(e);
     const voice = await fromEngine<VoiceModelsView>(e, "GET", "/settings/voice-models");
     const own = await fromEngine<EngineModelsView>(e, "GET", "/settings/engine-models");
@@ -155,7 +157,7 @@ export async function startFull(settings: Record<string, unknown> = {}): Promise
       "/proactive/status": PROACTIVE,
       "/settings/rules": { text: "- Always include prices.\n- Answer in two sentences unless I ask for more.\n", unused: 0, notices: [] },
       "/settings/turns": turns(names),
-      "/settings/usage": usage(names),
+      "/settings/usage": usage(names, now),
       "/settings/voice-models": { ...voice, canDownload: true, inUse: [names.voices.en], states: { ...voice.states, [names.voices.en]: { state: "installed", bytes: 330_000_000 }, [names.voices.uk]: { state: "installed", bytes: 80_000_000 }, [names.unused]: { state: "installed", bytes: 90_000_000 } } },
       "/settings/engine-models": { ...own, canDownload: true, usedBytes: local?.bytes ?? 0, states: { ...own.states, ...(local === undefined ? {} : { [local.id]: { state: "installed", bytes: local.bytes } }) } },
       "/settings/local-models": { reachable: true, models: ["house-mini"] },

@@ -1,5 +1,6 @@
 import type { TaskAnswer, TaskMode, TaskRow } from "@agentic/contracts";
 import { background } from "../lifecycle/background.js";
+import { restsText, type TaskAis } from "./ais.js";
 import type { TasksApi } from "./api.js";
 import { renderTaskCard, type TaskCardView } from "./card.js";
 import type { AskingTask } from "./list.js";
@@ -12,6 +13,7 @@ export const cardKey = (task: AskingTask): string => `${task.id} ${task.card.n} 
 
 export interface CardDeskDeps {
   api: Pick<TasksApi, "answer">;
+  ais: Pick<TaskAis, "refresh" | "whyNone">;
   now(): number;
   onAnswered(task: TaskRow | undefined): void;
   onLater(task: AskingTask): void;
@@ -26,7 +28,7 @@ export interface CardDesk {
   clear(): void;
 }
 
-export function createCardDesk({ api, now, onAnswered, onLater, onOpen, refresh }: CardDeskDeps): CardDesk {
+export function createCardDesk({ api, ais, now, onAnswered, onLater, onOpen, refresh }: CardDeskDeps): CardDesk {
   let current: { key: string; mode: TaskMode; view: DeskCard } | undefined;
   const shownHash = new Map<string, string>();
   const changed = new Set<string>();
@@ -39,7 +41,8 @@ export function createCardDesk({ api, now, onAnswered, onLater, onOpen, refresh 
     }
     const result = await api.answer(task.id, { n: task.card.n, hash: task.card.hash, answer });
     if (result.kind === "failed") {
-      view.say(NOT_SENT);
+      const { ask } = task.card;
+      view.say((ask.kind === "start" && ask.starts === "task" && answer !== "deny" ? await restsText(ais, task, "Not started.") : undefined) ?? NOT_SENT);
       view.release();
       return;
     }

@@ -115,16 +115,29 @@ export async function openLogs(deps: SettingsApiDeps): Promise<boolean> {
 
 export type KeyResult = LoadResult | { kind: "not-stored"; detail: string };
 
-export async function storeKey(deps: SettingsApiDeps, provider: string, value: string): Promise<KeyResult> {
-  const res = reached(await clientOf(deps).send("settings.key", { body: { provider, value } }, timeoutOf(deps)));
+export async function storeKey(deps: SettingsApiDeps, provider: string, value: string, address?: string): Promise<KeyResult> {
+  const res = reached(await clientOf(deps).send("settings.key", { body: { provider, value, ...(address !== undefined ? { address } : {}) } }, timeoutOf(deps)));
   if (res === null) return { kind: "unreachable" };
   if (res.status === 401) return { kind: "unauthorized" };
-  if (res.status === 422 || res.status === 400) {
+  if (res.status === 422 || res.status === 400 || res.status === 409) {
     const { detail, error } = await refusalBody(res);
     return { kind: "not-stored", detail: typeof detail === "string" ? detail : typeof error === "string" ? error : "not stored" };
   }
   if (!res.ok) return { kind: "unreachable" };
   return toView(res);
+}
+
+export type KeyRemovalResult = LoadResult | { kind: "refused"; error: string; detail: string | undefined };
+
+const KEY_REMOVE_TIMEOUT_MS = 60_000;
+
+export async function deleteKey(deps: SettingsApiDeps, provider: string, address?: string): Promise<KeyRemovalResult> {
+  const res = reached(await clientOf(deps).send("settings.key-remove", { body: { provider, ...(address !== undefined ? { address } : {}) } }, { timeoutMs: deps.timeoutMs ?? KEY_REMOVE_TIMEOUT_MS }));
+  if (res === null) return { kind: "unreachable" };
+  if (res.status === 401) return { kind: "unauthorized" };
+  if (res.ok) return toView(res);
+  const { detail, error } = await refusalBody(res);
+  return { kind: "refused", error: typeof error === "string" ? error : "", detail: typeof detail === "string" ? detail : undefined };
 }
 
 export type VoiceModelsResult =

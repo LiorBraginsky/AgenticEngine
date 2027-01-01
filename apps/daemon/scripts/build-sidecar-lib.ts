@@ -2,7 +2,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import releaseJson from "./model-server-release.json";
 
-export const SIDECAR_NAME = "agentic-daemon";
+export const SIDECAR_NAME = "Engine Core";
 
 export const ORT_WASM_FILES = ["ort-wasm-simd-threaded.mjs", "ort-wasm-simd-threaded.wasm"] as const;
 
@@ -62,7 +62,10 @@ export function bunTargetFor(triple: string): string | null {
   return BUN_TARGETS[triple] ?? null;
 }
 
-export const MAC_HELPERS = ["screen-helper", "mac-control"] as const;
+export const MAC_HELPERS = [
+  { crate: "screen-helper", file: "Engine Screen" },
+  { crate: "mac-control", file: "Engine Control" },
+] as const;
 
 export function sidecarPaths(
   srcTauriDir: string,

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { hostEnv } from "@agentic/kernel";
 import type { ModelRef, ModelRole } from "./types.js";
 import { COMPAT_ENDPOINT_NAME, compatSecretName, type ApiKeyName } from "../secrets/index.js";
@@ -87,6 +88,10 @@ export function endpointProfileVar(name: string): string {
   return `AGENTIC_PROVIDER_${name.toUpperCase().replaceAll("-", "_")}_PROFILE`;
 }
 
+export function endpointKeyOriginVar(name: string): string {
+  return `AGENTIC_PROVIDER_${name.toUpperCase().replaceAll("-", "_")}_KEY_ORIGIN`;
+}
+
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "[::1]"]);
 
 export function parseBaseUrl(raw: string): Parsed<{ url: string; loopback: boolean }> {
@@ -103,6 +108,12 @@ export function parseBaseUrl(raw: string): Parsed<{ url: string; loopback: boole
     return { ok: true, value: { url: u.href.replace(/\/$/, ""), loopback } };
   }
   return { ok: false, detail: "must be https://, or http:// on 127.0.0.1 or [::1]" };
+}
+
+export function serverSecretName(name: string, baseUrl: string, boundTo: string | undefined): ApiKeyName {
+  const { origin } = new URL(baseUrl);
+  if (boundTo === origin) return compatSecretName(name);
+  return compatSecretName(`${name}-${createHash("sha256").update(origin).digest("hex").slice(0, 16)}`);
 }
 
 function isProfile(p: string): p is EndpointProfile {
@@ -182,7 +193,7 @@ export function roleTarget(role: ModelRole, env: Record<string, string | undefin
   return {
     ref: { ...ref, ...(ep.value.loopback ? { local: true } : {}) },
     endpoint: ep.value,
-    secret: ep.value.loopback ? null : compatSecretName(ref.endpoint),
+    secret: ep.value.loopback ? null : serverSecretName(ref.endpoint, ep.value.baseUrl, env[endpointKeyOriginVar(ref.endpoint)]),
     tools:
       toolsOverride(env) ??
       (ep.value.tools === true || OPENAI_COMPAT_TOOL_MODELS.has(ref.model) || detectedToolSupport(ep.value, ref.model) === true),

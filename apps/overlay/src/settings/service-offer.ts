@@ -1,7 +1,8 @@
 import { voiceMode, type SpeechModel, type VoiceServiceView } from "@agentic/contracts";
 import { isKeylessServer, pageOf, serverNameOf, serviceAt, type Service, type ServiceRow } from "./model-service.js";
-import { BRAIN_VAR, defaultRef, isChosen, keyOf, modelName, myModels, problemOf, providerOf, talkingRef } from "./my-models.js";
-import { consentFor, DOES, isForced, MEMORY_VAR, offerFor, PARTS, rememberingNow, serviceNow, speechGoesTo, thinkingNow, whenItThinks, type Consent, type Fact, type Known, type Offer, type Part } from "./one-key.js";
+import { BRAIN_VAR, defaultRef, isChosen, keyOf, modelName, myModels, pickOwn, problemOf, providerOf } from "./my-models.js";
+import { consentFor, DOES, isForced, KEY_PAYS, MEMORY_VAR, offerFor, PARTS, rememberingNow, serviceNow, speechGoesTo, thinkingNow, whenItThinks, type Consent, type Fact, type Known, type Offer, type Part } from "./one-key.js";
+import { doTasks } from "./model-state.js";
 import { testAgent, type TroubleOf } from "./answers-now.js";
 import { parseRef } from "./refs.js";
 import type { KeyTrouble } from "./remote-models.js";
@@ -56,7 +57,8 @@ export function serviceIn(k: Known, id: string): Service {
 }
 
 export function named(view: SettingsView, services: readonly VoiceServiceView[]): VoiceServiceView[] {
-  return services.map((s) => (hasChat(view, s) && s.keyProvider !== undefined ? { ...s, label: serviceAt(view, s.keyProvider).name } : s));
+  const isGone = (provider: string): boolean => view.status.keys.some((k) => k.provider === provider && k.state === "missing");
+  return services.map((s) => (hasChat(view, s) && s.keyProvider !== undefined ? { ...s, label: serviceAt(view, s.keyProvider).name, ...(isGone(s.keyProvider) ? { key: "missing" as const } : {}) } : s));
 }
 
 export function speechService(view: SettingsView, services: readonly VoiceServiceView[], { via }: SpeechModel): Service {
@@ -71,8 +73,7 @@ function thinkingOffer(view: SettingsView, provider: string): Offer | undefined 
   const chat = view.catalog.providers.find((p) => p.keyProvider === provider && p.connection === "api-key" && p.comingSoon !== true);
   const [first] = chat?.suggestedModels ?? [];
   const suggested = chat === undefined || first === undefined ? undefined : `${chat.vendor}:${first}${chat.endpoint === undefined ? "" : `@${chat.endpoint.name}`}`;
-  const mine = myModels(view).filter((m) => isOurs(m.ref));
-  const model = mine.find((m) => m.ref === talkingRef(view)) ?? mine[0] ?? (suggested === undefined ? undefined : { ref: suggested, name: modelName(view, suggested) });
+  const model = pickOwn(view, isOurs) ?? (suggested === undefined ? undefined : { ref: suggested, name: modelName(view, suggested) });
   if (model === undefined) return undefined;
   const does = (part: Part): boolean => isOurs(part === "thinks" ? thinkingNow(view) : rememberingNow(view));
   const parts = [["thinks", BRAIN_VAR], ["remembers", MEMORY_VAR]] as const;
@@ -80,7 +81,7 @@ function thinkingOffer(view: SettingsView, provider: string): Offer | undefined 
     service: { id: provider, label: serviceAt(view, provider).name, hears: false, speaks: false, listsVoices: false, key: "present", connected: false, keyProvider: provider },
     model,
     uses: new Set(parts.flatMap(([part]) => (does(part) ? [part] : []))),
-    can: new Set(parts.flatMap(([part, forced]) => (does(part) || isForced(view, forced) ? [] : [part]))),
+    can: new Set(parts.flatMap(([part, forced]) => (does(part) || model.paused === true || isForced(view, forced) ? [] : [part]))),
   };
 }
 
@@ -108,6 +109,7 @@ export function answersInstead(view: SettingsView): string {
 const isWithKey = (view: SettingsView, id: string, ref: string | null): boolean => ref !== null && keyOf(view, ref)?.provider === id;
 
 export function whyMute(view: SettingsView, ref: string, troubleOf: TroubleOf): string | undefined {
+  if (myModels(view).find((m) => m.ref === ref)?.paused === true) return "it is paused";
   const key = keyOf(view, ref);
   if (key?.state === "missing") return "it has no key";
   if (problemOf(view, ref) !== undefined || providerOf(view, ref)?.comingSoon === true) return "its service is not connected";
@@ -148,7 +150,7 @@ export function beforeKey(k: Known, id: string, troubleOf: TroubleOf): Before {
   const keys = view.status.keys.map((key) => (key.provider === id ? { ...key, state: "present" as const } : key));
   const ready = { ...k, view: { ...view, settings: free, status: { ...view.status, keys, running: { ...view.status.running, brain: { ref: null, error: "" } } } } };
   const offer = offerOf(ready, id);
-  if (offer?.model === undefined) return { lines: ["Then you choose the model that answers you."], facts: [], terms: [] };
+  if (offer?.model === undefined || offer.model.paused === true) return { lines: ["Then you choose the model that answers you."], facts: [], terms: [] };
   const { sent, facts, terms } = consentFor(ready, offer, view.settings.models.memory === null ? ["thinks", "remembers"] : ["thinks"]);
   const name = now !== null && isWithKey(view, id, now) ? nameIn(view, now) : offer.model.name;
   return { lines: [`${name} will answer you. ${sent}`], facts, terms };
@@ -185,11 +187,12 @@ export const planTerms = (name: string): string => `Engine hasn't read the data 
 
 function whoPays(view: SettingsView, id: string, name: string): string {
   const plan = planUse(view, id);
-  if (plan === "with key") return `When it ${listed(partsOnPlan(view, id))}, your plan pays. For the rest, your key pays.`;
-  return `What ${name} does for you is paid ${plan === "alone" ? "by your plan" : "with your key"}.`;
+  if (plan === "with key") return `When it ${listed(partsOnPlan(view, id))}, your plan pays. For the rest, any cost goes to your key.`;
+  if (plan === "alone") return `What ${name} does for you is paid by your plan.`;
+  return `Any cost of what ${name} does for you goes to your key. Engine can't see if your key is on a free plan.`;
 }
 
-export const payerLine = (view: SettingsView, id: string, name: string): string => (planUse(view, id) === "none" ? "Paid with your key" : whoPays(view, id, name));
+export const payerLine = (view: SettingsView, id: string, name: string): string => (planUse(view, id) === "none" ? KEY_PAYS : whoPays(view, id, name));
 
 function isOurs(view: SettingsView, id: string, ref: string | null): boolean {
   if (ref === null) return false;
@@ -206,11 +209,14 @@ function usedParts(k: Known, id: string): Part[] {
   return PARTS.filter((part) => (isVoice(part) ? voice?.has(part) === true : isOurs(view, id, part === "thinks" ? thinkingNow(view) : rememberingNow(view))));
 }
 
+const onlyTasks = ({ view }: Known, id: string): boolean => !isOurs(view, id, thinkingNow(view)) && doTasks(view).some((m) => isOurs(view, id, m.ref));
+
 export function doesLine(k: Known, id: string): string {
   const { settings } = k.view;
   const parts = usedParts(k, id).filter((p) => p !== "remembers" || settings.models.memory !== null);
   const waits = settings.voice.enabled ? [] : parts.filter(isVoice);
-  const said = [listed(parts.filter((p) => !waits.includes(p))), waits.length === 0 ? "" : `${listed(waits)} when Voice is on`];
+  const tasks = onlyTasks(k, id) ? ["does tasks"] : [];
+  const said = [listed([...parts.filter((p) => !waits.includes(p)), ...tasks]), waits.length === 0 ? "" : `${listed(waits)} when Voice is on`];
   return said.filter((t) => t !== "").map(capital).join(". ") || (isKeylessServer(k.view, id) ? "Not used now" : "Connected, not used now");
 }
 
@@ -220,7 +226,8 @@ export function sentNow(k: Known, id: string): string {
   const parts = usedParts(k, id).filter((p, _at, all) => p !== "remembers" || !all.includes("thinks"));
   const { voice } = k.view.settings;
   const isVoiceUnread = k.services.length === 0 && voiceMode(voice) === "cloud" && (voice.cloud?.hear ?? voice.cloud?.speak) !== undefined;
-  const now = parts.length === 0 ? [] : [`${capital(parts.map((p) => SENT[p]).join(", and "))}.`];
+  const sent = [...parts.map((p) => SENT[p]), ...(onlyTasks(k, id) ? ["the background tasks it does, with all they read"] : [])];
+  const now = sent.length === 0 ? [] : [`${capital(sent.join(", and "))}.`];
   if (isVoiceUnread) return [...now, "Engine can't read now which service gets your voice or speaks, so it may be this one."].join(" ");
   return now[0] ?? "Nothing now. Engine does not use this service.";
 }
@@ -230,7 +237,7 @@ export const termsOf = ({ services }: Known, id: string): Consent["terms"][numbe
   return service?.terms === undefined ? undefined : { ...service.terms, label: service.label };
 };
 
-const VOICE_OFF = "Voice is off now. Listening and speaking start when Voice is on.";
+export const VOICE_OFF = "Voice is off now. Listening and speaking start when Voice is on.";
 
 function voiceGets(k: Known, id: string, { label, hears, speaks, custom, terms }: VoiceServiceView): Pick<Consent, "facts" | "terms"> {
   return {
@@ -262,6 +269,7 @@ export function whatItGets(k: Known, id: string, troubleOf: TroubleOf): Pick<Con
     ...(service?.hears === true && plan !== "alone" ? [{ title: "When it listens", text: voiceGoesTo(name) }] : []),
     ...(service?.speaks === true && plan !== "alone" ? [{ title: "When it speaks", text: speechGoesTo(name) }] : []),
     ...((service?.hears === true || service?.speaks === true) && plan !== "alone" && !view.settings.voice.enabled ? [{ title: "While Voice is off", text: VOICE_OFF }] : []),
+    { title: "When it does tasks", text: `The task and everything it reads go to ${name}.` },
     { title: "When it remembers", text: `The talks and facts Engine remembers go to ${name}.` },
     { title: "Who pays", text: whoPays(view, id, name) },
     ...(plan === "none" ? [] : [{ title: "Data terms of your plan", text: planTerms(name) }]),

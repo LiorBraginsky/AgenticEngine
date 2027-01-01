@@ -1,0 +1,9 @@
+{
+  "jsonrpc": "2.0",
+  "method": "notifications/engine/foreseen",
+  "params": {
+    "look": { "app": "Chats", "window": "Chats", "page": "https://chat.example/", "role": "AXButton", "name": "Send", "around": ["Type a message"] },
+    "lines": [{ "id": "00000000000000a0", "text": "Chats" }, { "id": "00000000000000a1", "text": "Ann" }],
+    "holds": "I come at 5"
+  }
+}

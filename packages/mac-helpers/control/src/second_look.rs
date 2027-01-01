@@ -1,7 +1,8 @@
 use mac_windows::accessibility::{Element, Lineage};
 use mac_windows::closed::to_hands;
 use mac_windows::geometry::{shortened, Rect};
-use mac_windows::reading::look;
+use mac_windows::reading::{look, Sight};
+use mac_windows::window::Node;
 
 use crate::calls::Look;
 use crate::listing::{around, names, needs_second_look};
@@ -22,17 +23,30 @@ pub fn looks_final(element: &Element, line: &Lineage) -> bool {
     needs_second_look(&line.own, &line.above, link.as_deref(), in_page().any(|(e, _)| e.may("AXPress")))
 }
 
-pub fn look_at(element: &Element, line: &Lineage, app: &str, by_enter: bool, ignored: &[i32]) -> Option<Looked> {
-    let seen = look(ignored, to_hands).ok()?;
+pub struct Shown {
+    pub app: String,
+    pub title: String,
+    pub sight: Sight,
+    pub nodes: Vec<Node>,
+}
+
+pub fn shown_now(ignored: &[i32]) -> Option<Shown> {
+    look(ignored, to_hands).ok().map(|seen| Shown { app: seen.window.app, title: seen.window.title, sight: seen.sight, nodes: seen.nodes })
+}
+
+pub fn look_at(element: &Element, line: &Lineage, app: &str, by_enter: bool, seen: &Shown, typed: Option<(usize, &str)>) -> Option<Looked> {
     let n = (0..seen.nodes.len()).find(|n| seen.nodes[*n].role != "paragraph" && seen.sight.element(*n).is_some_and(|e| e.is(element)))?;
     let page = line.page().and_then(Element::address).unwrap_or_default();
-    let title = &seen.window.title;
+    let title = &seen.title;
     let addresses: Vec<String> = line.each().filter(|(_, k)| k.role == "AXWebArea").filter_map(|(e, _)| e.address()).collect();
-    let lines = chat_lines(&seen.nodes, n, by_enter, &Window { app: &seen.window.app, title, addresses: &addresses });
-    let holds = field_for(&seen.nodes, n, by_enter).filter(|f| seen.nodes[*f].role != "AXSecureTextField").and_then(|f| seen.sight.element(f)).and_then(|e| e.text("AXValue")).map(|text| shortened(&text, MAX_HELD)).filter(|text| !text.is_empty());
+    let lines = chat_lines(&seen.nodes, n, by_enter, &Window { app: &seen.app, title, addresses: &addresses });
+    let holds = field_for(&seen.nodes, n, by_enter).filter(|f| seen.nodes[*f].role != "AXSecureTextField").and_then(|f| match typed {
+        Some((n, text)) if n == f => Some(text.to_string()),
+        _ => seen.sight.element(f)?.text("AXValue"),
+    }).map(|text| shortened(&text, MAX_HELD)).filter(|text| !text.is_empty());
     let look = Look {
         app: app.into(),
-        window: shortened(&seen.window.title, MAX_WORDS),
+        window: shortened(&seen.title, MAX_WORDS),
         page: shortened(page.split(['?', '#']).next().unwrap_or_default(), MAX_WORDS),
         role: line.own.role.clone(),
         name: names(&seen.nodes)[n].text.clone(),

@@ -116,7 +116,7 @@ test("a voice service is found by its name, connected in Models, listens from it
   expect(await s.evaluate("document.activeElement.name")).toBe("open speech:northwind");
   await s.locator('#settings-sidebar .ds-side-item[data-id="voice"]').click();
   await s.locator('.st-page[data-tab="voice"] [data-service="northwind"]').click();
-  await control(s, "service northwind").filter({ hasText: "Disconnect" }).click();
+  await control(s, "service northwind").filter({ hasText: "Stop using" }).click();
   await waitFor("it is not used", async () => Bun.deepEquals((await saved(e)).cloud, { services: [] }) || undefined);
   await s.locator("#settings-back").click();
   await s.getByText("No service is connected yet.").waitFor();

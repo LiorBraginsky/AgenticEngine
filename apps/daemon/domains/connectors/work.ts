@@ -16,7 +16,7 @@ export class Work {
   private readonly permissions: Permissions;
   private readonly interruptions = new Interruptions();
   private readonly acting = new Map<string, number>();
-  private stopped = false;
+  private readonly stopped = new Set<string>();
   private told: WorkState = "off";
   private timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -39,7 +39,7 @@ export class Work {
 
   async during<T>(threadId: string | undefined, connectorId: string, act: () => Promise<T>): Promise<T> {
     this.permissions.dropIfIdle(threadId, connectorId);
-    if (this.acting.size === 0) this.stopped = false;
+    if (!this.acting.has(connectorId)) this.stopped.delete(connectorId);
     this.acting.set(connectorId, (this.acting.get(connectorId) ?? 0) + 1);
     this.tell();
     try {
@@ -54,7 +54,7 @@ export class Work {
   }
 
   get active(): boolean {
-    return this.acting.size > 0 || this.permissions.anyFresh;
+    return this.acts || this.permissions.anyFresh;
   }
 
   mark(): Since {
@@ -62,7 +62,7 @@ export class Work {
   }
 
   worksAt(rect: WorkPlace): void {
-    if (this.acting.size > 0 && !this.stopped) this.onPlace?.(rect);
+    if (this.acts) this.onPlace?.(rect);
   }
 
   speechBegan(): void {
@@ -73,15 +73,19 @@ export class Work {
     this.interruptions.userSpoke();
   }
 
-  end(): void {
+  end(only?: string): void {
     this.interruptions.stop();
-    this.stopped = true;
+    for (const id of this.acting.keys()) this.stopped.add(id);
     this.onPlace?.(null);
     this.onStop?.();
-    const used = new Set([...this.acting.keys(), ...this.permissions.connectorIds]);
-    this.permissions.end();
+    const used = new Set([...this.acting.keys(), ...this.permissions.connectorIds].filter((id) => only === undefined || id === only));
+    this.permissions.end(only);
     if (used.size > 0) this.onEnd?.([...used]);
     this.tell();
+  }
+
+  private get acts(): boolean {
+    return [...this.acting.keys()].some((id) => !this.stopped.has(id));
   }
 
   private tell(): void {
@@ -93,7 +97,7 @@ export class Work {
       this.timer = setTimeout(() => this.tell(), Math.max(1_000, this.permissions.lastUsedAt + WORK_IDLE_MS - now));
       this.timer.unref?.();
     }
-    const state: WorkState = this.acting.size > 0 ? "acting" : this.permissions.any ? "on" : "off";
+    const state: WorkState = this.acts ? "acting" : this.permissions.any ? "on" : "off";
     if (state === this.told) return;
     this.told = state;
     this.onChange?.(state);

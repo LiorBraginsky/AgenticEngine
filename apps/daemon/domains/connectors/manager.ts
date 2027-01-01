@@ -13,7 +13,7 @@ import { ConnectorOAuthProvider, OAUTH_CALLBACK_PATH, PendingOAuthFlows, backgro
 import { RemoteCalls, markFailed, markRefused, type Connection, type ReadyClient } from "./remote-calls.js";
 import { oauthAccount } from "./secrets.js";
 import { stdioEnv } from "./stdio-env.js";
-import { type InPlan, WorkPlace, WORKING_AT } from "@agentic/contracts";
+import { Foreseen, FORESEEN, type InPlan, type NextPress, WorkPlace, WORKING_AT } from "@agentic/contracts";
 import { background, CUT_MARK, hostEnv, KEY_BLOCK_BEGIN, KEY_BLOCK_END, MAX_LINE_CHARS, readAhead, redact } from "@agentic/kernel";
 import type { PendingApproval } from "./approvals.js";
 import { CATALOG, entryOf, type CatalogEntry } from "./catalog.js";
@@ -37,6 +37,7 @@ export interface ConnectorCallOpts {
   timeoutMs?: number;
   signal?: AbortSignal;
   inPlan?: InPlan | undefined;
+  next?: NextPress | undefined;
 }
 
 export type CheckedCall =
@@ -417,7 +418,10 @@ export class ConnectorManager implements ConnectorToolPort {
       if (debug) lines.flush();
     });
     const client = await this.connectClient(rt, transport);
-    if (entryOf(rec, this.catalog)?.whole_work) client.setNotificationHandler(WORKING_AT, { params: WorkPlace }, ({ rect }) => this.approvals.work.worksAt(rect));
+    if (entryOf(rec, this.catalog)?.whole_work) {
+      client.setNotificationHandler(WORKING_AT, { params: WorkPlace }, ({ rect }) => this.approvals.work.worksAt(rect));
+      client.setNotificationHandler(FORESEEN, { params: Foreseen }, (seen) => this.approvals.foresaw(rec.id, seen));
+    }
     return client;
   }
 
@@ -526,7 +530,7 @@ export class ConnectorManager implements ConnectorToolPort {
     connectorId: string,
     toolName: string,
     args: Record<string, unknown>,
-    opts: { allowAsk: boolean; deadlineMs: number; instance?: string | null; inPlan?: InPlan | undefined },
+    opts: { allowAsk: boolean; deadlineMs: number; instance?: string | null; inPlan?: InPlan | undefined; next?: NextPress | undefined },
   ): Promise<CheckedCall> {
     const rec = this.store.get(connectorId);
     if (!rec) return { ok: false, error: "not_found", message: "the connector was removed" };
@@ -551,7 +555,7 @@ export class ConnectorManager implements ConnectorToolPort {
       };
     }
     try {
-      const result = await this.callTool(rec.id, tool.name, args, { timeoutMs: opts.deadlineMs - (this.now() - start), inPlan: opts.inPlan });
+      const result = await this.callTool(rec.id, tool.name, args, { timeoutMs: opts.deadlineMs - (this.now() - start), inPlan: opts.inPlan, next: opts.next });
       return { ok: true, result };
     } catch (e: unknown) {
       const reason = shortReason(e);
@@ -561,7 +565,7 @@ export class ConnectorManager implements ConnectorToolPort {
   }
 
   async callTool(id: string, name: string, args: Record<string, unknown>, opts: ConnectorCallOpts = {}): Promise<unknown> {
-    const send = ({ client, timeout }: ReadyClient<Runtime>) => client.callTool({ name, arguments: args, ...(opts.inPlan ? { _meta: { engine: { in_plan: opts.inPlan } } } : {}) }, { timeout, ...(opts.signal ? { signal: opts.signal } : {}) });
+    const send = ({ client, timeout }: ReadyClient<Runtime>) => client.callTool({ name, arguments: args, ...(opts.inPlan ? { _meta: { engine: { in_plan: opts.inPlan, ...(opts.next ? { next: opts.next } : {}) } } } : {}) }, { timeout, ...(opts.signal ? { signal: opts.signal } : {}) });
     return this.calls.request(id, opts, send, (rt) => {
       const tool = rt.tools?.find((t) => t.name === name);
       const rec = this.store.get(id);

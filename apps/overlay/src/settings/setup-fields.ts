@@ -2,7 +2,7 @@ import { button, textField, type FieldOptions } from "../ui/index.js";
 import { field, h, yesNo } from "./dom.js";
 
 export interface SetupButton {
-  kind: "primary" | "normal" | "link";
+  kind: "primary" | "connect" | "normal" | "link";
   onClick?: () => void;
   attrs?: Readonly<Record<string, string>>;
 }
@@ -15,7 +15,7 @@ export interface SetupFields {
   input(opts: FieldOptions): HTMLInputElement;
 }
 
-const HOOKS = { primary: "", normal: "secondary", link: "link" } as const;
+const HOOKS = { primary: "", connect: "", normal: "secondary", link: "link" } as const;
 
 const IN_SETTINGS: SetupFields = {
   line: (label, input) => field(label, input, undefined, true),

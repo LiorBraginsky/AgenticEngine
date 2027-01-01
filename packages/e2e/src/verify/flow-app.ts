@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { ensureDir, hostEnv, hostExecPath, listFiles, pathExists, runProcess, startProcess, tempDir, writeFileAtomic } from "@agentic/kernel";
-import { modelServerReleaseFor, parseRustHostTriple, UV_VERSION, uvReleaseFor } from "../../../../apps/daemon/scripts/build-sidecar-lib.js";
+import { modelServerReleaseFor, parseRustHostTriple, SIDECAR_NAME, UV_VERSION, uvReleaseFor } from "../../../../apps/daemon/scripts/build-sidecar-lib.js";
 import { ALLOWED_ORIGIN, localModelSettings, MainSocket } from "../safety-net/harness.js";
 import { lastUserText, ScriptedModel } from "../safety-net/scripted-model.js";
 import { Blocked, transcript, type FlowCtx } from "./flow.js";
@@ -12,7 +12,7 @@ import { freePort } from "../free-port.js";
 
 const TAURI = join(REPO_ROOT, "apps/overlay/src-tauri");
 const APP = join(TAURI, "target/release/bundle/macos/Engine.app");
-const APP_DAEMON = join(APP, "Contents/MacOS/agentic-daemon");
+const APP_DAEMON = join(APP, "Contents/MacOS", SIDECAR_NAME);
 const APP_ORT = join(APP, "Contents/Resources/ort-wasm");
 
 let toolchainHome: string | undefined;
@@ -59,8 +59,8 @@ async function buildSidecar(ctx: FlowCtx): Promise<string> {
   const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
   ctx.text("build-sidecar.log", `${out}${err}`);
   if (code !== 0) throw new Error(`build:sidecar failed (${code}); see build-sidecar.log`);
-  const built = listFiles(join(TAURI, "target/sidecar")).find((f) => f.name.startsWith("agentic-daemon-"));
-  if (built === undefined) throw new Error("build:sidecar made no agentic-daemon-<triple>");
+  const built = listFiles(join(TAURI, "target/sidecar")).find((f) => f.name.startsWith(`${SIDECAR_NAME}-`));
+  if (built === undefined) throw new Error(`build:sidecar made no ${SIDECAR_NAME}-<triple>`);
   return join(TAURI, "target/sidecar", built.name);
 }
 

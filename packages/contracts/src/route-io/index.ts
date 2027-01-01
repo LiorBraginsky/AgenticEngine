@@ -49,6 +49,7 @@ import {
   EngineModelsReply,
   ModelCatalogReply,
   type EngineSettings,
+  type KeyRemoveRequest,
   type KeyRequest,
   type OpenPlaceRequest,
   type LocalModelsQuery,
@@ -142,6 +143,7 @@ export interface RouteTypes {
   "settings.view": { request: undefined; reply: SettingsView };
   "settings.save": { request: EngineSettings; reply: SettingsView };
   "settings.key": { request: KeyRequest; reply: SettingsView };
+  "settings.key-remove": { request: KeyRemoveRequest; reply: SettingsView };
   "settings.voice-models": { request: undefined; reply: VoiceModelsView };
   "settings.voice-models-download": { request: VoiceModelRequest; reply: VoiceModelsView };
   "settings.voice-models-stop": { request: VoiceModelRequest; reply: VoiceModelsView };
@@ -232,6 +234,7 @@ export const ROUTE_IO = Object.freeze({
   "settings.view": settings({ "2xx": SettingsViewReply }),
   "settings.save": { ...settings({ "2xx": SettingsViewReply }, "json"), headers: ["if-match"] },
   "settings.key": settings({ "2xx": SettingsViewReply }, "json"),
+  "settings.key-remove": settings({ "2xx": SettingsViewReply }, "json"),
   "settings.voice-models": settings({ "2xx": VoiceModelsReply }),
   "settings.voice-models-download": settings({ "2xx": VoiceModelsReply }, "json"),
   "settings.voice-models-stop": settings({ "2xx": VoiceModelsReply }, "json"),

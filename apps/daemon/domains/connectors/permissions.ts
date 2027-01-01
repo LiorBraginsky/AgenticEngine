@@ -41,8 +41,8 @@ export class Permissions {
     if (grant) grant.usedAt = this.clock();
   }
 
-  end(): void {
-    this.grants.clear();
+  end(only?: string): void {
+    for (const [key, grant] of this.grants) if (only === undefined || grant.connectorId === only) this.grants.delete(key);
   }
 
   get any(): boolean {

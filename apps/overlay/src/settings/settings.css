@@ -18,7 +18,6 @@ body { overflow: hidden; background: var(--ds-win); color: var(--ds-text); font:
 main {
   flex: 1;
   min-width: 0;
-  overflow-y: auto;
   padding: var(--ds-space-7) 32px 72px;
   display: flex;
   flex-direction: column;
@@ -37,6 +36,8 @@ main[data-tab="languages"] [data-tab]:not([data-tab="languages"]),
 main[data-tab="speaks-first"] [data-tab]:not([data-tab="speaks-first"]),
 main[data-tab="models"] [data-tab]:not([data-tab="models"]),
 main[data-tab="thinks"] [data-tab]:not([data-tab="thinks"]),
+main[data-tab="model-tasks"] [data-tab]:not([data-tab="model-tasks"]),
+main[data-tab="add-for-tasks"] [data-tab]:not([data-tab="add-for-tasks"]),
 main[data-tab="get-models"] [data-tab]:not([data-tab="get-models"]),
 main[data-tab="connect"] [data-tab]:not([data-tab="connect"]),
 main[data-tab="service"] [data-tab]:not([data-tab="service"]),
@@ -81,6 +82,7 @@ main[data-tab="get-voice"] [data-tab]:not([data-tab="get-voice"]) { display: non
   z-index: 5;
 }
 .st-toast[hidden] { display: none; }
+.st-shell #settings-main[data-notice-room] { margin-bottom: calc(var(--st-notice, 0px) + 2 * var(--ds-space-4)); }
 .st-toast[data-more] { justify-content: flex-end; }
 .st-toast[data-more] > :is(.st-toast-text, .hint) { flex: 1 0 100%; }
 .st-toast[data-kind="error"] { color: var(--ds-bad); }

@@ -19,13 +19,19 @@ function renameEndpoint(d: EngineSettings, from: string, to: string): void {
   }
 }
 
-const KEY_NOTE = "A new name asks for the key again. Remove leaves the key in your Keychain.";
+const KEY_NOTE = "A new name or address asks for the key again and leaves the old key in the Keychain. Remove deletes the key of the name and address shown here.";
 
 export interface ServerCardDeps {
   edit: Callbacks["edit"];
   providers?(): readonly ProviderEntry[];
   onRename?(from: string, to: string): void;
-  onRemove?(): void;
+  onRemove(name: string): void;
+  isRemoving?(name: string): boolean;
+}
+
+export function takeOut(s: EngineSettings, name: string): void {
+  delete s.endpoints[name];
+  forgetTools(s, name);
 }
 
 interface Card {
@@ -48,15 +54,12 @@ export function createServerCard(deps: ServerCardDeps): (name: string, draft: En
   };
 }
 
-function oneServer(first: string, { edit, providers = () => [], onRename, onRemove }: ServerCardDeps): Card {
+function oneServer(first: string, { edit, providers = () => [], onRename, onRemove, isRemoving }: ServerCardDeps): Card {
   const once = keeper();
   const body = h("div");
   const problem = h("span", { className: "error", attrs: { role: "status", "data-note": "name" } });
   const nameInput = textField({ name: "endpoint-name", value: first, attrs: { autocomplete: "off", spellcheck: "false" } });
-  const remove = button("Remove", { className: "secondary", attrs: { name: "endpoint-remove" }, onClick: () => {
-    edit((d) => { delete d.endpoints[card.name]; forgetTools(d, card.name); });
-    onRemove?.();
-  } });
+  const remove = button("Remove", { kind: "danger", className: "secondary", attrs: { name: "endpoint-remove" }, onClick: () => onRemove(card.name) });
   const nameRow = field("Name", h("span", { className: "row" }, [nameInput, remove]));
   nameRow.querySelector(".field-text")?.append(problem);
   const address = textField({ name: "endpoint-url", value: "", onInput: (v) => {
@@ -125,10 +128,13 @@ function oneServer(first: string, { edit, providers = () => [], onRename, onRemo
         typeRow(ep.profile),
         isInForm ? null : toolsRow(ep.tools === true, toolsLocked(draft, name)),
         isInForm || ep.tools !== true ? null : once("warning", "", () => h("p", { className: "warn", attrs: { "data-note": "tools-warning" }, text: TOOLS_WARNING })),
-        service === undefined ? null : once("clash", [name, service], () => h("p", { className: "warn", attrs: { "data-note": "clash" }, text: `Engine keeps the key of ${service} under the name ${name}. Rename this server to give it its own key.` })),
+        service === undefined ? null : once("clash", [name, service], () => h("p", { className: "warn", attrs: { "data-note": "clash" }, text: `${service} uses the name ${name}. Rename this server to add its key.` })),
         service !== undefined || isLoopbackUrl(ep.baseUrl) ? null : once("key-note", "", () => h("p", { className: "hint", attrs: { "data-note": "key-stays" }, text: KEY_NOTE })),
       ].filter((n) => n !== null));
       nameControls(name);
+      const isBusy = isRemoving?.(name) === true;
+      remove.disabled = isBusy;
+      remove.textContent = isBusy ? "Removing…" : "Remove";
       return box;
     },
   };

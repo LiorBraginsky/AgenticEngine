@@ -1,5 +1,5 @@
 import { VOICE_LIBRARIES, voiceMode, type VoiceServiceView } from "@agentic/contracts";
-import { button, pressRow, textField, tooltip, type TooltipPoint } from "../../ui/index.js";
+import { button, pressRow, pressWith, textField, tooltip, type TooltipPoint } from "../../ui/index.js";
 import { dataLine } from "../data-line.js";
 import { dataConditionOf } from "../data-notice.js";
 import { block, h, setting } from "../dom.js";
@@ -42,7 +42,7 @@ const used = (text: string): HTMLElement => h("span", { className: "v-used", tex
 function choiceRow(s: Screen, { key, title, sub, isUsed, canUse = true, press, end, note = null }: { key: string; title: string; sub: string; isUsed: boolean; canUse?: boolean; press(): void; end: Node | null; note?: HTMLElement | null }): HTMLElement {
   const row = pressRow({ title, sub, mark: true, look: "bare", attrs: { name: `use ${key}`, "data-item": key, "aria-pressed": String(isUsed), ...(canUse ? {} : { "aria-disabled": "true" }) } });
   if (canUse && !isUsed) row.addEventListener("click", press);
-  return h("div", { className: "v-pick" }, [row, end, note]);
+  return pressWith(row, [end, note], "v-pick");
 }
 
 function modelRow(s: Screen, m: VoiceModel): HTMLElement {

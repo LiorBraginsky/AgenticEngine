@@ -43,7 +43,7 @@ const more = async (p: VoicePageUnderTest, label: string): Promise<void> => {
 test("a service chosen on Listens offers its voice, says what that sends and what it costs, and does nothing until the press", async () => {
   const p = await open();
   await press(p, "listens", "service north");
-  expect([said(p), about(p), buttons(p)]).toEqual(["Northwind listens now.", "Its voice sends Engine's answers. Ukrainian not listed. Free tier: not private. Paid with your key", [USE, "Undo"]]);
+  expect([said(p), about(p), buttons(p)]).toEqual(["Northwind listens now.", "Its voice sends Engine's answers. Ukrainian not listed. Free tier: not private. Any cost goes to your key", [USE, "Undo"]]);
   expect(p.voice().cloud).toEqual({ services: ["north"], hear: { service: "north" } });
   await more(p, USE);
   expect(p.voice().cloud).toEqual({ services: ["north"], hear: { service: "north" }, speak: { service: "north", voice: "v1", name: "Ada" } });
@@ -75,7 +75,7 @@ test("Undo of both leaves alone what was changed elsewhere between the two press
 test("a voice chosen on Speaks offers to let the service listen too, with the download it needs, which starts only with the press", async () => {
   const p = await open({ states: { ...HERE, [HELPER.id]: { state: "missing", bytes: 0 } } });
   await press(p, "speaks", "service north v2");
-  expect([said(p), about(p), buttons(p), p.posts]).toEqual(["Northwind speaks now.", "Listening sends your voice. 10 MB to download. Free tier: not private. Paid with your key", [LISTEN, "Undo"], []]);
+  expect([said(p), about(p), buttons(p), p.posts]).toEqual(["Northwind speaks now.", "Listening sends your voice. 10 MB to download. Free tier: not private. Any cost goes to your key", [LISTEN, "Undo"], []]);
   await more(p, LISTEN);
   expect(p.voice().cloud).toEqual({ services: ["north"], hear: { service: "north" }, speak: { service: "north", voice: "v2", name: "Bruno" } });
   expect(p.posts).toEqual([{ path: "/settings/voice-models/download", body: { model: HELPER.id } }]);
@@ -102,7 +102,7 @@ test("another service that speaks gives way only to the press; a language that s
   const p = await open({ voice: { enabled: false, mode: "cloud", cloud: { services: ["lark"], speak, localLanguages: ["uk"] } } });
   await press(p, "listens", "service north");
   expect(p.voice().cloud).toMatchObject({ hear: { service: "north" }, speak });
-  expect([said(p), about(p)]).toEqual(["Northwind listens when Voice is on.", "Its voice sends Engine's answers. It replaces Lina from Larkspur. Ukrainian stays on this Mac. Free tier: not private. Paid with your key"]);
+  expect([said(p), about(p)]).toEqual(["Northwind listens when Voice is on.", "Its voice sends Engine's answers. It replaces Lina from Larkspur. Ukrainian stays on this Mac. Free tier: not private. Any cost goes to your key"]);
   await more(p, USE);
   expect(p.voice().cloud).toMatchObject({ speak: { service: "north", voice: "v1" }, localLanguages: ["uk"] });
 });
@@ -110,7 +110,7 @@ test("another service that speaks gives way only to the press; a language that s
 test("the offer to listen names the service that would stop listening", async () => {
   const p = await open({ voice: { mode: "cloud", cloud: { services: ["ears"], hear: { service: "ears" } } } });
   await press(p, "speaks", "service north v2");
-  expect(about(p)).toBe("Listening sends your voice. It replaces Eastwind. Free tier: not private. Paid with your key");
+  expect(about(p)).toBe("Listening sends your voice. It replaces Eastwind. Free tier: not private. Any cost goes to your key");
 });
 
 test("an offer pressed when the service already speaks changes nothing, and Undo of a later change leaves the voice alone", async () => {

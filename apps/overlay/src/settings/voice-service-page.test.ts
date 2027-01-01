@@ -69,9 +69,23 @@ test("a first key: the page says what would leave the Mac, sends the key to the 
   expect(p.posts).toEqual([{ path: "/settings/key", body: { provider: PAGE, value: TYPED } }]);
   expect(p.cloud()).toEqual({ services: ["lark"] });
   expect(find("form")).toBeNull();
-  expect(document.activeElement?.textContent).toBe("✓ Connected. Now switch on what it does for you.");
+  expect(document.activeElement?.textContent).toBe("✓ Connected. Now choose what it does for you.");
+  expect([...m.card().querySelectorAll("[data-set] .ds-press-title")].map((n) => n.textContent)).toEqual(["Hear and speak", "Nothing for now"]);
+  await press("set none");
+  expect(p.cloud()).toEqual({ services: ["lark"] });
   expect([...m.card().querySelectorAll<HTMLInputElement>('[role="switch"]')].map((n) => [n.name, n.checked])).toEqual([["one-key listens", false], ["one-key speaks", false]]);
   expect(m.card().textContent).not.toContain(TYPED);
+});
+
+test("right after a key a service only for voice gets both its jobs with one press, and one Undo takes them back", async () => {
+  const p = await open();
+  type("service-key", TYPED);
+  await save();
+  await press("set voice");
+  expect(p.engine.get().voice).toMatchObject({ mode: "cloud", cloud: { services: ["lark"], hear: { service: "lark" }, speak: { service: "lark", voice: "l1" } } });
+  expect([find("[data-set]") === null, find('[data-note="said"]')?.textContent]).toEqual([true, "Larkspur listens and speaks now."]);
+  await press("one-key-back");
+  expect(p.cloud()).toEqual({ services: ["lark"] });
 });
 
 test("a job switched on works at once; What is sent names it", async () => {
@@ -137,11 +151,14 @@ test("when the address of your own voice server was saved and its key was not, t
   expect([said(), p.cloud()?.custom?.baseUrl]).toEqual(["The address is saved, but the key is not: the Keychain is locked", "https://new.invalid/v1"]);
 });
 
-test("a key already in the Keychain needs no typing; Disconnect leaves it there and stops every use", async () => {
+test("a key already in the Keychain needs no typing; Stop using leaves it there and stops every use", async () => {
   const other = { ...LARK, id: "other", label: "Eastwind", keyProvider: "speech:other" };
   const p = await open({ services: [{ ...LARK }, other], voice: { mode: "cloud", cloud: { services: ["other"], hear: { service: "other" } } } });
   expect(find("form")).toBeNull();
+  const look = (): boolean[] => ["ds-btn-connect", "ds-btn-danger"].map((c) => find('[name="service lark"]')!.classList.contains(c));
+  expect(look()).toEqual([true, false]);
   await press("service lark");
+  expect([look(), find('[name="service lark"]')?.textContent]).toEqual([[false, false], "Stop using"]);
   expect(p.cloud()).toEqual({ services: ["other", "lark"], hear: { service: "other" } });
   await press("one-key speaks");
   expect(p.cloud()?.speak?.service).toBe("lark");

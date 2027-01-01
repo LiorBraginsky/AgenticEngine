@@ -70,14 +70,17 @@ export const SETTINGS = [
   { id: "add-connector", name: "Add a connector", page: "connectors", words: "mcp server url local catalog import browse new" },
 
   { id: "answers-now", name: "What thinks, listens and speaks", page: "models", words: "the model that answers you now current brain ai llm problem" },
-  { id: "services", name: "Services", page: "models", words: "and api keys connected connect a service another provider account sign in subscription plan how engine thinks token password secret keychain change what is sent privacy data terms who reads" },
+  { id: "services", name: "Services", page: "models", words: "and api keys connected connect a service another provider account sign in subscription plan how engine thinks token password secret keychain change delete disconnect stop using what is sent privacy data terms who reads" },
   { id: "connect", name: "Connect a service", page: "models", words: "add another new provider account api key voice speech listens speaks" },
   { id: "mac-models", name: "On this Mac", page: "models", words: "local models thinking listening speaking voice offline private free download remove delete disk space models take storage size gb" },
 
-  { id: "my-models", name: "My models", page: "thinks", words: "switch choose change ai llm brain which model answers you remove from the list" },
+  { id: "my-models", name: "My models", page: "thinks", words: "switch choose change ai llm brain which model answers you remove from the list pause resume rest paused" },
   { id: "model-tools", name: "Engine's tools for this model", page: "thinks", words: "allow can use" },
   { id: "get-models", name: "Get more models", page: "thinks", words: "add a model download new ai llm" },
 
+  { id: "task-models", name: "Models for tasks", page: "model-tasks", words: "background tasks which model may do allow off pause resume rest remove ai llm" },
+  { id: "add-task-model", name: "Add a model for tasks", page: "model-tasks", words: "background tasks allow another ai llm" },
+  { id: "task-offers", name: "Models you can add for tasks", page: "add-for-tasks", words: "background tasks download free on this mac from your services ai llm" },
   { id: "model-offers", name: "Models you can get", page: "get-models", words: "add a model download free on this mac from your services browse catalogue price" },
 
   { id: "listen-choice", name: "Which model hears you", page: "listens", words: "listens with choose switch change listening speech recognition microphone transcription" },

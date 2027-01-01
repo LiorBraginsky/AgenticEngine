@@ -123,8 +123,8 @@ test("a remote endpoint adds its key to the status list", async () => {
     body: JSON.stringify({ endpoints: { deepseek: { baseUrl: "https://api.deepseek.com/v1", profile: "generic" } } }),
   });
   const body = (await res.json()) as { status: { keys: { name: string; setCommand: string }[] } };
-  const k = body.status.keys.find((x) => x.name === "COMPAT_DEEPSEEK_API_KEY");
-  expect(k?.setCommand).toContain("keychain-set compat:deepseek");
+  const k = body.status.keys.find((x) => x.name === "COMPAT_DEEPSEEK_A34E2A4708ED1C61_API_KEY");
+  expect(k?.setCommand).toEndWith(`keychain-set compat:${k!.name.slice("COMPAT_".length, -"_API_KEY".length).toLowerCase().replace("_", "-")}`);
 });
 
 test("an https loopback endpoint needs no key row (same rule as the model layer)", async () => {

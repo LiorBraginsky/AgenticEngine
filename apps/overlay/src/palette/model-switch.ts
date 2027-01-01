@@ -18,7 +18,8 @@ export interface ModelSwitch {
   close(): void;
 }
 
-function optionOf({ ref, name, service, inUse, problem }: ModelRow): DropdownOption {
+function optionOf({ ref, name, service, inUse, problem: lack, paused }: ModelRow): DropdownOption {
+  const problem = lack ?? (paused === true ? "Paused" : undefined);
   const state = inUse ? "In use" : problem;
   return {
     value: ref, label: name, note: service.name, lead: serviceIcon(service, 18), disabled: problem !== undefined && !inUse,

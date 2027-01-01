@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { pressRow } from "../index.js";
+import { pressRow, pressWith } from "../index.js";
 
 const CSS = readFileSync(join(import.meta.dir, "press-row.css"), "utf8");
 const partsOf = (row: Element): string[] => [...row.children].map((c) => c.className);
@@ -41,6 +41,17 @@ test("a title is text, never markup", () => {
   expect([row.querySelector("b, i"), row.textContent]).toEqual([null, "<b>x</b><i>y</i>"]);
 });
 
+test("a row with controls of its own keeps them beside its button, never inside", () => {
+  const [row, del] = [pressRow({ title: "Model", look: "bare" }), document.createElement("button")];
+  const line = pressWith(row, [null, del], "v-pick");
+  expect([line.className, [...line.children].map((c) => c === row || c === del), row.contains(del)]).toEqual(["ds-press-with v-pick", [true, true], false]);
+});
+
 test("the look comes from tokens: no colour is written in the css", () => {
   expect(CSS).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(|oklch\(/i);
+});
+
+test("a row that wraps puts what stands at its end on a line of its own in a narrow window", () => {
+  expect(pressRow({ title: "Studio", mark: true, wraps: true }).className).toBe("ds-press ds-press-wraps");
+  expect(CSS).toMatch(/@media \(max-width: 820px\) \{\s*:root button\.ds-press-wraps \{ flex-wrap: wrap;/);
 });

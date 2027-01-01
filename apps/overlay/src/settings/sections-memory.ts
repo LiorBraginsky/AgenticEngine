@@ -15,7 +15,7 @@ function modelRow(view: SettingsView, cb: Callbacks): HTMLElement | null {
   const options = models.map((m) => ({
     value: m.ref,
     label: `${m.name} · ${m.service.name}`,
-    ...(m.problem === undefined ? {} : { note: m.problem, disabled: m.ref !== now }),
+    ...(m.problem === undefined && m.paused !== true ? {} : { note: m.problem ?? "Paused", disabled: m.ref !== now }),
   }));
   const pick = dropdown({
     label: nameOf("memory-model"),

@@ -56,7 +56,7 @@ test("a remote endpoint from settings needs its own Keychain key", () => {
   });
   const env: Record<string, string | undefined> = {};
   applySettingsUnderEnv(s, env);
-  expect(roleTarget("brain", env).secret).toBe("COMPAT_DEEPSEEK_API_KEY");
+  expect(roleTarget("brain", env).secret).toBe("COMPAT_DEEPSEEK_A34E2A4708ED1C61_API_KEY");
 });
 
 test("an endpoint is one unit: an env URL is never paired with a settings profile", () => {
@@ -132,7 +132,8 @@ test("a server's tools switch turns tools on for any model on it, follows a late
   expect(roleTarget("brain", env).tools).toBe(false);
   const base = envBeforeSettings(env, boot);
   relayerSettings(on, off, base, env);
-  expect(roleTarget("brain", env)).toMatchObject({ tools: true, secret: "COMPAT_MINE_API_KEY", endpoint: { tools: true } });
+  expect(roleTarget("brain", env)).toMatchObject({ tools: true, endpoint: { tools: true } });
+  expect(roleTarget("brain", env).secret).toBe("COMPAT_MINE_6F87EBC31F8BCDC9_API_KEY");
   relayerSettings(off, on, base, env);
   expect(roleTarget("brain", env).tools).toBe(false);
   expect(env["AGENTIC_PROVIDER_MINE_TOOLS"]).toBeUndefined();
@@ -144,4 +145,15 @@ test("a settings tools switch is never paired with a server address from the env
   applySettingsUnderEnv(s, env);
   expect(env["AGENTIC_PROVIDER_MINE_TOOLS"]).toBeUndefined();
   expect(roleTarget("brain", env).tools).toBe(false);
+});
+
+test("the key saved for a server's address in settings is never paired with an address from the environment", () => {
+  const s = settings({ endpoints: { mine: { baseUrl: "https://models.example/v1", profile: "generic" } }, models: { brain: "openai-compat:some-model@mine" }, serverKeys: { mine: "https://models.example" } });
+  const own: Record<string, string | undefined> = {};
+  applySettingsUnderEnv(s, own);
+  expect(roleTarget("brain", own).secret).toBe("COMPAT_MINE_API_KEY");
+  const env: Record<string, string | undefined> = { AGENTIC_PROVIDER_MINE_BASE_URL: "https://elsewhere.example/v1" };
+  applySettingsUnderEnv(s, env);
+  expect(env["AGENTIC_PROVIDER_MINE_KEY_ORIGIN"]).toBeUndefined();
+  expect(roleTarget("brain", env).secret).not.toBe("COMPAT_MINE_API_KEY");
 });

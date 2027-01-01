@@ -8,6 +8,7 @@ export interface PressRowOptions {
   lead?: Node | null;
   aside?: Node | string | null;
   look?: "line" | "bare" | "tile" | "door";
+  wraps?: boolean;
   onClick?: () => void;
   className?: string;
   attrs?: Readonly<Record<string, string>>;
@@ -19,8 +20,16 @@ function part(name: string, child: Node | string | null | undefined): HTMLElemen
   return child === undefined || child === null || child === "" ? null : el("span", `ds-press-${name}`, [child]);
 }
 
-export function pressRow({ title, sub, mark = false, lead, aside, look = "line", onClick, className = "", attrs = {} }: PressRowOptions): HTMLButtonElement {
-  const row = el("button", ["ds-press", LOOKS[look], className].filter((c) => c !== "").join(" "), [
+export function pressWith(row: HTMLButtonElement, ends: readonly (Node | null)[], className = ""): HTMLDivElement {
+  return el("div", ["ds-press-with", className].filter((c) => c !== "").join(" "), [row, ...ends]);
+}
+
+export function pressEnds(actions: readonly Node[]): HTMLSpanElement | null {
+  return actions.length === 0 ? null : el("span", "ds-press-ends", [...actions]);
+}
+
+export function pressRow({ title, sub, mark = false, lead, aside, look = "line", wraps = false, onClick, className = "", attrs = {} }: PressRowOptions): HTMLButtonElement {
+  const row = el("button", ["ds-press", LOOKS[look], wraps ? "ds-press-wraps" : "", className].filter((c) => c !== "").join(" "), [
     mark ? el("span", "ds-press-mark") : null,
     part("lead", lead),
     el("span", "ds-press-text", [part("title", title), part("sub", sub)]),

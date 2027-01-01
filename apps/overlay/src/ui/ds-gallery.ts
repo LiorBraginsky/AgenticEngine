@@ -10,7 +10,7 @@ import { letterMark } from "./letter-mark/letter-mark.js";
 import { longText } from "./long-text/long-text.js";
 import { notification } from "./notification/notification.js";
 import { showPageTitle } from "./page-title/page-title.js";
-import { pressRow } from "./press-row/press-row.js";
+import { pressRow, pressWith } from "./press-row/press-row.js";
 import { tooltip } from "./tooltip/tooltip.js";
 
 const SECTIONS = [
@@ -60,6 +60,8 @@ function listIn(title: string, density: "compact" | "roomy"): HTMLElement {
   const list = group({ title }, [
     pressRow({ title: "Opens a page", sub: "What is on it", aside: icon("next", 14) }),
     pressRow({ title: "Opens another", aside: icon("next", 14) }),
+    pressWith(pressRow({ title: "A model", sub: "With a button of its own", mark: true, look: "bare" }), [button("Delete", { kind: "danger" })]),
+    pressRow({ title: "A row with what it does now", sub: "Under the name in a narrow window", mark: true, lead: icon("laptop", 18), aside: "Answers you", wraps: true }),
   ]);
   list.dataset["density"] = density;
   return list;

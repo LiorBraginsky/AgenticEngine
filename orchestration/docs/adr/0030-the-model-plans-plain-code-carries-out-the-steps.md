@@ -9,7 +9,7 @@ tags: [adr, screen, control, permissions, speed]
 
 ## Status
 
-`proposed`. Amends points 6 and 7 of [[0029-seeing-the-screen-and-controlling-the-mac]]. Points 7 and 8 are not built yet.
+`proposed`. Amends points 6 and 7 of [[0029-seeing-the-screen-and-controlling-the-mac]]. Point 7 is not built yet.
 
 ## Context
 

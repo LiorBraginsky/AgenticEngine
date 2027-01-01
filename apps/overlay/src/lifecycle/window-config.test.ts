@@ -41,6 +41,11 @@ test("the bundle tells macOS why it uses the microphone: without that text the f
   expect(reason.trim()).not.toBe("");
 });
 
+test("the microphone question does not promise that the voice always stays here: a chosen service hears it", () => {
+  const plist = readFileSync(join(import.meta.dir, "../../src-tauri/Info.plist"), "utf8");
+  expect(plist).toContain("<string>Engine listens only while voice is on. Your voice stays on this Mac unless you choose a service to listen.</string>");
+});
+
 test("no window may register or drop a global hotkey: only the shell does", () => {
   const shell = join(import.meta.dir, "../../src-tauri");
   const files = ["capabilities/**/*", "permissions/**/*", "tauri*.conf.json*", "Tauri*.toml"].flatMap((glob) => [...new Bun.Glob(glob).scanSync({ cwd: shell, dot: true })]);

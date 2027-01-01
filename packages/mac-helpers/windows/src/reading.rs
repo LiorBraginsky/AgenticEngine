@@ -10,7 +10,7 @@ use objc2_core_graphics::{kCGNullWindowID, kCGWindowAlpha, kCGWindowBounds, kCGW
 
 use crate::accessibility::{as_element, as_elements, is_allowed, names, Element};
 use crate::closed::Closed;
-use crate::geometry::{is_blind, paragraphs, real_window, same_page, shortened, union, without_count, Leaf, Rect};
+use crate::geometry::{is_blind, lies_over, main_under, paragraphs, real_window, same_page, shortened, union, without_count, Leaf, Rect};
 use crate::window::{takes_text, Node, Unseen, Window};
 
 const MAX_NODES: usize = 1500;
@@ -160,8 +160,30 @@ pub fn front(ignored: &[i32]) -> Option<Front> {
     let of_app: Vec<Front> = shown.into_iter().filter(|w| w.pid == pid).collect();
     let rects: Vec<Rect> = of_app.iter().map(Front::rect).collect();
     let app = Element::app(pid);
-    let own = || used_window(&app).iter().chain(&windows_of(&app)).filter_map(Element::rect).collect();
-    of_app.get(real_window(&rects, own)).copied()
+    let own = || known_windows(&app).iter().filter_map(Element::rect).collect();
+    let top = real_window(&rects, own);
+    let main = || {
+        let blocks = known_windows(&app).iter().find(|w| is_at(w, rects.get(top)))?.blocks_its_app();
+        if blocks { None } else { app.get("AXMainWindow").and_then(as_element)?.rect() }
+    };
+    of_app.get(main_under(&rects, top, main)).copied()
+}
+
+fn known_windows(app: &Element) -> Vec<Element> {
+    used_window(app).into_iter().chain(windows_of(app)).collect()
+}
+
+fn is_at(window: &Element, rect: Option<&Rect>) -> bool {
+    rect.is_some_and(|rect| window.rect().is_some_and(|r| r.close_to(rect, SAME_PLACE)))
+}
+
+fn lying_over(app: &Element, front: &Front) -> Vec<(Element, Rect)> {
+    let shown: Vec<Rect> = on_screen().iter().take_while(|w| w.number != front.number).filter(|w| w.pid == front.pid && w.layer == 0.0 && lies_over(&w.rect, &front.rect)).map(Front::rect).collect();
+    if shown.is_empty() {
+        return Vec::new();
+    }
+    let known = known_windows(app);
+    shown.iter().filter_map(|rect| Some((known.iter().find(|w| is_at(w, Some(rect)))?.clone(), rect.meet(&front.rect)?))).collect()
 }
 
 fn engine_window(engine: &[i32]) -> Option<Front> {
@@ -227,14 +249,15 @@ fn read(front: Front, closed: fn(&str) -> Option<Closed>) -> Result<Seen, Unseen
     let app = Element::app(front.pid);
     app.turn_on("AXManualAccessibility");
     let window = window_of(&app, &front).ok_or(Unseen::NoWindow)?;
-    let mut read = Reading::of(&window, &front);
+    let over = lying_over(&app, &front);
+    let mut read = Reading::of(&window, &over, &front);
     if read.blind() {
         app.turn_on("AXEnhancedUserInterface");
         let wait = if WOKEN.with_borrow(|woken| woken.contains(&front.pid)) { WAKE_AGAIN_FOR } else { WAKE_FOR };
         let started = Instant::now();
         while read.blind() && started.elapsed() < wait {
             sleep(WAKE_STEP);
-            read = Reading::of(&window, &front);
+            read = Reading::of(&window, &over, &front);
         }
         if running.as_ref().is_some_and(|a| a.isFinishedLaunching()) {
             WOKEN.with_borrow_mut(|woken| woken.insert(front.pid));
@@ -268,11 +291,12 @@ struct Next {
 }
 
 impl Reading {
-    fn of(window: &Element, front: &Front) -> Self {
+    fn of(window: &Element, over: &[(Element, Rect)], front: &Front) -> Self {
         let mut read = Reading { window: front.rect, nodes: Vec::new(), parts: Vec::new(), partial: false };
         let attributes = names(&ATTRIBUTES);
         let until = Instant::now() + READ_FOR;
         let mut queue = VecDeque::from([Next { element: window.clone(), parent: None, clip: front.rect, viewport: None, page: None }]);
+        queue.extend(over.iter().map(|(element, clip)| Next { element: element.clone(), parent: None, clip: *clip, viewport: None, page: None }));
         while let Some(next) = queue.pop_front() {
             if read.nodes.len() >= MAX_NODES || Instant::now() > until {
                 read.partial = true;

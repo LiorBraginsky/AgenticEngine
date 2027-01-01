@@ -70,6 +70,7 @@ async function save(s: Page): Promise<void> {
 const back = (s: Page): Promise<unknown> => s.evaluate("window.dispatchEvent(new Event('focus'))");
 
 const says = (what: Locator, text: string): Promise<true> => waitFor(text, async () => (await what.count()) === 1 && (await what.textContent()) === text || undefined);
+const openSent = (s: Page): Promise<void> => s.locator('[name^="sent "]:visible').click();
 const looksLikeText = (link: Locator): Promise<boolean> =>
   link.evaluate((n) => {
     const s = n.ownerDocument.defaultView!.getComputedStyle(n);
@@ -80,14 +81,15 @@ test("a service with a data condition: the rule while its key is typed, then wha
   const e = (engine = await startFull());
   const state = await withKey(e, { saved: false, retention: "kept" });
   const s = await modelsPage(e);
-  const [line, sent] = [s.locator('[data-note="data"]'), s.locator("[data-sent] .hint").first()];
+  const [line, badge] = [s.locator('[data-note="data"]'), s.locator("[data-terms] .ds-badge")];
   expect([await s.locator('[data-note="data"]').count(), state.asked]).toEqual([0, 0]);
   await connecting(s);
   await says(line, TYPED);
   expect(await looksLikeText(line.getByRole("button"))).toBe(true);
   await save(s);
+  await says(badge, "Kept 30 days");
+  await openSent(s);
   await says(line, KEPT);
-  expect(await sent.innerText()).toEndWith("Kept 30 days.");
   await line.getByRole("button", { name: "Turn it on in xAI Console" }).click();
   await waitFor("the link", () => state.links.length > 0 || undefined);
   expect(state.links).toEqual([{ url: CONSOLE }]);
@@ -95,8 +97,9 @@ test("a service with a data condition: the rule while its key is typed, then wha
   const { asked } = state;
   await back(s);
   await says(line, NOT_KEPT);
-  await waitFor("the short form", async () => (await sent.innerText()).endsWith("Not kept.") || undefined);
   expect([await line.getByRole("button").count(), state.asked]).toEqual([0, asked + 1]);
+  await s.locator("#settings-back").click();
+  await says(badge, "Not kept");
 }, T);
 
 test("Change key: the same rule under the field, and the service's page follows the new key", async () => {
@@ -105,12 +108,13 @@ test("Change key: the same rule under the field, and the service's page follows 
   const s = await modelsPage(e);
   const line = s.locator('[data-note="data"]');
   await s.locator('[data-service="Grok"]').click();
-  await says(line, NOT_KEPT);
+  await says(s.locator("[data-terms] .ds-badge"), "Not kept");
   await s.getByRole("button", { name: "Change key" }).click();
   await says(line, TYPED);
   state.retention = "kept";
   await save(s);
   await s.getByText("New key saved.").waitFor();
+  await openSent(s);
   await says(line, KEPT);
 }, T);
 
@@ -138,6 +142,7 @@ test("a key the service refuses keeps its field and the list says so; then no cr
   await says(s.locator("[data-key] .ds-status"), "No credit");
   delete state.refusal;
   await back(s);
+  await openSent(s);
   await says(s.locator('[data-note="data"]'), KEPT);
   expect(await s.locator("[data-key] .ds-status").count()).toBe(0);
 }, T);

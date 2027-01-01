@@ -25,6 +25,7 @@ describe("the line under a task", () => {
     [{ doing: { tool: "create_page", target: null } }, "Using Create page · about $0.14 so far"],
     [{ cost: { usd: 0, unknownCalls: 0 } }, "Working"],
     [{ status: "done", cost: { usd: 0.03, unknownCalls: 0 } }, "Ready · about $0.03"],
+    [{ status: "done", notAllowed: true, cost: { usd: 0.03, unknownCalls: 0 } }, "Not allowed · about $0.03"],
     [{ status: "stopped" }, "Stopped · about $0.14"],
   ];
   for (const [over, line] of rows) test(line, () => expect(lineOf(task(1, over))).toBe(line));

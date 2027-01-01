@@ -66,14 +66,14 @@ export function mountTasksMode(root: HTMLElement, api: SettingsApiDeps): TasksMo
     if (shown !== undefined) show(shown);
     const close = (): void => {
       warning.replaceChildren();
-      inputs.find((input) => input.checked)?.focus();
+      inputs.find((input) => input.checked)?.focus({ preventScroll: true });
     };
     const keep = button(shown === "manual" ? "Keep Manual" : "Keep Auto", { kind: "primary", onClick: close });
     const turnOn = button("Turn on Bypass", { onClick: () => {
       close();
       background(choose("bypass"), "settings/tasks-mode");
     } });
-    warning.replaceChildren(h("h3", { text: "Turn on Bypass?" }), h("p", { className: "warn", text: WARNING }), h("div", { className: "row" }, [keep, turnOn]));
+    warning.replaceChildren(h("h3", { text: "Turn on Bypass?", attrs: { "data-question": "" } }), h("p", { className: "warn", text: WARNING }), h("div", { className: "row" }, [keep, turnOn]));
     say("");
     keep.focus();
   }

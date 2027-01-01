@@ -15,6 +15,7 @@ export interface PaletteMemoryDeps {
   api: MemoryApiDeps;
   exit: () => void;
   openWindow?: () => void;
+  openSettings?: () => void;
   markers?: FeedMarkers;
   feed?: ConversationFeed;
   pollMs?: number;
@@ -126,6 +127,11 @@ export function createPaletteMemory(deps: PaletteMemoryDeps): PaletteMemory {
   };
   const docKey = (e: KeyboardEvent): void => {
     const mod = e.metaKey || e.ctrlKey;
+    if (deps.openSettings !== undefined && mod && e.key === ",") {
+      e.preventDefault();
+      deps.openSettings();
+      return;
+    }
     if (deps.openWindow !== undefined && mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "o"
       && !(e.target instanceof HTMLElement && e.target.closest("textarea, input") !== null)) {
       e.preventDefault();

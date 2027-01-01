@@ -63,7 +63,7 @@ function doingOf(task: Task, open: readonly TaskStep[]): TaskRow["doing"] {
 
 export function lineOf(result: string | null): string | null {
   const line = result?.split("\n").find((l) => /[\p{L}\p{N}]/u.test(l));
-  return line === undefined ? null : visibleText(cut(line.trim().replace(/^#+\s+/, "").replaceAll("**", ""), LINE_CHARS_MAX));
+  return line === undefined ? null : visibleText(cut(line.trim().replace(/^#+\s+/, "").replaceAll("**", "").replace(/(?<!`)`([^`]+)`(?!`)/g, "$1"), LINE_CHARS_MAX));
 }
 
 export function taskModel(deps: Pick<ViewRoutesDeps, "model" | "aiNames">, task: Task): TaskModel | undefined {
@@ -94,6 +94,7 @@ export function taskRow(deps: ViewRoutesDeps, task: Task): TaskRow {
     id,
     title: visibleText(task.title),
     status,
+    ...(deps.store.endedNotAllowed(task) ? { notAllowed: true as const } : {}),
     ...(model === undefined ? {} : { model }),
     reason,
     retryAt,

@@ -2,7 +2,7 @@ import type { TaskViewReply } from "@agentic/contracts";
 import { background } from "../lifecycle/background.js";
 import { button, el, freeText } from "../ui/ds.js";
 import { closeButton } from "../widgets/card-chrome.js";
-import { fileWords, helpText, lineText } from "../tasks/words.js";
+import { endedText, fileWords, helpText, lineText, lookOf } from "../tasks/words.js";
 import type { OutboxItem, ProactiveAction } from "./api.js";
 import { cardParts, type CardHandlers } from "./card.js";
 
@@ -46,8 +46,8 @@ export function renderTaskNews(host: HTMLElement, item: TaskItem, h: TaskCardHan
   background(h.task(item.action.taskId).then((reply) => {
     const task = reply?.task;
     if (task === undefined || (task.status !== "done" && task.status !== "failed")) return;
-    card.dataset["status"] = task.status;
-    state.textContent = task.status === "done" ? "Ready" : "Didn’t finish";
+    card.dataset["status"] = lookOf(task);
+    state.textContent = task.status === "done" ? endedText(task, "Ready") : "Didn’t finish";
     title.textContent = lineText(task.title);
     line.textContent = item.text;
     line.hidden = false;

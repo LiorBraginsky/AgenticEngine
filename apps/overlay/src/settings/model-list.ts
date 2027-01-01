@@ -15,6 +15,7 @@ export interface ListModel {
   outPrice?: number;
   images?: boolean;
   created?: number;
+  isLocal?: boolean;
 }
 
 export type ModelSort = "new" | "price" | "name";
@@ -25,6 +26,7 @@ export interface ModelFilter {
   images: boolean;
   maker: string;
   sort: ModelSort;
+  place?: "mac" | "services" | undefined;
 }
 
 export const NO_FILTER: ModelFilter = { text: "", free: false, cheap: false, images: false, maker: "", sort: "new" };
@@ -38,17 +40,21 @@ const ORDER: Record<ModelSort, (a: ListModel, b: ListModel) => number> = {
   name: (a, b) => a.name.localeCompare(b.name),
 };
 
+export function hasWords(text: string, typed: string): boolean {
+  const all = text.toLowerCase();
+  return typed.toLowerCase().split(/\s+/).every((w) => all.includes(w));
+}
+
 export function filterModels(models: readonly ListModel[], f: ModelFilter): ListModel[] {
-  const words = f.text.toLowerCase().split(/\s+/).filter((w) => w !== "");
   return models
     .filter((m) => {
-      const text = `${m.name} ${m.service ?? ""} ${m.maker ?? ""} ${m.id}`.toLowerCase();
       return (
-        words.every((w) => text.includes(w)) &&
+        hasWords(`${m.name} ${m.service ?? ""} ${m.maker ?? ""} ${m.id}`, f.text) &&
         (!f.free || m.free === true) &&
         (!f.cheap || (m.inPrice !== undefined && m.inPrice <= CHEAP_IN)) &&
         (!f.images || m.images === true) &&
-        (f.maker === "" || m.maker === f.maker)
+        (f.maker === "" || m.maker === f.maker) &&
+        (f.place === undefined || (f.place === "mac") === (m.isLocal === true))
       );
     })
     .sort(ORDER[f.sort]);
@@ -71,6 +77,8 @@ export interface ModelList {
   nodes: Node[];
   value(): string;
   refresh(): void;
+  narrow(change: Pick<ModelFilter, "text" | "place">): void;
+  count(): number;
 }
 
 export interface ManyModels {
@@ -110,6 +118,8 @@ export function modelList(o: ModelListOptions): ModelList {
         const id = r.dataset["model"] ?? "";
         r.setAttribute("aria-checked", String(many.has(id)));
         r.setAttribute("aria-disabled", String(many.locked(id)));
+        const word = r.querySelector(".ml-add");
+        if (word !== null) word.textContent = many.has(id) ? "Added" : "Add";
       }
       hiddenPick.hidden = true;
       return;
@@ -136,9 +146,9 @@ export function modelList(o: ModelListOptions): ModelList {
     return pressRow({
       title: h("span", { className: "ml-name", text: m.name }),
       ...(facts !== "" ? { sub: h("span", { className: "ml-facts", text: facts }) } : {}),
-      mark: true,
+      mark: many === undefined,
       lead: many?.mark(m.id) ?? null,
-      aside: price,
+      aside: many === undefined ? price : h("span", { className: "ml-end" }, [h("span", { text: price }), h("span", { className: "ml-add" })]),
       className: "ml-row",
       attrs: { role: many !== undefined ? "checkbox" : "radio", "data-model": m.id },
       onClick: () => {
@@ -157,7 +167,7 @@ export function modelList(o: ModelListOptions): ModelList {
       ...group("In use now", hits.filter((m) => m.id === now)),
       ...group(split ? "Suggested" : "", ours),
       ...group(split ? `All models · ${rest.length}` : "", rest),
-      ...(hits.length === 0 ? [h("p", { className: "ml-none", text: "No model fits. Clear a filter or try another word." })] : []),
+      ...(hits.length === 0 && many === undefined ? [h("p", { className: "ml-none", text: "No model fits. Clear a filter or try another word." })] : []),
     );
     mark();
     o.onResize?.();
@@ -180,13 +190,15 @@ export function modelList(o: ModelListOptions): ModelList {
     draw();
     box.scrollTop = 0;
   };
-  const tools = o.models.length < SEARCH_FROM ? [] : filterBar(o.models, o.fields ?? setupFields(false), set);
+  const tools = o.models.length < SEARCH_FROM ? [] : [...(many === undefined ? [searchField(o.models.length, o.fields ?? setupFields(false), set)] : []), filterBar(o.models, set)];
   draw();
-  return { nodes: [h("div", { className: "ml-pick" }, [...tools, box, hiddenPick])], value: () => picked, refresh: mark };
+  return { nodes: [h("div", { className: "ml-pick" }, [...tools, box, hiddenPick])], value: () => picked, refresh: mark, narrow: set, count: () => rows().length };
 }
 
-function filterBar(models: readonly ListModel[], fields: SetupFields, set: (change: Partial<ModelFilter>) => void): Node[] {
-  const search = fields.input({ value: "", type: "search", name: "model-search", placeholder: `Search ${models.length} models`, label: "Search models", attrs: { autocomplete: "off", spellcheck: "false" }, onInput: (text) => set({ text }) });
+const searchField = (many: number, fields: SetupFields, set: (change: Partial<ModelFilter>) => void): HTMLElement =>
+  fields.input({ value: "", type: "search", name: "model-search", placeholder: `Search ${many} models`, label: "Search models", attrs: { autocomplete: "off", spellcheck: "false" }, onInput: (text) => set({ text }) });
+
+function filterBar(models: readonly ListModel[], set: (change: Partial<ModelFilter>) => void): HTMLElement {
   const only = (key: "free" | "cheap" | "images", text: string, title: string): HTMLElement =>
     chip(text, { title, className: "ml-chip", attrs: { "data-filter": key }, onChange: (on) => set({ [key]: on }) });
   const count = new Map<string, number>();
@@ -208,14 +220,11 @@ function filterBar(models: readonly ListModel[], fields: SetupFields, set: (chan
     value: "new",
     onChange: (v) => set({ sort: v }),
   });
-  return [
-    search,
-    h("div", { className: "ml-filters" }, [
-      only("free", "Free", "Models that cost nothing"),
-      only("cheap", "Up to $1", "At most $1 per million tokens you send"),
-      only("images", "Sees images", "Models that can look at a picture"),
-      makers.length > 1 ? maker : null,
-      sort,
-    ]),
-  ];
+  return h("div", { className: "ml-filters" }, [
+    only("free", "Free", "Models that cost nothing"),
+    only("cheap", "Up to $1", "At most $1 per million tokens you send"),
+    only("images", "Sees images", "Models that can look at a picture"),
+    makers.length > 1 ? maker : null,
+    sort,
+  ]);
 }

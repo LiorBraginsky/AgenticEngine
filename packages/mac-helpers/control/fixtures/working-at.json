@@ -1,0 +1,1 @@
+{ "jsonrpc": "2.0", "method": "notifications/engine/working_at", "params": { "rect": { "x": 10.5, "y": 20.0, "w": 300.0, "h": 24.0 } } }

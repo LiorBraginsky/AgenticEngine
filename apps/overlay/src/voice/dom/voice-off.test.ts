@@ -238,6 +238,22 @@ test("voice off: the mic button and Alt+V show that voice is off; no settings wr
   expect(sockets).toEqual([]);
 });
 
+test("the palette stops saying that voice is off when it is shown after voice was turned on", async () => {
+  const m = mount(false);
+  await muteRead();
+  m.button.click();
+  await until("voice is off shown", () => m.label.textContent === OFF_LABEL);
+  deliver(EV_PANEL_SHOWN);
+  await until("the panel's own check", () => m.st.answers === 2);
+  expect(m.label.textContent).toBe(OFF_LABEL);
+  m.st.on = true;
+  deliver(EV_PANEL_SHOWN);
+  await until("the text gone", () => m.label.textContent === "off");
+  expect(m.label.dataset["state"]).toBe("idle");
+  expect(m.button.getAttribute("aria-label")).toBe("Voice");
+  expect(sockets).toEqual([]);
+});
+
 test("voice off: the palette's voice command (Claude Code) shows that voice is off and connects nothing", async () => {
   const m = mount(false);
   await muteRead();

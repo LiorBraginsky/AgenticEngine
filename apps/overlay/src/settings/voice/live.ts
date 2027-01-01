@@ -186,7 +186,7 @@ export function createVoiceLive(deps: VoiceLiveDeps): VoiceLive {
 
   function focusOn(name: string | undefined): void {
     if (name === undefined) return;
-    for (const host of Object.values(hosts)) byName(host, name)?.focus();
+    for (const host of Object.values(hosts)) byName(host, name)?.focus({ preventScroll: true });
   }
 
   function fill(part: VoicePart): void {

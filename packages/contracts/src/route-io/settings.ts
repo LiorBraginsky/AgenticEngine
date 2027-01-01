@@ -232,6 +232,7 @@ export type TurnEntry =
   | { at: string; kind: "voice-warning"; message: string };
 
 export interface TurnsView {
+  revision?: string;
   whoAnswers: { agent: string; brain: string | null } | null;
   voice: { enabled: boolean; stt: string; tts: Record<string, string> };
   recentTurns: TurnEntry[];

@@ -16,6 +16,7 @@
 @import "./dropdown/dropdown.css";
 @import "./dim-line/dim-line.css";
 @import "./disclosure/disclosure.css";
+@import "./tooltip/tooltip.css";
 @import "./bar-chart/bar-chart.css";
 
 .ds {

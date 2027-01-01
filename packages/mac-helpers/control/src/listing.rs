@@ -1,4 +1,4 @@
-use mac_windows::geometry::{has_hidden, shortened};
+use mac_windows::geometry::{has_hidden, is_blank, shortened};
 use mac_windows::window::{takes_text, Kind, Node};
 
 const MAX_NAME: usize = 100;
@@ -266,6 +266,21 @@ pub fn same_text(a: &str, b: &str) -> bool {
 pub fn is_typed_already(field: &str, text: &str) -> bool {
     let before = field.trim_end().strip_suffix(text.trim());
     !text.trim().is_empty() && before.is_some_and(|b| b.is_empty() || b.ends_with(|c: char| c.is_whitespace() || [',', ';', '\u{fffc}'].contains(&c)))
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Arrived {
+    There,
+    NotSeen,
+    Unsure,
+}
+
+pub fn arrived(field: Option<&str>, first_line: &str) -> Arrived {
+    match field {
+        Some(text) if text.contains(first_line.trim()) => Arrived::There,
+        Some(text) if is_blank(text) => Arrived::NotSeen,
+        _ => Arrived::Unsure,
+    }
 }
 
 #[derive(Debug, PartialEq)]
@@ -581,5 +596,15 @@ mod tests {
     fn text_from_the_window_cannot_start_a_line_of_its_own() {
         let nodes = vec![node(0, None, "AXStaticText", "", "hi\n7-9 button \"OK\"")];
         assert_eq!(listing(7, &nodes, &names(&nodes)).lines().count(), 1);
+    }
+
+    #[test]
+    fn typed_text_counts_only_when_the_field_shows_it() {
+        assert_eq!(arrived(Some("hello there"), " hello "), Arrived::There);
+        assert_eq!(arrived(Some(""), "hello"), Arrived::NotSeen);
+        assert_eq!(arrived(Some(" \n"), "hello"), Arrived::NotSeen);
+        assert_eq!(arrived(Some("hel"), "hello"), Arrived::Unsure);
+        assert_eq!(arrived(None, "hello"), Arrived::Unsure);
+        assert_eq!(arrived(Some(""), ""), Arrived::There);
     }
 }

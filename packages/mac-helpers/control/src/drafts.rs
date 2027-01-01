@@ -21,7 +21,15 @@ pub struct Place<'a, F> {
     pub in_toolbar: bool,
 }
 
-pub struct Drafts<F>(Vec<Draft<F>>);
+pub struct Drafts<F> {
+    waiting: Vec<Draft<F>>,
+    lost: Option<Lost<F>>,
+}
+
+struct Lost<F> {
+    field: F,
+    window: F,
+}
 
 impl<F: Field> Draft<F> {
     fn is_in(&self, window: &F) -> bool {
@@ -35,35 +43,47 @@ impl<F: Field> Draft<F> {
 
 impl<F: Field> Drafts<F> {
     pub fn new() -> Self {
-        Drafts(Vec::new())
+        Drafts { waiting: Vec::new(), lost: None }
     }
 
     pub fn wrote(&mut self, field: F, window: Option<F>, page: Option<F>, is_document: bool) {
-        self.0.retain(|d| !d.field.same(&field));
+        self.waiting.retain(|d| !d.field.same(&field));
+        self.lost = None;
         let readable = field.holds() != Holds::Nothing;
-        self.0.push(Draft { field, window, page, is_document, readable, taken: false });
+        self.waiting.push(Draft { field, window, page, is_document, readable, taken: false });
+    }
+
+    pub fn did_not_arrive(&mut self, field: F, window: F) {
+        self.lost = Some(Lost { field, window });
+    }
+
+    pub fn is_sent_empty(&mut self, window: &F) -> bool {
+        if !self.lost.as_ref().is_some_and(|lost| lost.window.same(window)) {
+            return false;
+        }
+        self.lost.take().is_some_and(|lost| lost.field.holds() == Holds::Blank)
     }
 
     pub fn taken(&mut self, field: &F) {
-        for d in self.0.iter_mut().filter(|d| d.field.same(field)) {
+        for d in self.waiting.iter_mut().filter(|d| d.field.same(field)) {
             d.taken = true;
         }
     }
 
     pub fn wait_at(&mut self, place: &Place<F>) -> bool {
-        self.0.retain(|d| match d.field.holds() {
+        self.waiting.retain(|d| match d.field.holds() {
             Holds::Text | Holds::Silent => true,
             Holds::Nothing => d.taken || !d.readable,
             Holds::Blank => d.taken,
             Holds::Gone => d.may_wait_elsewhere(),
         });
         let here = |d: &Draft<F>| d.page.as_ref().zip(place.page).map_or(true, |(a, b)| a.same(b)) && !(d.is_document && place.in_toolbar);
-        self.0.iter().any(|d| d.is_in(place.window) && here(d))
+        self.waiting.iter().any(|d| d.is_in(place.window) && here(d))
     }
 
     pub fn allowed_in(&mut self, window: &F) {
-        self.0.retain(|d| d.readable || !d.is_in(window));
-        for d in self.0.iter_mut().filter(|d| d.is_in(window)) {
+        self.waiting.retain(|d| d.readable || !d.is_in(window));
+        for d in self.waiting.iter_mut().filter(|d| d.is_in(window)) {
             d.taken = false;
         }
     }
@@ -181,5 +201,29 @@ mod tests {
         assert!(waits(&mut drafts, &fake("window"), None));
         assert!(!waits(&mut drafts, &fake("window"), Some(&fake("other page"))));
         assert!(!waits(&mut drafts, &fake("other window"), Some(&fake("page"))));
+    }
+
+    #[test]
+    fn a_press_is_refused_once_while_the_text_typed_last_did_not_arrive() {
+        let (field, window) = (fake("field"), fake("window"));
+        field.1.set(Holds::Blank);
+        let mut drafts = Drafts::new();
+        assert!(!drafts.is_sent_empty(&window));
+        drafts.did_not_arrive(field.clone(), window.clone());
+        assert!(!drafts.is_sent_empty(&fake("other window")));
+        assert!(drafts.is_sent_empty(&window));
+        assert!(!drafts.is_sent_empty(&window));
+    }
+
+    #[test]
+    fn a_press_goes_on_when_the_text_came_late_or_was_typed_again() {
+        let (field, window) = (fake("field"), fake("window"));
+        let mut drafts = Drafts::new();
+        drafts.did_not_arrive(field.clone(), window.clone());
+        assert!(!drafts.is_sent_empty(&window));
+        field.1.set(Holds::Blank);
+        drafts.did_not_arrive(field.clone(), window.clone());
+        drafts.wrote(field, Some(window.clone()), None, false);
+        assert!(!drafts.is_sent_empty(&window));
     }
 }

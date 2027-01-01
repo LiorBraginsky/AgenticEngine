@@ -368,3 +368,17 @@ test.each(["easy", "manual"] as const)("whatever is pressed and taken back from 
   for (const older of olders) walk(start({ services: ["north", "south"], ...older }), NEW, {}, []);
   expect(pressed).toBeGreaterThan(5000);
 }, 60_000);
+
+test("a service whose only model is paused keeps its voice jobs; thinking and remembering say Paused and can't be turned on", () => {
+  const k = known(viewWith({}, { myModels: [{ ref: TALKING, name: "Sonnet" }, { ref: "north:small", name: "Mine", paused: true }] }));
+  expect([...offerOf(k).can]).toStrictEqual(["listens", "speaks"]);
+  expect(["thinks", "remembers"].map((id) => [row(k, id)?.short, row(k, id)?.isOn, told(k, id)])).toStrictEqual([["Paused", undefined, "Mine is paused. Resume it on the page Thinks first."], ["Paused", undefined, "Mine is paused. Resume it on the page Thinks first."]]);
+  const next = structuredClone(k.view.settings);
+  expect(pressJob(next, k, NORTH, { part: "remembers", on: true }, NEW)).toBe("Mine is paused. Resume it on the page Thinks first.");
+  expect(next.models).toStrictEqual(k.view.settings.models);
+});
+
+test("a service offers a model that works before a paused one", () => {
+  const k = known(viewWith({}, { myModels: [{ ref: TALKING, name: "Sonnet" }, { ref: "north:small", name: "Mine", paused: true }, { ref: BIG, name: "North Big" }] }));
+  expect(offerOf(k).model?.ref).toBe(BIG);
+});

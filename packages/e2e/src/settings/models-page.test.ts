@@ -706,3 +706,45 @@ test("a local model whose app was closed answers again once the person opens it 
   await s.evaluate("window.dispatchEvent(new Event('focus'))");
   await s.locator('[data-job="thinks"][data-ok="true"]').waitFor();
 }, T);
+
+test("at 640 x 480 a person pauses a model on the page Tasks: Engine keeps it, Thinks and the palette say so, and Undo brings it back", async () => {
+  const e = (engine = await startFull());
+  const stored = async () => (await engineApi<SettingsView>(e, "GET", "/settings")).body.settings.myModels ?? [];
+  const [, other, third] = await stored();
+  const s = await modelsPage(e);
+  await s.setViewportSize({ width: 640, height: 480 });
+  const band = s.locator('[data-job="tasks"]');
+  expect(await words(band)).toEqual(["Tasks", "3 models"]);
+  await openInner(s, "model-tasks");
+  const row = s.locator(`#settings-main .tm-row[data-model="${other!.ref}"]:visible`);
+  await row.getByRole("button", { name: `Pause ${other!.name}` }).click();
+  await row.getByText("Paused", { exact: true }).waitFor();
+  expect((await stored())[1]).toMatchObject({ ref: other!.ref, paused: true });
+  const fits = (): Promise<boolean> => s.locator("#settings-main").evaluate((n) => n.scrollWidth <= n.clientWidth);
+  expect([await fits(), await row.getByRole("button", { name: `Resume ${other!.name}` }).evaluate((n) => n === n.ownerDocument.activeElement)]).toEqual([true, true]);
+  await s.locator("#settings-back").click();
+  await waitFor("the band to count one less", async () => (await words(band))[1] === "2 models" || undefined);
+
+  await openInner(s, "thinks");
+  const pick = s.getByRole("radio", { name: new RegExp(other!.name) });
+  expect([await pick.getAttribute("aria-disabled"), await pick.locator(".mm-now").innerText(), await fits()]).toEqual(["true", "Paused", true]);
+  const [title, state] = await Promise.all([pick.locator(".ml-name").boundingBox(), pick.locator(".mm-now").boundingBox()]);
+  expect(state!.y).toBeGreaterThanOrEqual(title!.y + title!.height);
+  const main = await e.open("main", "index.html");
+  await main.getByRole("combobox", { name: /^Model:/ }).click();
+  const option = main.getByRole("option", { name: new RegExp(other!.name) });
+  await option.getByText("Paused").waitFor();
+  expect(await option.getAttribute("aria-disabled")).toBe("true");
+
+  await s.locator("#settings-back").click();
+  await openInner(s, "model-tasks");
+  await row.getByRole("button", { name: `Resume ${other!.name}` }).click();
+  await s.locator(".un-line:visible").getByText(`${other!.name} works again.`).waitFor();
+  const away = s.locator(`#settings-main .tm-row[data-model="${third!.ref}"]:visible`);
+  await away.getByRole("button", { name: `Remove ${third!.name}` }).click();
+  await away.waitFor({ state: "detached" });
+  expect((await stored()).slice(1)).toEqual([other!, { ...third!, tasks: false }]);
+  await s.getByRole("button", { name: "Undo" }).click();
+  await away.waitFor();
+  expect(await stored()).toHaveLength(3);
+}, T);

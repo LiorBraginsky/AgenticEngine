@@ -61,6 +61,7 @@ function listIn(title: string, density: "compact" | "roomy"): HTMLElement {
     pressRow({ title: "Opens a page", sub: "What is on it", aside: icon("next", 14) }),
     pressRow({ title: "Opens another", aside: icon("next", 14) }),
     pressWith(pressRow({ title: "A model", sub: "With a button of its own", mark: true, look: "bare" }), [button("Delete", { kind: "danger" })]),
+    pressRow({ title: "A row with what it does now", sub: "Under the name in a narrow window", mark: true, lead: icon("laptop", 18), aside: "Answers you", wraps: true }),
   ]);
   list.dataset["density"] = density;
   return list;

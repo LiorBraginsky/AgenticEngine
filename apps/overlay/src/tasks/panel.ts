@@ -1,4 +1,4 @@
-import { TASK_MESSAGE_MAX_CHARS, type TaskRow, type TasksReply, type TaskViewReply } from "@agentic/contracts";
+import { TASK_MESSAGE_MAX_CHARS, type NoTasks, type TaskRow, type TasksReply, type TaskViewReply } from "@agentic/contracts";
 import { background } from "../lifecycle/background.js";
 import { button, dropdown, el, type Dropdown } from "../ui/index.js";
 import type { TaskAis } from "./ais.js";
@@ -58,6 +58,7 @@ export interface TasksPanel {
 
 const NOT_REACHED = "Engine isn’t answering. Trying again…";
 const NOT_SENT = "Couldn’t send that. Try again.";
+const RESTS: Readonly<Record<NoTasks, string>> = { paused: "Not sent. The model of this task is paused. Resume it in Settings, Models.", off: "Not sent. The model of this task is off for tasks. Add it in Settings, Models, Tasks." };
 const NOT_DONE = "That didn’t work. Try again.";
 const GETS_ALL = "The new model gets everything this task has read so far.";
 const NO_OTHER_AI = "No other AI with a key is set up. You can add one in Settings.";
@@ -434,8 +435,11 @@ export function createTasksPanel(deps: TasksPanelDeps): TasksPanel {
       sending.add(id);
       const sent = await api.message(id, said);
       sending.delete(id);
+      const ref = thread?.task.id === id && thread.task.status === "done" ? thread.task.model?.ref : undefined;
+      if (!sent && ref !== undefined) await deps.ais.refresh();
       if (taskId === id) {
-        note = sent ? undefined : NOT_SENT;
+        const why = ref === undefined ? undefined : deps.ais.whyNone(ref);
+        note = sent ? undefined : why === undefined ? NOT_SENT : RESTS[why];
         paint();
         await refresh();
       }

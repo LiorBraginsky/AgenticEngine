@@ -72,7 +72,7 @@ export async function openModels(api: SettingsApiDeps, { browse, voice, proactiv
       show(part, next, cb) {
         view = next;
         if (part === "connect") return connectList(next);
-        if (part === "thinks" || part === "get-models") return [];
+        if (part === "thinks" || part === "get-models" || part === "model-tasks" || part === "add-for-tasks") return [];
         if (part !== "models") return [page.show(part, next, cb)];
         retention.seen(next);
         return [list.draw(next)];

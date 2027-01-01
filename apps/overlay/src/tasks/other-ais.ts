@@ -1,4 +1,4 @@
-import type { SettingsView } from "@agentic/contracts";
+import { whyNoTasks, type SettingsView } from "@agentic/contracts";
 import { buildRef, parseRef } from "../settings/refs.js";
 
 export interface AiChoice {
@@ -17,5 +17,5 @@ export function otherAis({ settings, status, catalog }: Pick<SettingsView, "sett
     if (!connected || (p.endpoint !== undefined && settings.endpoints[p.endpoint.name] === undefined)) return [];
     return p.suggestedModels.map((model) => ({ ref: buildRef({ vendor: p.vendor, model, endpoint: p.endpoint?.name ?? "" }), label: `${model} · ${p.name ?? p.label}` }));
   });
-  return [...main, ...keyed.filter((c) => c.ref !== settings.models.brain)];
+  return [...main, ...keyed.filter((c) => c.ref !== settings.models.brain)].filter((c) => whyNoTasks(settings.myModels?.find((m) => m.ref === c.ref)) === undefined);
 }

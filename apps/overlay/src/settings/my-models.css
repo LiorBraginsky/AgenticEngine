@@ -17,3 +17,13 @@
 .mm-search { width: 100%; max-width: none; }
 .mm-add .ml-list { max-height: none; overflow: visible; }
 .mm-add .ml-none { padding: 28px 16px; text-align: center; color: var(--ds-text-2); }
+.field.tm-row { flex-wrap: nowrap; gap: 4px 14px; }
+.tm-row > .field-text { flex-basis: 120px; }
+.tm-row > .ml-logo { width: 20px; }
+.tm-row.is-paused > span { opacity: 0.55; }
+[data-setting="task-offers"] .un-line:has(> .hint:empty) { min-height: 0; }
+@media (max-width: 820px) {
+  .field.tm-row { flex-wrap: wrap; }
+  .tm-row > :is(.mm-now, .mm-problem) { order: 1; flex: 1 0 100%; box-sizing: border-box; padding-left: 34px; font-size: var(--ds-text-caption); }
+  .mm-row :is(.ml-name, .ml-facts) { white-space: normal; }
+}

@@ -7,3 +7,11 @@ export const thinks: SettingsPage = {
 export const getModels: SettingsPage = {
   cards: (view, _draft, _ui, cb) => cb.models?.show("get-models", view, cb) ?? [],
 };
+
+export const modelTasks: SettingsPage = {
+  cards: (view, _draft, _ui, cb) => cb.models?.show("model-tasks", view, cb) ?? [],
+};
+
+export const addForTasks: SettingsPage = {
+  cards: (view, _draft, _ui, cb) => cb.models?.show("add-for-tasks", view, cb) ?? [],
+};

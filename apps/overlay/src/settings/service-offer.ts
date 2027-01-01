@@ -1,6 +1,6 @@
 import { voiceMode, type SpeechModel, type VoiceServiceView } from "@agentic/contracts";
 import { isKeylessServer, pageOf, serverNameOf, serviceAt, type Service, type ServiceRow } from "./model-service.js";
-import { BRAIN_VAR, defaultRef, isChosen, keyOf, modelName, myModels, problemOf, providerOf, talkingRef } from "./my-models.js";
+import { BRAIN_VAR, defaultRef, isChosen, keyOf, modelName, myModels, pickOwn, problemOf, providerOf } from "./my-models.js";
 import { consentFor, DOES, isForced, KEY_PAYS, MEMORY_VAR, offerFor, PARTS, rememberingNow, serviceNow, speechGoesTo, thinkingNow, whenItThinks, type Consent, type Fact, type Known, type Offer, type Part } from "./one-key.js";
 import { testAgent, type TroubleOf } from "./answers-now.js";
 import { parseRef } from "./refs.js";
@@ -71,8 +71,7 @@ function thinkingOffer(view: SettingsView, provider: string): Offer | undefined 
   const chat = view.catalog.providers.find((p) => p.keyProvider === provider && p.connection === "api-key" && p.comingSoon !== true);
   const [first] = chat?.suggestedModels ?? [];
   const suggested = chat === undefined || first === undefined ? undefined : `${chat.vendor}:${first}${chat.endpoint === undefined ? "" : `@${chat.endpoint.name}`}`;
-  const mine = myModels(view).filter((m) => isOurs(m.ref));
-  const model = mine.find((m) => m.ref === talkingRef(view)) ?? mine[0] ?? (suggested === undefined ? undefined : { ref: suggested, name: modelName(view, suggested) });
+  const model = pickOwn(view, isOurs) ?? (suggested === undefined ? undefined : { ref: suggested, name: modelName(view, suggested) });
   if (model === undefined) return undefined;
   const does = (part: Part): boolean => isOurs(part === "thinks" ? thinkingNow(view) : rememberingNow(view));
   const parts = [["thinks", BRAIN_VAR], ["remembers", MEMORY_VAR]] as const;
@@ -80,7 +79,7 @@ function thinkingOffer(view: SettingsView, provider: string): Offer | undefined 
     service: { id: provider, label: serviceAt(view, provider).name, hears: false, speaks: false, listsVoices: false, key: "present", connected: false, keyProvider: provider },
     model,
     uses: new Set(parts.flatMap(([part]) => (does(part) ? [part] : []))),
-    can: new Set(parts.flatMap(([part, forced]) => (does(part) || isForced(view, forced) ? [] : [part]))),
+    can: new Set(parts.flatMap(([part, forced]) => (does(part) || model.paused === true || isForced(view, forced) ? [] : [part]))),
   };
 }
 
@@ -108,6 +107,7 @@ export function answersInstead(view: SettingsView): string {
 const isWithKey = (view: SettingsView, id: string, ref: string | null): boolean => ref !== null && keyOf(view, ref)?.provider === id;
 
 export function whyMute(view: SettingsView, ref: string, troubleOf: TroubleOf): string | undefined {
+  if (myModels(view).find((m) => m.ref === ref)?.paused === true) return "it is paused";
   const key = keyOf(view, ref);
   if (key?.state === "missing") return "it has no key";
   if (problemOf(view, ref) !== undefined || providerOf(view, ref)?.comingSoon === true) return "its service is not connected";
@@ -148,7 +148,7 @@ export function beforeKey(k: Known, id: string, troubleOf: TroubleOf): Before {
   const keys = view.status.keys.map((key) => (key.provider === id ? { ...key, state: "present" as const } : key));
   const ready = { ...k, view: { ...view, settings: free, status: { ...view.status, keys, running: { ...view.status.running, brain: { ref: null, error: "" } } } } };
   const offer = offerOf(ready, id);
-  if (offer?.model === undefined) return { lines: ["Then you choose the model that answers you."], facts: [], terms: [] };
+  if (offer?.model === undefined || offer.model.paused === true) return { lines: ["Then you choose the model that answers you."], facts: [], terms: [] };
   const { sent, facts, terms } = consentFor(ready, offer, view.settings.models.memory === null ? ["thinks", "remembers"] : ["thinks"]);
   const name = now !== null && isWithKey(view, id, now) ? nameIn(view, now) : offer.model.name;
   return { lines: [`${name} will answer you. ${sent}`], facts, terms };

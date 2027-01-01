@@ -1,7 +1,7 @@
 import { DEFAULT_STT, recommendedVoice, voiceMode, type MyModel, type VoiceMode, type VoiceServiceView } from "@agentic/contracts";
 import { formatSize } from "../onboarding/language.js";
 import type { TroubleOf } from "./answers-now.js";
-import { keyOf, myModels, talkingRef, talkWith } from "./my-models.js";
+import { keyOf, myModels, pausedText, talkingRef, talkWith } from "./my-models.js";
 import { DOES, helpersOf, isAsApplied, labelOf, PARTS, putBack, rememberingNow, same, serviceNow, thinkingNow, type Fact, type Known, type Offer, type Part, type Touched, type VoicePart } from "./one-key.js";
 import { nameIn, offerOf, whyMute } from "./service-offer.js";
 import { addServer, SERVER_TAKEN, serverOf } from "./setup-servers.js";
@@ -145,6 +145,7 @@ function leaveCloud(voice: VoiceSettings, before: VoiceMode | undefined): void {
 function switchOn(next: EngineSettings, { view }: Known, offer: Offer, part: Part): string | undefined {
   if (part === "listens" || part === "speaks") voiceOn(next.voice, offer, part);
   else if (offer.model === undefined) return NOT_READ;
+  else if (offer.model.paused === true) return pausedText(offer.model.name);
   else if (part === "remembers") next.models.memory = offer.model.ref;
   else return thinkWith(next, view, offer.model);
   return undefined;

@@ -446,3 +446,17 @@ test("a change of the AI that did not work says so and keeps the first", async (
   expect(document.querySelector(".tk-ai [role=alert]")?.textContent).toBe("That didn’t work. Try again.");
   expect(document.querySelector(".tk-ai .dd-value")?.textContent).toBe("Three");
 });
+
+test("the menu of a running task names an AI that is paused or off for tasks, and neither can take over", async () => {
+  const marked = { ...SETTINGS, settings: { ...SETTINGS.settings, myModels: [{ ref: "aa:one", name: "One", tasks: false }, { ref: "cc:four", name: "Four", paused: true }, { ref: THREE.ref, name: THREE.name, paused: true }] } };
+  await opened([task(1, { model: THREE })], idOf(1), {}, marked);
+  expect(menu().map((o) => [o.querySelector(".dd-label")?.textContent, o.querySelector(".dd-aside")?.textContent, o.getAttribute("aria-disabled")])).toEqual([["One", "Off for tasks", "true"], ["Four", "Paused", "true"], ["Three", "Paused", null]]);
+});
+
+test("words for a finished task whose AI is paused are not sent, and the reason is named", async () => {
+  const paused = { ...SETTINGS, settings: { ...SETTINGS.settings, myModels: [{ ref: THREE.ref, name: THREE.name, paused: true }] } };
+  const { t, panel } = await opened([task(1, { model: THREE, status: "done" })], idOf(1), {}, paused);
+  t.works = false;
+  expect(await panel.enter("also the price")).toBe(false);
+  expect(t.text()).toContain("Not sent. The model of this task is paused. Resume it in Settings, Models.");
+});

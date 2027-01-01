@@ -289,3 +289,29 @@ test("Get more models: a model the service has and we never heard of is offered,
   expect(at("All models")).toBeGreaterThan(at(DEFAULT));
   expect(at(`${service}:brand-new`)).toBeGreaterThan(at("All models"));
 });
+
+test("Pause on Thinks rests a model: its row says so and can't be picked, until Undo or Resume", async () => {
+  const e = fakeEngine(two());
+  await mount(e);
+  expect([...host.querySelectorAll<HTMLElement>('[data-action="pause"]')].map((b) => b.getAttribute("aria-label"))).toEqual(["Pause Ours"]);
+  q('[data-action="pause"]').focus();
+  await click('[data-action="pause"]');
+  expect(e.view.settings.myModels?.[1]).toEqual({ ref: OURS, name: "Ours", paused: true });
+  expect([q(`${row(OURS)} .mm-now`).textContent, q(row(OURS)).getAttribute("aria-disabled"), (document.activeElement as HTMLElement).dataset["action"]]).toEqual(["Paused", "true", "resume"]);
+  await click(row(OURS));
+  expect(inUse()).toEqual([A]);
+  await click('[name="models-back"]');
+  expect([e.view.settings.myModels?.[1], q('[data-note="said"]').textContent]).toEqual([{ ref: OURS, name: "Ours" }, "Undone."]);
+  await click('[data-action="pause"]');
+  await click('[data-action="resume"]');
+  expect(e.view.settings.myModels?.[1]).toEqual({ ref: OURS, name: "Ours" });
+  await click(row(OURS));
+  expect(inUse()).toEqual([OURS]);
+});
+
+test("a model that remembers says so and has no Pause", async () => {
+  const v = two();
+  v.settings.models.memory = OURS;
+  await mount(fakeEngine(v));
+  expect([q(`${row(OURS)} .mm-now`).textContent, host.querySelector('[data-action="pause"]')]).toEqual(["Remembers", null]);
+});

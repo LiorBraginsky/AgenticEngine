@@ -1,6 +1,6 @@
 import { addedLanguages, isKeptLocal, voiceMode, type MyModel, type ServiceTerms, type VoiceServiceView } from "@agentic/contracts";
 import { LANGUAGE_PACKS } from "../onboarding/language.js";
-import { BRAIN_VAR, modelName, myModels, providerOf, talkingRef } from "./my-models.js";
+import { BRAIN_VAR, modelName, myModels, pickOwn, providerOf, talkingRef } from "./my-models.js";
 import type { EngineSettings, SettingsView, VoiceLanguage, VoiceModelsView } from "./types.js";
 import { listed, modelHere, neededModels, tableLanguages, type VoiceSettings } from "./voice/choices.js";
 import { canHear, canSpeak, cloudOf, voiceToStart } from "./voice/cloud-choice.js";
@@ -52,16 +52,16 @@ export function offerFor({ view, services }: Known, provider: string): Offer | u
   if (!isPresent || chat === undefined || service === undefined) return undefined;
   const does = (["listens", "speaks"] as const).filter((p) => DOES[p](voice, service));
   const isOurs = (ref: string | null): boolean => ref !== null && providerOf(view, ref)?.keyProvider === provider;
-  const mine = myModels(view).filter((m) => isOurs(m.ref));
   const first = chat.suggestedModels[0];
-  const model = mine.find((m) => m.ref === talkingRef(view)) ?? mine[0] ?? (first === undefined ? undefined : { ref: `${chat.vendor}:${first}`, name: chat.modelNames?.[first] ?? first });
+  const model = pickOwn(view, isOurs) ?? (first === undefined ? undefined : { ref: `${chat.vendor}:${first}`, name: chat.modelNames?.[first] ?? first });
   if (model === undefined || does.length === 0) return undefined;
   const uses = new Set<Part>([
     ...(isOurs(thinkingNow(view)) ? ["thinks" as const] : []),
     ...does.filter((p) => serviceNow(voice, services, p)?.id === service.id),
     ...(isOurs(rememberingNow(view)) ? ["remembers" as const] : []),
   ]);
-  const free: Part[] = [...(isForced(view, BRAIN_VAR) ? [] : ["thinks" as const]), ...does, ...(isForced(view, MEMORY_VAR) ? [] : ["remembers" as const])];
+  const rests = model.paused === true;
+  const free: Part[] = [...(rests || isForced(view, BRAIN_VAR) ? [] : ["thinks" as const]), ...does, ...(rests || isForced(view, MEMORY_VAR) ? [] : ["remembers" as const])];
   return { service, model, uses, can: new Set(free.filter((p) => !uses.has(p))) };
 }
 

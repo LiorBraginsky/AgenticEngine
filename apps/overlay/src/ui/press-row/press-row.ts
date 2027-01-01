@@ -8,6 +8,7 @@ export interface PressRowOptions {
   lead?: Node | null;
   aside?: Node | string | null;
   look?: "line" | "bare" | "tile" | "door";
+  wraps?: boolean;
   onClick?: () => void;
   className?: string;
   attrs?: Readonly<Record<string, string>>;
@@ -23,8 +24,8 @@ export function pressWith(row: HTMLButtonElement, ends: readonly (Node | null)[]
   return el("div", ["ds-press-with", className].filter((c) => c !== "").join(" "), [row, ...ends]);
 }
 
-export function pressRow({ title, sub, mark = false, lead, aside, look = "line", onClick, className = "", attrs = {} }: PressRowOptions): HTMLButtonElement {
-  const row = el("button", ["ds-press", LOOKS[look], className].filter((c) => c !== "").join(" "), [
+export function pressRow({ title, sub, mark = false, lead, aside, look = "line", wraps = false, onClick, className = "", attrs = {} }: PressRowOptions): HTMLButtonElement {
+  const row = el("button", ["ds-press", LOOKS[look], wraps ? "ds-press-wraps" : "", className].filter((c) => c !== "").join(" "), [
     mark ? el("span", "ds-press-mark") : null,
     part("lead", lead),
     el("span", "ds-press-text", [part("title", title), part("sub", sub)]),

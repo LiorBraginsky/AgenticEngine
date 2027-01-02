@@ -92,13 +92,13 @@ const geminiAnswer = (): Response =>
 
 const LIST = (model: string): Body => ({ data: [{ id: model, reasoning: { supported_efforts: ["high", "medium", "low"], default_effort: "medium" } }] });
 
-function wire(model: string, answer: () => Response, refuses: (body: Body) => boolean = () => false) {
+function wire(model: string, answer: () => Response, refuses: (body: Body) => boolean = () => false, why = "thoughts must not change") {
   const bodies: Body[] = [];
   const fetch = (async (_url: unknown, init?: RequestInit) => {
     if (init?.body === undefined || init.body === null) return Response.json(LIST(model));
     const body = JSON.parse(String(init.body)) as Body;
     bodies.push(body);
-    return refuses(body) ? Response.json({ error: { message: "thoughts must not change" } }, { status: 400 }) : answer();
+    return refuses(body) ? Response.json({ error: { message: why } }, { status: 400 }) : answer();
   }) as unknown as Fetch;
   return { bodies, fetch };
 }
@@ -185,6 +185,16 @@ test("a service that refuses the thoughts gets the same request without them: th
   const newer = nextStep(await complete(client, REQ));
   await complete(client, newer);
   expect(JSON.stringify(bodies[5])).toContain("sig-1");
+});
+
+test("thoughts that leave no room are not sent again, and the level stays", async () => {
+  const model = "maker/no-room";
+  const { bodies, fetch } = wire(model, openRouterAnswer, (b) => JSON.stringify(b).includes("sig-1"), "This endpoint's maximum context length is 131072 tokens.");
+  const client = openRouter(fetch, model);
+  const step = nextStep(await complete(client, REQ));
+  await complete(client, step);
+  await complete(client, step);
+  expect(bodies.map((b) => [b["reasoning_effort"], JSON.stringify(b).includes("sig-1")])).toEqual([["high", false], ["high", true], ["high", false], ["high", false]]);
 });
 
 test("a warning of the AI SDK never carries a thought into the log", async () => {

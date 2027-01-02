@@ -58,22 +58,29 @@ export function buildPrompt(input: PromptInput): TaskPrompt | undefined {
   let hidden = 0;
   let dropped = 0;
   let unitStart = 0;
+  const kept = new KeptThoughts();
   for (const [i, step] of steps.entries()) {
     if (step.kind !== "tool") unitStart = i;
+    const own = step.kind === "model" && step.modelRef === input.modelRef ? input.thoughts?.get(step.n) : undefined;
+    if (own) kept.add(step.n, own);
     chars += cost(step, "full");
-    if (chars <= budgetChars) continue;
-    for (; chars > target && hidden < i; hidden++) chars += cost(steps[hidden]!, "pointer") - cost(steps[hidden]!, "full");
-    while (chars > target && dropped < unitStart) {
-      do {
-        chars += cost(steps[dropped]!, "dropped") - cost(steps[dropped]!, dropped < hidden ? "pointer" : "full");
-        dropped++;
-      } while (steps[dropped]?.kind === "tool" && dropped < unitStart);
+    if (chars > budgetChars) {
+      for (; chars > target && hidden < i; hidden++) {
+        chars += cost(steps[hidden]!, "pointer") - cost(steps[hidden]!, "full");
+        kept.drop(steps[hidden]!.n);
+      }
+      while (chars > target && dropped < unitStart) {
+        do {
+          chars += cost(steps[dropped]!, "dropped") - cost(steps[dropped]!, dropped < hidden ? "pointer" : "full");
+          dropped++;
+        } while (steps[dropped]?.kind === "tool" && dropped < unitStart);
+      }
     }
+    kept.fit(budgetChars - chars);
   }
   if (chars > budgetChars) return undefined;
   const shown = (i: number): Shown => (i < dropped ? "dropped" : i < hidden ? "pointer" : "full");
-  const thoughts = newestThoughts(input, steps.filter((s, i) => s.kind === "model" && s.modelRef === input.modelRef && shown(i) === "full"), budgetChars - chars);
-  return { messages: render(steps, input.modelRef, shown, limit, thoughts), chars };
+  return { messages: render(steps, input.modelRef, shown, limit, kept.byStep), chars };
 }
 
 const argsOf = (step: TaskStep, limit: number): string => ((step.input ?? "").length > limit ? pointer(step.n) : (step.input ?? ""));
@@ -84,17 +91,27 @@ const textOf = (step: TaskStep): string => readStepText(step.input)?.text ?? "";
 
 const thoughtChars = (thoughts: readonly ModelThought[]): number => thoughts.reduce((sum, t) => sum + t.text.length + (t.replay ? JSON.stringify(t.replay).length : 0), 0);
 
-function newestThoughts({ thoughts }: PromptInput, steps: readonly TaskStep[], room: number): Thoughts {
-  const kept = new Map<number, readonly ModelThought[]>();
-  let left = room;
-  for (const { n } of steps.toReversed()) {
-    const own = thoughts?.get(n);
-    if (own === undefined) continue;
-    left -= thoughtChars(own);
-    if (left < 0) break;
-    kept.set(n, own);
+class KeptThoughts {
+  readonly byStep = new Map<number, readonly ModelThought[]>();
+  private chars = 0;
+
+  add(step: number, thoughts: readonly ModelThought[]): void {
+    this.byStep.set(step, thoughts);
+    this.chars += thoughtChars(thoughts);
   }
-  return kept;
+
+  drop(step: number): void {
+    this.chars -= thoughtChars(this.byStep.get(step) ?? []);
+    this.byStep.delete(step);
+  }
+
+  fit(room: number): void {
+    if (this.chars <= room) return;
+    for (const step of [...this.byStep.keys()]) {
+      if (this.chars <= room / 2 || (this.byStep.size === 1 && this.chars <= room)) return;
+      this.drop(step);
+    }
+  }
 }
 
 function render(steps: readonly TaskStep[], modelRef: string, shown: (i: number) => Shown, limit: number, thoughts: Thoughts): ModelMessage[] {

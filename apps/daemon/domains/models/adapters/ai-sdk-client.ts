@@ -92,7 +92,7 @@ const thoughtParts = (thoughts: readonly ModelThought[], afterCalls: number) => 
 function wordsAndThoughts(content: string, thoughts: readonly ModelThought[]) {
   const words = (from: number, to?: number) => {
     const text = content.slice(from, to);
-    return text === "" ? [] : [{ type: "text" as const, text }];
+    return text === "" || (to !== undefined && text.trim() === "") ? [] : [{ type: "text" as const, text }];
   };
   const among = thoughts.filter((t) => t.afterCalls === 0);
   return [...among.flatMap((t, i) => [...words(among[i - 1]?.afterChars ?? 0, t.afterChars), thoughtPart(t)]), ...words(among.at(-1)?.afterChars ?? 0)];
@@ -223,12 +223,12 @@ export function createAiSdkClient(vendor: AiSdkVendor): ModelClient {
       }
       const thinking = withThoughts(req, (t) => !thoughtsRefused.has(t));
       const thoughts = thoughtsIn(thinking);
-      const attempts: { req: ModelRequest; asked?: Deeper; refused?: () => void }[] = [
+      const attempts: { req: ModelRequest; asked?: Deeper; refused?: (why: ModelErrorKind) => void }[] = [
         ...(thoughts.length > 0 ? [{ req: thinking, asked, refused: () => thoughts.forEach((t) => thoughtsRefused.add(t)) }] : []),
-        { req: plain, asked, refused: () => levelsRefused.add(modelKey) },
+        { req: plain, asked, refused: (why) => void (why === "bad_request" && levelsRefused.add(modelKey)) },
         { req: plain },
       ];
-      let failed: { kind: ModelErrorKind; refused: () => void } | undefined;
+      let failed: { kind: ModelErrorKind; refused: (why: ModelErrorKind) => void } | undefined;
       for (const attempt of attempts) {
         let begun = false;
         let again = false;
@@ -239,7 +239,7 @@ export function createAiSdkClient(vendor: AiSdkVendor): ModelClient {
             again = true;
             break;
           }
-          if (!begun && failed?.kind === "bad_request" && ev.type !== "error") failed.refused();
+          if (!begun && ev.type !== "error") failed?.refused(failed.kind);
           begun = true;
           yield ev;
         }

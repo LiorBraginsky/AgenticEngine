@@ -134,7 +134,12 @@ const withKeys = (view: SettingsView, { paid }: Names): SettingsView => ({
 });
 
 export async function openInner(s: Page, id: string): Promise<void> {
-  if (id === "connect") await s.locator("[data-action=connect]").click();
+  if (id === "connector") await s.locator('[name="connector notes"]').click();
+  else if (id === "add-connector") await s.locator('[name="add-connector"]').click();
+  else if (id === "new-connector" || id === "own-connector") {
+    await openInner(s, "add-connector");
+    await s.locator(`[name="${id === "own-connector" ? "own command" : "app brave-search"}"]`).click();
+  } else if (id === "connect") await s.locator("[data-action=connect]").click();
   else if (["service", "service-key", "service-data"].includes(id)) await s.locator("[data-service]:visible").first().click();
   else if (id === "model-tasks" || id === "add-for-tasks") await s.locator('[data-job="tasks"] .ds-job-name').first().click();
   else if (id === "thinks" || id === "get-models") await s.locator('[data-job="thinks"] .ds-job-name').first().click();

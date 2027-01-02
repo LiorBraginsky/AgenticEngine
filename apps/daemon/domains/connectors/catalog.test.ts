@@ -167,7 +167,7 @@ test("filesystem: the folder replaces the whole placeholder argument", () => {
   const r = buildCatalogConnector(entry("filesystem"), { params: { FOLDER: dir } });
   expect(r).toEqual({
     ok: true,
-    body: { name: "Files (one folder)", transport: { type: "stdio", command: "npx", args: ["-y", "@modelcontextprotocol/server-filesystem", dir], env: {} } },
+    body: { name: "Files", transport: { type: "stdio", command: "npx", args: ["-y", "@modelcontextprotocol/server-filesystem", dir], env: {} } },
   });
 });
 

@@ -6,8 +6,10 @@ export {
 export { controlOf, dropdown, hasOpenList, plain, type Dropdown, type DropdownGroup, type DropdownOption, type DropdownOptions, type SavingDropdownOptions } from "./dropdown/dropdown.js";
 export { pickList, type PickContent, type PickGroup, type PickList, type PickListOptions, type PickRow, type PickTrigger } from "./dropdown/pick-list.js";
 export { actionList, type ActionList, type ActionListOptions, type ActionRow } from "./dropdown/action-list.js";
+export { findBar, shortList, SHORT_LIST_ROWS, type FindBar, type FindBarOptions, type ShortList, type ShortListOptions } from "./find-list/find-list.js";
 export { dimLine, type DimLine } from "./dim-line/dim-line.js";
 export { disclosure, type DisclosureOptions } from "./disclosure/disclosure.js";
+export { checkRow, type CheckRowOptions } from "./check-row/check-row.js";
 export { pressEnds, pressRow, pressWith, type PressRowOptions } from "./press-row/press-row.js";
 export { barChart, seriesKey, SHADES, type BarChartOptions, type BarColumn, type BarSeries, type SeriesTone } from "./bar-chart/bar-chart.js";
 export { jobBand, jobRow, type JobRowOptions } from "./job-band/job-band.js";
@@ -23,3 +25,7 @@ export { pictureList, type PictureListItem, type PictureList, type PictureListOp
 export { palettePicture } from "./palette-picture/palette-picture.js";
 export { tooltip, type TooltipOptions, type TooltipPoint } from "./tooltip/tooltip.js";
 export { ask, type AskOptions } from "./ask/ask.js";
+export { appMark, type AppMarkOptions } from "./app-mark/app-mark.js";
+export { appGrid, appTile, type AppTileOptions } from "./app-tile/app-tile.js";
+export { boxLine, lineGroup, type LineGroupOptions } from "./line-group/line-group.js";
+export { sayList } from "./say-list/say-list.js";

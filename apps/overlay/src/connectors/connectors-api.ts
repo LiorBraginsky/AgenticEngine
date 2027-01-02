@@ -138,13 +138,16 @@ export async function deleteConnector(deps: ConnectorsApiDeps, id: string): Prom
   return interpret<void>(await send(deps, "connectors.remove", (c, o) => c.send("connectors.remove", { params: { id } }, o())), [204], undefined);
 }
 
-export async function previewClaudeDesktopImport(deps: ConnectorsApiDeps): Promise<ApiResult<ImportCandidate[]>> {
+export const DESKTOP_APP = "Claude Desktop";
+export const isFromDesktop = (source: ConnectorView["source"]): boolean => source === "claude-desktop";
+
+export async function previewDesktopImport(deps: ConnectorsApiDeps): Promise<ApiResult<ImportCandidate[]>> {
   const body = { confirm: false } as const;
   const r = interpret(await send(deps, "connectors.import", (c, o) => c.send("connectors.import", { body }, o(body))), [200], PreviewResponse);
   return r.kind === "ok" ? { kind: "ok", data: r.data.candidates } : r;
 }
 
-export async function confirmClaudeDesktopImport(
+export async function confirmDesktopImport(
   deps: ConnectorsApiDeps, names: string[],
 ): Promise<ApiResult<{ imported: string[]; skipped: string[] }>> {
   const body = { confirm: true, names } as const;

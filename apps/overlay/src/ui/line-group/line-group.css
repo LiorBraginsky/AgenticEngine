@@ -1,0 +1,8 @@
+.ds-line-group { display: flex; flex-direction: column; gap: 10px; }
+.ds-line-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.ds-line-words { flex: 1 1 200px; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.ds-line-title { margin: 0; font: 600 var(--ds-text-group)/1.3 var(--ds-font); color: var(--ds-text); }
+.ds-line-sub { margin: 0; color: var(--ds-text-2); font-size: var(--ds-text-ctl); line-height: 1.35; }
+.ds-line-box { padding: 4px 16px; border-radius: var(--ds-radius-tile); background: var(--ds-tile-fill); }
+.ds-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 14px; min-height: 50px; padding: 6px 0; box-sizing: border-box; font-size: var(--ds-text-body); }
+.ds-line-label { flex: 1 1 90px; min-width: 0; overflow-wrap: anywhere; }

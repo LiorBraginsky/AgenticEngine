@@ -1,7 +1,7 @@
 import { test, expect, spyOn } from "bun:test";
 import {
-  listConnectors, addConnector, updateConnector, deleteConnector, previewClaudeDesktopImport,
-  confirmClaudeDesktopImport, startOAuth, callAppTool, openLink, listCatalog, addFromCatalog, type ConnectorsApiDeps,
+  listConnectors, addConnector, updateConnector, deleteConnector, previewDesktopImport,
+  confirmDesktopImport, startOAuth, callAppTool, openLink, listCatalog, addFromCatalog, type ConnectorsApiDeps,
   APP_CALL_TIMEOUT_MS, OAUTH_START_TIMEOUT_MS, CATALOG_ADD_TIMEOUT_MS, CHECK_TIMEOUT_MS, checkConnector,
   type CatalogEntryView, type ConnectorView, type ImportCandidate,
 } from "./connectors-api.js";
@@ -97,15 +97,15 @@ test("import preview / confirm: bodies and parsed results", async () => {
     const body = JSON.parse(String(c.init!.body)) as { confirm: boolean };
     return body.confirm ? json(200, { imported: ["fs"], skipped: [] }) : json(200, { candidates: [candidate] });
   });
-  expect(await previewClaudeDesktopImport(d)).toEqual({ kind: "ok", data: [candidate] });
-  expect(await confirmClaudeDesktopImport(d, ["fs"])).toEqual({ kind: "ok", data: { imported: ["fs"], skipped: [] } });
+  expect(await previewDesktopImport(d)).toEqual({ kind: "ok", data: [candidate] });
+  expect(await confirmDesktopImport(d, ["fs"])).toEqual({ kind: "ok", data: { imported: ["fs"], skipped: [] } });
   expect(JSON.parse(String(calls[0]!.init!.body))).toEqual({ confirm: false });
   expect(JSON.parse(String(calls[1]!.init!.body))).toEqual({ confirm: true, names: ["fs"] });
 });
 
 test("import preview: 404 (Claude Desktop config missing) -> not_found", async () => {
   const { d } = deps(() => json(404, { error: "not_found" }));
-  expect((await previewClaudeDesktopImport(d)).kind).toBe("not_found");
+  expect((await previewDesktopImport(d)).kind).toBe("not_found");
 });
 
 test("startOAuth: ok returns the URL; 409 -> rejected; non-http URL -> bad_response", async () => {

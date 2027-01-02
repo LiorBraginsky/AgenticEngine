@@ -14,7 +14,6 @@
   backdrop-filter: none;
 }
 
-:root[data-tinted] #connectors-root .cx-delete:not(.armed) { background: var(--ds-bad-ctl, var(--ds-ctl)); }
 :root[data-tinted~="pill"] #voice-pill .vp-wave > span { background: var(--ds-accent); }
 :root[data-tinted~="cards"] #presence-strip {
   --ui-border: var(--ds-line);

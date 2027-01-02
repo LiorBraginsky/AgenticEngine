@@ -89,7 +89,6 @@ test("every control on every Settings page has a name tied to it", async () => {
   };
   for (const id of PAGE_IDS) {
     await show(s, id);
-    if (id === "connectors") await s.getByRole("button", { name: "Open Notes" }).click();
     await check(id);
   }
   await ownServer(s);
@@ -111,7 +110,7 @@ const STRAY = `(() => {
 const ON_PAGE = `[...new Set([...document.querySelectorAll("#settings-main [data-setting]")].filter((n) => n.checkVisibility() && n.getBoundingClientRect().height > 0).map((n) => n.dataset.setting))]`;
 
 async function loaded(s: Page): Promise<void> {
-  for (const at of ["[data-model]", ".cx-tools", "#task-mode-root .tasks-choice", ".us-legend li", "#who-root .al-rows, #who-root .hint", "[data-item]", "[data-silenced]"]) await s.locator(at).first().waitFor({ state: "attached" });
+  for (const at of ["[data-model]", '[name="connector notes"]', "#task-mode-root .tasks-choice", ".us-legend li", "#who-root .al-rows, #who-root .hint", "[data-item]", "[data-silenced]"]) await s.locator(at).first().waitFor({ state: "attached" });
 }
 
 const MEMORY = { now: "[data-line-id]", history: ".feed-row", facts: ".fact-row", rules: "textarea" } as const;
@@ -121,6 +120,11 @@ async function memoryLoaded(s: Page): Promise<void> {
     await s.locator(`#${id}-root ${MEMORY[id]}`).first().waitFor();
   }
 }
+
+const INNER_HOLDS: Partial<Record<PageId, string[]>> = {
+  service: ["services"], "service-key": ["services"], "service-data": ["services"],
+  connector: ["connectors"], "add-connector": ["add-connector"], "new-connector": ["add-connector"], "own-connector": ["add-connector"],
+};
 
 test("every control in Settings belongs to a setting the search knows, and every such setting is on its page", async () => {
   const e = (engine = await startFull());
@@ -138,12 +142,10 @@ test("every control in Settings belongs to a setting the search knows, and every
   for (const page of PAGE_IDS) {
     await show(s, page);
     const seen = (await s.evaluate(ON_PAGE)) as string[];
-    const own = ["service", "service-key", "service-data"].includes(page) ? ["services"] : SETTINGS.filter((x) => x.page === page).map((x) => x.id);
+    const own = INNER_HOLDS[page] ?? SETTINGS.filter((x) => x.page === page).map((x) => x.id);
     expect({ page, ids: seen.toSorted() }).toEqual({ page, ids: own.toSorted() });
     expect(await stray()).toEqual([]);
   }
-  await show(s, "connectors");
-  await s.getByRole("button", { name: "Add a connector" }).click();
   await ownServer(s);
   expect(await stray()).toEqual([]);
   await show(s, "models");

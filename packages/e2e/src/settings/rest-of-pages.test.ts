@@ -1,7 +1,7 @@
 import { afterAll, afterEach, expect, test } from "bun:test";
 import type { Page } from "playwright-core";
 import { defaultColor, type SettingsView } from "@agentic/contracts";
-import { CLEANUP_LIMIT_MS, closeBrowser, Engine, waitFor } from "../harness.js";
+import { CLEANUP_LIMIT_MS, closeBrowser, Engine, settled, waitFor } from "../harness.js";
 import { engineApi } from "../verify/instances.js";
 import { openInner, startFull } from "./full-settings.js";
 
@@ -33,11 +33,11 @@ test("the keyboard stays on a connector's switch after Space turns it off", asyn
   const notes = { id: "notes", name: "Notes", source: "manual", transport: { type: "http", url: "https://notes.invalid/mcp" }, tools: [] };
   await e.context.route((u) => u.pathname === "/connectors/notes", (route) => route.fulfill({ json: { connector: { ...notes, enabled: false, status: "disabled" } } }));
   const s = await openPage(e, "Connectors");
-  await s.getByRole("button", { name: "Open Notes" }).press("Enter");
-  await s.getByRole("switch", { name: "Enabled: Notes" }).press("Space");
-  await s.locator('[data-id="notes"]').getByText("Disabled", { exact: true }).waitFor();
-  expect(await focused(s)).toBe("Enabled: Notes");
-  expect(await s.getByRole("switch", { name: "Enabled: Notes" }).isChecked()).toBe(false);
+  await s.locator('[name="connector notes"]').press("Enter");
+  const power = s.getByRole("switch", { name: "Use Notes" });
+  await power.press("Space");
+  await s.locator('[name="connector notes"]').getByText("Turned off", { exact: true }).waitFor({ state: "attached" });
+  expect([await focused(s), await power.isChecked()]).toEqual(["Use Notes", false]);
 }, T);
 
 test("See why shows the checks and stays open, with the keyboard on it, when another setting changes", async () => {
@@ -128,8 +128,12 @@ test("the pages fit a small window: nothing is wider than the page", async () =>
     await s.setViewportSize({ width, height });
     for (const page of ["Connectors", "Memory", "Permissions", "Voice and language", "Spending", "General"]) {
       await s.locator("#settings-sidebar").getByRole("button", { name: page, exact: true }).click();
-      if (page === "Connectors" && width === 720) await s.getByRole("button", { name: "Open Notes" }).click();
       expect({ page, width, over: await s.locator("#settings-main").evaluate((n) => n.scrollWidth - n.clientWidth) }).toEqual({ page, width, over: 0 });
+      for (const inner of page === "Connectors" ? ["connector", "add-connector", "new-connector", "own-connector"] : []) {
+        await s.locator("#settings-sidebar").getByRole("button", { name: page, exact: true }).click();
+        await openInner(s, inner);
+        expect({ inner, width, over: await s.locator("#settings-main").evaluate((n) => n.scrollWidth - n.clientWidth) }).toEqual({ inner, width, over: 0 });
+      }
       if (page !== "Spending") continue;
       await s.locator(".us-legend li").first().waitFor();
       const [choices, chart] = [await s.locator(".us-tools").boundingBox(), await s.locator(".us-body").boundingBox()];
@@ -141,4 +145,66 @@ test("the pages fit a small window: nothing is wider than the page", async () =>
       expect({ page, width, over: await s.locator("#settings-main").evaluate((n) => n.scrollWidth - n.clientWidth) }).toEqual({ page, width, over: 0 });
     }
   }
+}, T);
+
+test("the whole tile of a connector opens its page, also its edge and its arrow, and Back leads to the tiles", async () => {
+  const e = (engine = await startFull());
+  const s = await openPage(e, "Connectors");
+  const tile = s.locator('[name="connector notes"]').locator("xpath=..");
+  await tile.waitFor();
+  const { width, height } = (await tile.boundingBox()) ?? { width: 0, height: 0 };
+  expect(width).toBeGreaterThan(200);
+  for (const position of [{ x: 4, y: 4 }, { x: width - 14, y: height / 2 }, { x: width / 2, y: height - 4 }]) {
+    await tile.click({ position });
+    await s.locator('#settings-main[data-tab="connector"]').waitFor();
+    await s.getByRole("heading", { level: 1, name: "Notes" }).waitFor();
+    await s.locator("#settings-back").click();
+    await s.locator('#settings-main[data-tab="connectors"]').waitFor();
+  }
+}, T);
+
+test("leaving a connector while Engine still works on it keeps the person where they went, and a refusal waits for them", async () => {
+  const e = (engine = await startFull());
+  const late: (() => Promise<void>)[] = [];
+  await e.context.route((u) => u.pathname === "/connectors/notes", (route) => {
+    const isRemoval = route.request().method() === "DELETE";
+    late.push(() => route.fulfill(isRemoval ? { status: 204, body: "" } : { status: 400, json: { error: "bad_body", message: "not saved" } }));
+  });
+  const s = await openPage(e, "Connectors");
+  const side = (name: string): Promise<void> => s.locator("#settings-sidebar").getByRole("button", { name, exact: true }).click();
+  const answer = async (count: number): Promise<void> => {
+    await waitFor("the request", () => Promise.resolve(late.length === count || undefined));
+    const listed = s.waitForResponse((r) => new URL(r.url()).pathname === "/connectors");
+    await late[count - 1]?.();
+    await (await listed).finished();
+  };
+  await s.locator('[name="connector notes"]').click();
+  await s.locator('[data-tool="write"] label', { hasText: "Off" }).click();
+  await side("Memory");
+  await answer(1);
+  await side("Connectors");
+  await s.locator("#connectors-root").getByText("not saved", { exact: true }).waitFor();
+
+  await s.locator('[name="connector notes"]').click();
+  await s.locator('[name="remove-connector"]').click();
+  await s.locator('[name="ask-yes"]').click();
+  await side("Memory");
+  await answer(2);
+  await settled(s);
+  expect(await s.locator("#settings-main").getAttribute("data-tab")).toBe("memory");
+}, T);
+
+test("after a connector is removed with the keyboard, the keyboard is on Add a connector; the switch keeps it when the window comes back", async () => {
+  const e = (engine = await startFull());
+  await e.context.route((u) => u.pathname === "/connectors/notes", (route) => route.fulfill({ status: 204, body: "" }));
+  const s = await openPage(e, "Connectors");
+  await s.locator('[name="connector notes"]').press("Enter");
+  await s.getByRole("switch", { name: "Use Notes" }).focus();
+  await s.evaluate("window.dispatchEvent(new Event('focus'))");
+  await settled(s);
+  expect(await focused(s)).toBe("Use Notes");
+  await s.locator('[name="remove-connector"]').press("Enter");
+  await s.locator('[name="ask-yes"]').press("Enter");
+  await s.locator('#settings-main[data-tab="connectors"]').waitFor();
+  expect(await s.evaluate("document.activeElement.getAttribute('name')")).toBe("add-connector");
 }, T);

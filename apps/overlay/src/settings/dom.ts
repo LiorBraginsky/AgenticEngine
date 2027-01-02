@@ -24,7 +24,9 @@ export function refill(host: HTMLElement, nodes: readonly Node[]): void {
   const active = controlOf(document.activeElement);
   const name = active !== null && host.contains(active) ? active.getAttribute("name") : null;
   put(host, nodes);
-  if (name !== null && !host.contains(document.activeElement)) [...host.querySelectorAll<HTMLElement>("[name]")].find((n) => n.getAttribute("name") === name)?.focus({ preventScroll: true });
+  if (name === null || host.contains(document.activeElement)) return;
+  const same = [...host.querySelectorAll<HTMLElement>("[name]")].filter((n) => n.getAttribute("name") === name);
+  (same.find((n) => n.matches("input:checked")) ?? same[0])?.focus({ preventScroll: true });
 }
 
 export type Keep = (name: string, state: unknown, make: () => HTMLElement) => HTMLElement;

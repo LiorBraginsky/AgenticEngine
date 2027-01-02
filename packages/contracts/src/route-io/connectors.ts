@@ -22,6 +22,21 @@ export type TransportView = z.infer<typeof TransportView>;
 export const ConnectorStatus = z.enum(["disabled", "idle", "connecting", "ready", "error", "needs_auth"]);
 export type ConnectorStatus = z.infer<typeof ConnectorStatus>;
 
+export const ConnectorLogo = z.object({
+  path: z.string().regex(/^[MmZzLlHhVvCcSsQqTtAaEe0-9 ,.+-]{1,8000}$/),
+  color: z.string().regex(/^#[0-9a-f]{6}$/).optional(),
+  line: z.literal(true).optional(),
+});
+export type ConnectorLogo = z.infer<typeof ConnectorLogo>;
+
+export const ConnectorOrigin = z.object({
+  id: z.string(),
+  description: z.string(),
+  logo: ConnectorLogo.optional(),
+  place: z.string().optional(),
+});
+export type ConnectorOrigin = z.infer<typeof ConnectorOrigin>;
+
 export const ConnectorView = z.object({
   id: z.string(),
   name: z.string(),
@@ -34,6 +49,7 @@ export const ConnectorView = z.object({
   transport: TransportView,
   tools: z.array(ConnectorToolView),
   default_tools: z.array(z.string()).optional(),
+  origin: ConnectorOrigin.optional(),
 });
 export type ConnectorView = z.infer<typeof ConnectorView>;
 
@@ -50,6 +66,9 @@ export const CatalogEntryView = z.object({
   id: z.string(),
   name: z.string(),
   description: z.string(),
+  short: z.string().optional(),
+  says: z.array(z.string()).optional(),
+  logo: ConnectorLogo.optional(),
   category: z.string(),
   transport: TransportView,
   params: z.array(z.object({ name: z.string(), label: z.string(), kind: z.literal("directory"), help: z.string().optional() })),

@@ -248,14 +248,12 @@ test("a half-typed key in the catalogue of connectors stays, also when the windo
   const e = (engine = await startRealTurns());
   const s = await openTab(e, "Connectors");
   await s.getByRole("button", { name: "Add a connector" }).click();
-  await s.getByRole("button", { name: "Browse catalog…" }).click();
-  const card = s.locator('.cx-catalog-entry:has([data-auth="api-key"])').first();
-  await card.getByRole("button", { name: "Add" }).click();
-  const key = card.locator('input[type="password"]').first();
+  await s.locator('[name="app brave-search"]').click();
+  const key = s.locator('#settings-main input[type="password"]:visible').first();
   await key.fill("half");
   await darkElsewhere(e, s);
   expect([await key.inputValue(), await key.isVisible(), await hasFollowed(s)]).toEqual(["half", true, false]);
-  const again = s.waitForResponse(asks("/connectors/catalog"));
+  const again = s.waitForResponse(asks("/connectors"));
   await s.evaluate("window.dispatchEvent(new Event('focus'))");
   await (await again).finished();
   await settled(s);
@@ -379,11 +377,12 @@ test("a save that Engine keeps failing is tried again once, not on every check",
 test("the question before a connector is deleted stays open; the page follows once it is taken back", async () => {
   const e = (engine = await startRealTurns());
   const s = await openTab(e, "Connectors");
-  await s.getByRole("button", { name: "Open Notes" }).click();
-  await s.locator('[data-id="notes"] .cx-delete').click();
+  await s.locator('[name="connector notes"]').click();
+  await s.locator('[name="remove-connector"]').click();
   await darkElsewhere(e, s);
-  expect([await s.getByRole("button", { name: "Confirm delete" }).isVisible(), await hasFollowed(s)]).toEqual([true, false]);
-  await s.locator(".cx-title").first().click();
-  await s.locator('[data-id="notes"]').getByRole("button", { name: "Delete", exact: true }).waitFor();
+  const question = s.getByRole("alertdialog", { name: "Remove Notes?" });
+  expect([await question.isVisible(), await hasFollowed(s)]).toEqual([true, false]);
+  await question.getByRole("button", { name: "Cancel" }).click();
+  await question.waitFor({ state: "detached" });
   await followed(s);
 }, T);

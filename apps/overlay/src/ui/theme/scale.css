@@ -5,9 +5,14 @@
   --ds-text-reading:  14px;
   --ds-text-heading:  15px;
   --ds-text-large:    20px;
+  --ds-text-letter:   21px;
+  --ds-text-initial:  32px;
 
   --ds-radius-mark:   4px;
   --ds-radius-item:   8px;
+  --ds-radius-app:    11px;
+  --ds-radius-tile:   14px;
+  --ds-radius-page:   17px;
   --ds-radius-pill:   999px;
 
   --ds-ctl-h-small:   22px;

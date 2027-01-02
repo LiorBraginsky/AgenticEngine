@@ -1,4 +1,5 @@
 import type { ConnectorPatch, ConnectorView, Policy, TransportView } from "./connectors-api.js";
+import { background } from "../lifecycle/background.js";
 import { field, setting } from "../settings/dom.js";
 import { openButton } from "../settings/open-button.js";
 import { controlOf, dropdown, type DropdownOption } from "../ui/index.js";
@@ -28,8 +29,8 @@ const CHOICES: readonly DropdownOption<Policy | "default">[] = [
   { value: "default", label: "Default" }, { value: "auto", label: "Auto" }, { value: "ask", label: "Ask first" }, { value: "off", label: "Off" },
 ];
 const PLAIN_SIGN_IN = "sign-in required";
-const STATUS_LABELS: Record<ConnectorView["status"], string> = {
-  disabled: "Disabled", idle: "Idle", connecting: "Connecting…", ready: "Ready",
+const STATUS_LABELS: Record<Exclude<ConnectorView["status"], "ready">, string> = {
+  disabled: "Disabled", idle: "Idle", connecting: "Connecting…",
   error: "Not working", needs_auth: "Needs sign-in",
 };
 
@@ -60,6 +61,7 @@ export interface ConnectorRowDeps {
   importedFrom?: string;
   onOpen(open: boolean): void;
   onClosed(): void;
+  addressOf(): Promise<string>;
   patch(patch: ConnectorPatch): void;
   signIn(button: HTMLButtonElement): void;
   check(button: HTMLButtonElement): void;
@@ -154,11 +156,11 @@ function deleteButton({ onClosed, remove }: ConnectorRowDeps): HTMLButtonElement
   });
 }
 
-function server(c: ConnectorView, deps: ConnectorRowDeps): HTMLElement {
+function server(c: ConnectorView, deps: ConnectorRowDeps, address: HTMLElement): HTMLElement {
   const text = h("div", "cx-about");
-  text.append(h("div", "cx-transport", transportSummary(c.transport)));
   if (deps.importedFrom !== undefined) text.append(h("div", "cx-note cx-source", `from ${deps.importedFrom}`));
   if (c.enabled && c.checked_at !== undefined) text.append(h("div", "cx-checked", describeChecked(c.checked_at, deps.now)));
+  text.append(address);
   const row = h("div", "cx-server");
   row.append(text);
   if (c.enabled && c.status !== "connecting") row.append(action("check", "cx-check", c.status === "ready" ? "Check" : "Check again", deps.check));
@@ -169,6 +171,7 @@ function server(c: ConnectorView, deps: ConnectorRowDeps): HTMLElement {
 export function connectorRow(c: ConnectorView, deps: ConnectorRowDeps): HTMLLIElement {
   const li = h("li", "cx-connector");
   li.dataset["id"] = c.id;
+  li.dataset["status"] = c.status;
   const more = h("div", "cx-more");
   more.id = `cx-more-${c.id}`;
   more.append(enabledRow(c, deps.patch));
@@ -177,7 +180,8 @@ export function connectorRow(c: ConnectorView, deps: ConnectorRowDeps): HTMLLIEl
     tools.append(...c.tools.map((t) => toolRow(c, t, deps)));
     more.append(tools);
   }
-  more.append(server(c, deps));
+  const address = h("div", "cx-transport");
+  more.append(server(c, deps, address));
 
   const open = control("open", openButton("", () => {
     const on = more.hidden === true;
@@ -190,6 +194,7 @@ export function connectorRow(c: ConnectorView, deps: ConnectorRowDeps): HTMLLIEl
   if (c.tools.length > 0) setting("connector-tools", open);
   const show = (on: boolean): void => {
     more.hidden = !on;
+    if (on) background(deps.addressOf().then((text) => { address.textContent = text; }), "connectors/row");
     label.textContent = on ? "Close" : "Open";
     open.setAttribute("aria-expanded", String(on));
     open.setAttribute("aria-label", `${on ? "Close" : "Open"} ${c.name}`);
@@ -199,7 +204,7 @@ export function connectorRow(c: ConnectorView, deps: ConnectorRowDeps): HTMLLIEl
   const head = h("div", "cx-connector-head");
   head.append(about(c));
   if (c.status === "needs_auth") head.append(action("signin", "cx-signin", "Sign in", deps.signIn));
-  else {
+  else if (c.status !== "ready") {
     const state = h("span", "cx-state", STATUS_LABELS[c.status]);
     state.dataset["status"] = c.status;
     head.append(state);

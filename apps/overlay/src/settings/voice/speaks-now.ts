@@ -24,7 +24,9 @@ export function speaksNow(s: Screen, lang: VoiceLanguage): SpeaksNow {
   const service = isSpokenByService(s.voice, lang) ? cloudOf(s.voice).speak?.service : undefined;
   const id = modelHere(s.voice, "tts", lang);
   const chosen = service === undefined ? shortLabel(s, id) : serviceLabel(s, service);
-  const isHere = service !== undefined || isReady(loadFor(s, { ids: [id] }));
+  const load = loadFor(s, { ids: [id] });
+  const isLost = service === undefined && load.at === "gone";
+  const isHere = service !== undefined || (isReady(load) && !isLost);
   const isUnlisted = service !== undefined && isNotListed(s, service, lang);
   const said = (text: string, why?: string): SpeaksNow => ({
     text,
@@ -33,8 +35,8 @@ export function speaksNow(s: Screen, lang: VoiceLanguage): SpeaksNow {
       ...(isUnlisted ? [{ title: "Not listed", text: `${unlistedNote(chosen)}. Its voice speaks it anyway. If it sounds bad, pick a voice on this Mac in Speaks.` }] : []),
     ],
   });
-  const later = isHere ? undefined : `${chosen} speaks it once it has downloaded.`;
-  if (!s.voice.enabled) return said(`${chosen}, once Voice is on`, later);
+  const later = isHere ? undefined : isLost ? `${chosen} is no longer offered. Pick another voice in Speaks.` : `${chosen} speaks it once it has downloaded.`;
+  if (!s.voice.enabled) return said(isLost ? "Pick another voice" : `${chosen}, once Voice is on`, later);
   const speech = s.models.view()?.speech;
   if (speech === "failed") return said("Voice did not start");
   const now = typeof speech === "object" ? speech.speaks.find((x) => x.langs.includes(lang)) : undefined;

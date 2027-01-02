@@ -4,6 +4,7 @@ import { tableLanguages } from "../settings/voice/choices.js";
 import { icon } from "../ui/ds.js";
 import { byEnglishName, DEFAULT_LANGUAGE, formatSize, LANGUAGE_PACKS } from "./language.js";
 import { chosenModels, withLanguages, type VoiceChoice } from "./voice-choice.js";
+import { isGone } from "../settings/voice/load.js";
 import { allHere, sizeMb } from "./voice-load.js";
 import { band, el, row } from "./voice-rows.js";
 
@@ -64,7 +65,7 @@ export function createLanguageStep(deps: LanguageStepDeps): LanguageStep {
     const view = deps.view();
     if (view?.canDownload === false) return "Voice models download on macOS only.";
     if (view !== null && allHere(view, models())) return "My voice for these languages is already on this Mac.";
-    const mb = view === null ? 0 : models().filter((id) => view.states[id]?.state !== "installed").reduce((sum, id) => sum + sizeMb(view, id), 0);
+    const mb = view === null ? 0 : models().filter((id) => view.states[id]?.state !== "installed" && !isGone(view, id)).reduce((sum, id) => sum + sizeMb(view, id), 0);
     return `I set up the voice myself: ${mb > 0 ? `${formatSize(mb)}, ` : ""}free, stays on this Mac. It downloads while you go on.`;
   }
 

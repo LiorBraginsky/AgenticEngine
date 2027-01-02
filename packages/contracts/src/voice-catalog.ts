@@ -24,6 +24,7 @@ export interface VoiceModel {
   languages: readonly VoiceLanguage[];
   tunedFor?: readonly VoiceLanguage[];
   fineTune?: boolean;
+  isRetired?: true;
   sizeMb: number;
   license: string;
   credit?: string;
@@ -185,9 +186,10 @@ export const VOICE_MODELS: readonly VoiceModel[] = [
     label: "HolosTTS (Ukrainian)",
     languages: ["uk"],
     sizeMb: 540,
-    license: "to be confirmed",
-    note: "The shipped Ukrainian voice must be one we have the rights to (ADR-0020).",
+    license: "MIT, but its author took the voices without their owners' consent",
+    note: "No longer offered for download. One that is already here keeps working.",
     isDefault: false,
+    isRetired: true,
     source: { repo: "patriotyk/HolosTTS", include: ["mlx/config.json", "mlx/model.safetensors", "mlx/voices.npz"] },
   },
   {
@@ -282,6 +284,8 @@ export const DEFAULT_STT = defaultListening();
 
 export const madeFor = (m: VoiceModel, lang: VoiceLanguage): boolean =>
   (m.languages.length === 1 && m.languages[0] === lang) || (m.tunedFor ?? []).includes(lang);
+
+export const isRetired = (id: string): boolean => VOICE_MODELS.some((m) => m.id === id && m.isRetired === true);
 
 export function recommendedVoice(lang: VoiceLanguage): string {
   const best = VOICE_MODELS.find((m) => m.stage === "tts" && m.isDefault && m.languages.includes(lang));

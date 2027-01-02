@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { DEFAULT_STT, hearsAtLast, isKeptLocal, recommendedVoice, VOICE_HELPERS, VOICE_LIBRARIES, VOICE_MODELS, voiceMode, type VoiceServiceView } from "@agentic/contracts";
+import { DEFAULT_STT, hearsAtLast, isKeptLocal, isRetired, recommendedVoice, VOICE_HELPERS, VOICE_LIBRARIES, VOICE_MODELS, voiceMode, type VoiceServiceView } from "@agentic/contracts";
 import { pointsIn } from "../../ui/tooltip/tooltip.test-util.js";
 import { LANGUAGE_PACKS } from "../../onboarding/language.js";
 import { sampleView } from "../fixtures.test-util.js";
@@ -125,8 +125,8 @@ test("over random states, every language whose hearing or voice a press changes 
         const [item, sub] = [row.dataset["item"] ?? "", row.querySelector(".ds-press-sub")?.textContent ?? ""];
         row.click();
         const context = `${stage} page, press ${item}, said "${said.join(" ")}", from ${JSON.stringify(start)}`;
-        const newly = newlyNeeded(start, saved.voice);
-        const resumed = neededBy(saved.voice).filter((id) => cutShort.includes(id));
+        const newly = newlyNeeded(start, saved.voice).filter((id) => here.has(id) || !isRetired(id));
+        const resumed = neededBy(saved.voice).filter((id) => cutShort.includes(id) && !isRetired(id));
         resumptions += resumed.some((id) => !newly.includes(id)) ? 1 : 0;
         const helpers = newly.length > 0 || (stage === "stt" && item.startsWith("service ")) ? HELPERS : resumed.length > 0 ? [VOICE_LIBRARIES] : [];
         const helpersMb = helpers.filter((x) => !here.has(x.id)).reduce((mb, x) => mb + x.sizeMb, 0);
@@ -155,7 +155,7 @@ test("over random states, every language whose hearing or voice a press changes 
             if (was === now && !isUnheard) continue;
             const isNamed = isPressed
               ? names(lead, l) && !sentences(sub).some((x) => x.endsWith("not listed") && names(x, l) && !isService)
-              : said.some((x) => names(x, l) && x.includes(plainLabel(now)) && (here.has(now) || (job === "stt" ? x.includes("will not hear") : /once (you download it|Engine has downloaded it)/.test(x))));
+              : said.some((x) => names(x, l) && x.includes(plainLabel(now)) && (here.has(now) || (job === "stt" ? x.includes("will not hear") : (isRetired(now) ? /no longer offered/ : /once (you download it|Engine has downloaded it)/).test(x))));
             if (!isNamed) fail("not named");
           }
         }

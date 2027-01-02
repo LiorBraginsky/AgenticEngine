@@ -101,6 +101,13 @@ test("POST download: unknown model → 400; bad JSON → 400; GET on it → 405"
   expect(downloads.length).toBe(0);
 });
 
+test("POST download of a voice Engine no longer offers is refused with words for the person", async () => {
+  const res = await fetch(`${base()}/download`, { method: "POST", headers: { ...auth(), "content-type": "application/json" }, body: JSON.stringify({ model: "holos-uk" }) });
+  expect(res.status).toBe(409);
+  expect(await res.json()).toEqual({ error: "not_offered", detail: "Engine no longer offers this voice. Pick another one." });
+  expect(downloads.length).toBe(0);
+});
+
 test("POST download queues it: 202, the state turns downloading, the downloader gets the catalogue source", async () => {
   const res = await fetch(`${base()}/download`, {
     method: "POST",

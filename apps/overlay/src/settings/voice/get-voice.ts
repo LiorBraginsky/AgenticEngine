@@ -1,3 +1,4 @@
+import { isRetired } from "@agentic/contracts";
 import { VOICE_LANGUAGES } from "@agentic/contracts";
 import type { VoiceModel } from "../types.js";
 import { chip, segments, textField, tooltip } from "../../ui/index.js";
@@ -30,7 +31,7 @@ export function getVoice(s: Screen): (Node | null)[] {
   const { library: stage, find, mine } = s.ui;
   const languages = tableLanguages(s.voice);
   const all = s.view.catalog.voiceModels.filter((m) => m.stage === stage && m.sizeMb > 0);
-  const fits = all.filter((m) => hasWords(wordsOf(m), find.trim()) && (!mine || languages.every((l) => m.languages.includes(l))));
+  const fits = all.filter((m) => !isRetired(m.id)).filter((m) => hasWords(wordsOf(m), find.trim()) && (!mine || languages.every((l) => m.languages.includes(l))));
   const tabs = segments("Which models", [{ value: "stt", label: "Listening" }, { value: "tts", label: "Speaking" }] as const, (v) => s.set({ library: v }), "voice-library");
   tabs.show(stage);
   const search = textField({ value: find, type: "search", name: "voice-search", placeholder: FIND[stage], label: FIND[stage], attrs: { autocomplete: "off", spellcheck: "false" }, onInput: (v) => s.set({ find: v }) });

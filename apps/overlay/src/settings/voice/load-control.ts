@@ -83,6 +83,7 @@ function parts(s: LoadScreen, c: LoadControl, load: Load): (Node | null)[] {
     case "unknown":
       return [];
     case "builtin":
+    case "gone":
       return [word(loadNote(load))];
     case "missing":
       return [download(c.look === "row" ? "Download" : loadNote(load), load.ids, load.mb)];

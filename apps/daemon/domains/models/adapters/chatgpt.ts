@@ -5,7 +5,7 @@ import { STATUS_DETAIL, createAiSdkClient, errorStatus, isConnectionFailure, unw
 import { withHttpStatusLog } from "./http-status-log.js";
 import { limitError } from "./limit-errors.js";
 import { withStallWatch, type StallWatchOptions } from "./stall-watch.js";
-import { OPENAI_BASE_URL, OPENAI_LIMITS, OPENAI_SEARCH } from "./openai.js";
+import { OPENAI_BASE_URL, OPENAI_LIMITS, OPENAI_SEARCH, openAIEfforts } from "./openai.js";
 
 export type ChatGPTAccessToken = (signal?: AbortSignal) => Promise<{ ok: true; token: string } | { ok: false; detail: string }>;
 
@@ -148,21 +148,23 @@ export function classifyChatGPTError(err: unknown): { kind: ModelErrorKind; deta
 }
 
 export function createChatGPTModelClient(opts: ChatGPTClientOptions): ModelClient {
-  const provider = createOpenAI({
-    apiKey: "chatgpt-oauth",
-    baseURL: OPENAI_BASE_URL,
-    fetch: withHttpStatusLog("chatgpt", withStallWatch(planRouteFetch(opts.accessToken, opts.fetch), opts.stall)),
-  });
+  const provider = (patience: number): ReturnType<typeof createOpenAI> =>
+    createOpenAI({
+      apiKey: "chatgpt-oauth",
+      baseURL: OPENAI_BASE_URL,
+      fetch: withHttpStatusLog("chatgpt", withStallWatch(planRouteFetch(opts.accessToken, opts.fetch), opts.stall, patience)),
+    });
   return createAiSdkClient({
     ref: { provider: "chatgpt", model: opts.model },
     capabilities: { tools: true, streaming: true, promptCaching: false },
     taskPlan: { name: "ChatGPT", signInId: opts.signInId ?? (() => undefined) },
     reasoning: "low",
+    deeper: async () => openAIEfforts(opts.model),
     providerOptions: { openai: { store: false } },
     classifyError: classifyChatGPTError,
     search: OPENAI_SEARCH,
     maxRetries: opts.maxRetries ?? 0,
     ...(opts.timeoutMs !== undefined ? { timeoutMs: opts.timeoutMs } : {}),
-    model: () => ({ ok: true, model: provider.responses(opts.model) }),
+    model: (patience) => ({ ok: true, model: provider(patience).responses(opts.model) }),
   });
 }

@@ -74,7 +74,7 @@ test("after several presses one button puts back all they changed, says it befor
   expect(p.find(BACK)).toBeNull();
   await p.press(...p.job("thinks"));
   expect([p.find(UNDO) === null, p.find(BACK) === null]).toEqual([false, true]);
-  await p.press(...p.job("listens", "speaks", "remembers"));
+  await p.press(...p.job("listens", "speaks"));
   await p.go(SOUTH);
   expect(p.find(BACK)).toBeNull();
   await p.go(NORTH);
@@ -82,7 +82,7 @@ test("after several presses one button puts back all they changed, says it befor
   expect(p.short()).toBe("All four jobs go back");
   expect(p.facts()).toEqual([
     "Claude-sonnet-4-6 instead of North Big.", "Whisper large-v3-turbo on this Mac instead of Northwind.", "Pokka on this Mac instead of Northwind.", "Claude-sonnet-4-6 instead of North Big.",
-    "Voice setup moves from Cloud to Easy.", "Its setting goes back to Same as talking.", "North Big leaves My models.",
+    "Voice setup moves from Cloud to Easy.", "Memory follows the model that thinks, so claude-sonnet-4-6 remembers too.", "North Big leaves My models.",
   ]);
   const saves = p.engine.puts.length;
   await p.press(BACK);
@@ -137,7 +137,7 @@ test("a model, a mark and a language added since are kept", async () => {
     s.myModels = [...(s.myModels ?? []).map((m) => (m.ref === "north:big" ? { ...m, tasks: false as const } : m)), { ref: "south:big", name: "South Big" }];
     s.voice.tts.languages.pl = "pokka";
   });
-  expect([p.short(), p.sight().includes("Put back keeps what was changed since.")]).toEqual(["Thinks, Listens and Speaks go back", true]);
+  expect([p.short(), p.sight().includes("Put back keeps what was changed since.")]).toEqual(["All four jobs go back", true]);
   await p.press(BACK);
   const { models, myModels, voice } = p.engine.get();
   expect([models.brain ?? TALKING, voice.cloud?.hear, voice.cloud?.speak, voice.tts.languages.pl]).toStrictEqual([TALKING, undefined, undefined, "pokka"]);
@@ -163,6 +163,7 @@ test("a voice picked for a language here goes back with the rest, in the words o
   await tick();
   await p.press(...p.job("remembers"));
   expect([p.short(), p.facts().includes("Northwind's voice Ada instead of HolosTTS.")]).toEqual(["Speaks and Remembers go back", true]);
+  expect(p.facts()).toContain("Its setting goes back to Same as talking.");
   await p.press(BACK);
   expect(plain(p.engine.get())).toEqual(plain(before));
 });

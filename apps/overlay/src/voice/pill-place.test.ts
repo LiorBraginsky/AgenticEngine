@@ -1,6 +1,6 @@
 import { test, expect } from "bun:test";
 import { DEFAULT_APPEARANCE, type PillPref } from "../appearance/prefs.js";
-import { customFromPoint, pillRect, pillSize, PILL_COMPACT_HEIGHT, widgetTopFor } from "./pill-place.js";
+import { customFromPoint, pillRect, widgetTopFor } from "./pill-place.js";
 import { PILL_HEIGHT, PILL_MARGIN, PILL_WIDTH } from "./quick-voice.js";
 
 const m = { scaleFactor: 2, workArea: { position: { x: 0, y: 50 }, size: { width: 2880, height: 1750 } } };
@@ -28,18 +28,17 @@ test("the six points sit inside the work area with the margin", () => {
 });
 
 test("a dragged place round-trips through fractions and never leaves the screen", () => {
-  const custom = customFromPoint(m, "captions", 300, 400);
+  const custom = customFromPoint(m, 300, 400);
   const r = pillRect(m, pill({ position: "custom", custom }));
   expect(Math.abs(r.x - 300)).toBeLessThanOrEqual(2);
   expect(Math.abs(r.y - 400)).toBeLessThanOrEqual(2);
-  const off = pillRect(m, pill({ position: "custom", custom: customFromPoint(m, "captions", 5000, -300) }));
+  const off = pillRect(m, pill({ position: "custom", custom: customFromPoint(m, 5000, -300) }));
   expect(off.x).toBe(1440 - PILL_WIDTH);
   expect(off.y).toBe(25);
 });
 
-test("the compact style is one text line shorter", () => {
-  expect(pillSize("compact")).toEqual({ width: PILL_WIDTH, height: PILL_COMPACT_HEIGHT });
-  expect(pillRect(m, pill({ style: "compact", position: "bottom-left" })).y).toBe(25 + 875 - PILL_COMPACT_HEIGHT - PILL_MARGIN);
+test("one line saved by an older Engine takes the room of two lines", () => {
+  expect(pillRect(m, pill({ style: "compact", position: "bottom-left" }))).toEqual(pillRect(m, pill({ position: "bottom-left" })));
 });
 
 test("a card goes under the pill only while the pill is in the top right", () => {
@@ -54,7 +53,7 @@ test("on a monitor to the left of the main one every place stays on that monitor
   expect(x({ position: "top-left" })).toBe(-1440 + PILL_MARGIN);
   expect(x({ position: "bottom-center" })).toBe(-1440 + (1440 - PILL_WIDTH) / 2);
   expect(x({ position: "top-right" })).toBe(-PILL_WIDTH - PILL_MARGIN);
-  const custom = customFromPoint(left, "captions", -1000, 400);
+  const custom = customFromPoint(left, -1000, 400);
   expect(Math.abs(x({ position: "custom", custom }) - -1000)).toBeLessThanOrEqual(2);
   expect(x({ position: "custom", custom: { x: 0, y: 0 } })).toBe(-1440);
   expect(widgetTopFor(left, DEFAULT_APPEARANCE.pill)).toBe(25 + PILL_MARGIN + PILL_HEIGHT + 8);

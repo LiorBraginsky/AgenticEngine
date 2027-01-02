@@ -111,6 +111,7 @@
   box-shadow: inset 0 0 0 0.5px var(--ds-ctl-line), 0 1px 0 var(--ds-ctl-line);
   font: 500 var(--ds-text-tiny)/1 var(--ds-font); color: var(--ds-key-text, var(--ds-text-2));
 }
+button:hover > .ds-keys:not(.ds-keys-small) > .ds-key { box-shadow: 0 0 0 1.5px var(--ds-accent); }
 .ds-keys-small .ds-key { min-width: 18px; height: 18px; }
 
 .ds-status {

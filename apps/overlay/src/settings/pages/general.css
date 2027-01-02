@@ -1,5 +1,6 @@
 .st-lead { margin-top: calc(6px - var(--ds-space-7)); color: var(--ds-text-2); }
 .st-shell .ds-btn.st-open { gap: 6px; padding: 0; color: var(--ds-text-2); font-weight: 400; }
+.st-goes { flex: none; display: flex; align-items: center; gap: 6px; margin-left: var(--ds-press-gap); color: var(--ds-text-2); font-size: var(--ds-text-small); }
 .st-open[aria-expanded="true"] .ds-icon { transform: rotate(90deg); }
 .st-about-version { font-size: var(--ds-text-ctl); color: var(--ds-text-2); font-variant-numeric: tabular-nums; }
 .hotkeys > .hint { margin-top: 14px; text-align: center; }

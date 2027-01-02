@@ -1,14 +1,12 @@
-import { button } from "../ui/index.js";
 import type { SettingsApiDeps } from "./api.js";
-import { h } from "./dom.js";
 import { change, losesKey, restsInUse, type Edit, type ListChange } from "./my-models.js";
 import { isAsApplied, putBack, touchedBy, type Touched } from "./one-key.js";
 import type { EngineSettings, SettingsView } from "./types.js";
 
 const CHANGED_ELSEWHERE = "These settings changed meanwhile. Look at the list again.";
 
-export const UNDO = "models-back";
-export const UNDONE: Done = { said: "Undone.", touched: [] };
+export const UNDO = "undo";
+export const undone = (): Done => ({ said: "Undone", touched: [] });
 
 export interface Done {
   said: string;
@@ -44,25 +42,32 @@ export const undoing = (done: Done): Edit => (next, latest) => {
   return undefined;
 };
 
-export interface UndoLine {
-  readonly el: HTMLElement;
-  show(view: SettingsView, done: Done | undefined, isBusy: boolean): void;
+export function isFocusLost(): boolean {
+  const active = document.activeElement;
+  return active === null || active === document.body || isInNotice(active);
 }
 
-export function undoLine(onUndo: (done: Done) => void): UndoLine {
-  const said = h("p", { className: "hint", attrs: { "data-note": "said", role: "status" } });
-  const el = h("div", { className: "un-line" }, [said]);
-  let last: Done | undefined;
-  const back = button("Undo", { kind: "plain", tight: true, onClick: () => { if (last !== undefined) onUndo(last); }, attrs: { name: UNDO, "data-focus": UNDO } });
-  return {
-    el,
-    show(view, done, isBusy) {
-      last = isBusy || done === undefined || !canUndo(view, done) ? undefined : done;
-      const isTrue = done !== undefined && (done.touched.length === 0 || wayBack(view, done) !== undefined);
-      const text = isBusy || !isTrue ? "" : done?.said ?? "";
-      if (said.textContent !== text) said.textContent = text;
-      if (last === undefined) back.remove();
-      else if (back.parentElement !== el) el.append(back);
-    },
+export const isInNotice = (el: Element | null): boolean => el !== null && el.closest("[data-toast]") !== null;
+
+export interface Shown {
+  of: object;
+  text: string;
+  undo?: (() => void) | undefined;
+}
+
+export type Tell = (notice: Omit<Shown, "of"> | null) => void;
+
+export function undoNotice(tell: Tell): (now: Shown | undefined) => void {
+  let last: Shown | undefined;
+  return (now) => {
+    const isSame = now?.of === last?.of;
+    if (isSame && (now?.undo === undefined) === (last?.undo === undefined)) return;
+    last = now;
+    tell(now === undefined || isSame ? null : { text: now.text, undo: now.undo });
   };
+}
+
+export function shownOf(view: SettingsView, done: Done | undefined, onUndo: (done: Done) => void): Shown | undefined {
+  if (done === undefined || (done.touched.length > 0 && wayBack(view, done) === undefined)) return undefined;
+  return { of: done, text: done.said, ...(canUndo(view, done) ? { undo: () => onUndo(done) } : {}) };
 }

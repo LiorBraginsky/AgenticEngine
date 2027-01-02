@@ -176,6 +176,29 @@ test("a long history opens at the latest message and scrolls inside its page; a 
   expect([await title(s), await opened.locator(".fact-text").innerText(), await focused(opened)]).toEqual(["Facts", expect.stringContaining("Prefers trains to planes."), true]);
 }, T);
 
+test("the newest message of History can be read above a notice", async () => {
+  const e = (engine = await startFull());
+  const messages = Array.from({ length: 30 }, (_, i) => ({ id: `30000000-0000-4000-8000-0000000000${10 + i}`, role: "user", content: `message ${30 - i}`, created_at: Date.UTC(2026, 11, 24, 9, 59 - i) }));
+  await e.context.route((u) => u.pathname === "/memory/conversation", (route) => route.fulfill({ json: { messages, next_before: null } }));
+  const s = await e.open("settings", "settings.html");
+  await s.setViewportSize({ width: 640, height: 480 });
+  await s.getByText("Engine connected").waitFor();
+  await s.locator("#settings-sidebar").getByRole("button", { name: "General", exact: true }).click();
+  await s.locator('#settings-main [name="hotkey-voice"]').click();
+  await s.keyboard.press("Alt+J");
+  await s.locator("[data-toast]").getByRole("button", { name: "Undo" }).waitFor();
+  await s.locator("#settings-sidebar").getByRole("button", { name: "Memory", exact: true }).click();
+  await s.locator('button[data-setting="history"]').click();
+  const last = s.locator(".feed-row", { hasText: "message 30" });
+  await last.waitFor();
+  await s.keyboard.press("Meta+z");
+  const notice = s.locator("[data-toast]");
+  await notice.waitFor();
+  await s.locator("#mem-history").evaluate((n) => { n.scrollTop = n.scrollHeight; });
+  const at = (await last.boundingBox())!;
+  expect(at.y + at.height).toBeLessThanOrEqual((await notice.boundingBox())!.y);
+}, T);
+
 test("History is never wider than its window, also in the moment it opens beside a scroll bar", async () => {
   const e = (engine = await startFull());
   const s = await openMemory(e);

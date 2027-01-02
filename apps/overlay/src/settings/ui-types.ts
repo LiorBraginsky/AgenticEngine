@@ -17,12 +17,17 @@ export interface Told {
   more?: ToldMore;
 }
 
+export interface OwnNotice {
+  from: string;
+  undo?: (() => void) | undefined;
+}
+
 export interface UiState {
   conn: ConnState;
   saving: boolean;
   dirty: boolean;
   issues: string[];
-  toast: { kind: "saved" | "undone" | "error"; text: string; discard?: boolean; more?: ToldMore } | null;
+  toast: { kind: "saved" | "undone" | "error"; text: string; discard?: boolean; more?: ToldMore; own?: OwnNotice } | null;
   hotkeyNotes: Partial<Record<HotkeyId, string>>;
 }
 

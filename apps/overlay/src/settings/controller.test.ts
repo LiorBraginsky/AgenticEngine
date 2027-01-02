@@ -625,3 +625,37 @@ test("a shortcut being recorded survives a save that finishes meanwhile; what th
   await Promise.resolve();
   expect(q(s.root, "[data-hotkey-problem=palette]").textContent).toBe("");
 });
+
+test("a page's own change shows in the same notice: its Undo and the shortcut call the page, and leaving takes it away", async () => {
+  const s = await loaded();
+  const undone: string[] = [];
+  const box = (): HTMLElement => q<HTMLElement>(s.root, "[data-toast]");
+  s.c.tell("thinks", { text: "House is paused.", undo: () => undone.push("pause") });
+  expect([box().hidden, toastText(s.root)]).toEqual([false, "House is paused.Undo"]);
+  q<HTMLButtonElement>(s.root, "[data-toast] [data-action=undo]").click();
+  expect(s.c.undo()).toBe(true);
+  expect(undone).toEqual(["pause", "pause"]);
+  s.c.tell("tasks", null);
+  expect(box().hidden).toBe(false);
+  s.c.tell("thinks", { text: "Undone" });
+  expect([toastText(s.root), s.c.undo()]).toEqual(["Undone", false]);
+  s.c.leave();
+  expect(box().hidden).toBe(true);
+});
+
+test("a page's own change is told over a Not saved notice, which comes back after it", async () => {
+  const s = setup({ putStatus: 400, putIssues: ["limits: too low"] });
+  await s.c.load();
+  const error = (): string | undefined => q<HTMLElement>(s.root, "[data-toast]").dataset["kind"];
+  change(s.root, "agent", "llm");
+  await settle(s.c);
+  const failed = toastText(s.root);
+  expect(error()).toBe("error");
+  s.c.tell("thinks", { text: "House is removed.", undo: () => undefined });
+  expect([failed.includes("limits: too low"), toastText(s.root)]).toEqual([true, "House is removed.Undo"]);
+  s.c.tell("thinks", null);
+  expect([error(), toastText(s.root)]).toEqual(["error", failed]);
+  s.c.tell("thinks", { text: "House is removed." });
+  s.c.leave();
+  expect(error()).toBe("error");
+});

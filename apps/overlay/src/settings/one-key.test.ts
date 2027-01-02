@@ -255,9 +255,17 @@ test("Remembers goes to Same as talking, or to what remembered before when the s
   w.press("thinks", true);
   expect(w.press("remembers", false).models).toMatchObject({ brain: BIG, memory: TALKING });
   const both = known(viewWith({}, { models: { brain: BIG, fast: BIG, memory: BIG } }));
-  expect([row(both, "remembers")?.aside, told(both, "remembers")]).toEqual(["If off, it follows Thinks", "Memory follows the model that thinks, so Northwind still remembers."]);
-  const after = { ...both, view: { ...both.view, settings: pressed(both, { part: "remembers", on: false }) } };
-  expect(saidAfter(after, offerOf(after), "remembers", false)).toBe("Northwind still remembers. Memory follows the model that thinks.");
+  expect([row(both, "remembers")?.aside, told(both, "remembers")]).toStrictEqual([undefined, "North Big. Choose another model in Memory."]);
+});
+
+test("with another model at hand Remembers of a service that thinks turns off and on again by its own switch", () => {
+  const mine = [{ ref: BIG, name: "North Big" }, { ref: TALKING, name: "Sonnet" }];
+  const w = windowOf(known(viewWith({}, { models: { brain: BIG, fast: BIG, memory: BIG }, myModels: mine })));
+  const before = structuredClone(w.k().view.settings.models);
+  expect(row(w.k(), "remembers", w.context)).toMatchObject({ isOn: true, aside: "If off, Sonnet remembers" });
+  expect(w.press("remembers", false).models).toMatchObject({ brain: BIG, memory: TALKING });
+  expect(row(w.k(), "remembers", w.context)).toMatchObject({ isOn: false });
+  expect(w.press("remembers", true).models).toEqual(before);
 });
 
 test("a download a press starts stands in the row before it, with its size, on and off", () => {

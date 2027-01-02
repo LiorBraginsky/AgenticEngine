@@ -12,7 +12,6 @@ import { mountApp } from "./apps/app-host.js";
 import { createPalette } from "./palette/palette.js";
 import type { CaptionEvent } from "./voice/captions.js";
 import { createPillView, WAVE_BARS } from "./voice/pill-view.js";
-import { pillSize } from "./voice/pill-place.js";
 import { createCompanionView } from "./voice/companion-view.js";
 import { ORB_ABOVE, ORB_WINDOW } from "./palette/corner-orb.js";
 import { companionSize } from "./voice/companion.js";
@@ -100,8 +99,6 @@ if (params.get("view") === "ds") {
   const state = PILL_STATES.find((s) => s === raw) ?? "listening";
   pill.setState(state, params.get("detail") ?? undefined);
   showOffer(pill);
-  const style = params.get("style");
-  if (style === "compact") { pill.el.dataset["style"] = style; frame.style.height = `${pillSize(style).height}px`; }
   const script: Record<string, CaptionEvent[]> = {
     hearing: [{ type: "partial", text: "what's on my plate this", draft: 10 }],
     thinking: [{ type: "user", text: "What's on my plate this afternoon?" }, { type: "activity", text: "Using Calendar…" }],

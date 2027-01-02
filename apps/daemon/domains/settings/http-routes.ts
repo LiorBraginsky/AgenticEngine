@@ -2,7 +2,7 @@ import { createSurfaceRouter, readJsonBody, registerSecret, type HttpSurfaceBind
 import { KeyRemoveRequest, KeyRequest, type SpeechState, type UsageQuery, type UsageReply, type VoiceFallbackView } from "@agentic/contracts";
 import { CHAT_CONNECTIONS, type ModelRole, parseBaseUrl, roleTarget, serverSecretName } from "../models/index.js";
 import { providerForSecretName, type ApiKeyName, type KeyRemoval, type SetResult } from "../secrets/index.js";
-import { voicePlan, ENGINE_SERVER, LOCAL_SERVERS, providersFor, REPLY_LANGUAGES, VOICE_MODELS, PRESENCE_MODES, CHARACTERS, THEMES, PILL_POSITIONS, PILL_STYLES } from "./catalog.js";
+import { voicePlan, ENGINE_SERVER, LOCAL_SERVERS, providersFor, REPLY_LANGUAGES, VOICE_MODELS, PRESENCE_MODES, CHARACTERS, THEMES, PILL_POSITIONS } from "./catalog.js";
 import { PERMISSION_LEVELS, type EngineSettings } from "./schema.js";
 import { boundTo, isSameServer } from "./server-keys.js";
 import { settingsToEnv, type LayerResult } from "./env-layer.js";
@@ -377,7 +377,6 @@ function view(deps: SettingsHttpDeps) {
       characters: CHARACTERS,
       themes: THEMES,
       pillPositions: PILL_POSITIONS,
-      pillStyles: PILL_STYLES,
     },
   };
 }

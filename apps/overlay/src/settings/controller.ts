@@ -1,6 +1,7 @@
 import { loadSettings, MAX_WRITES, saveSettings, type SettingsApiDeps } from "./api.js";
 import { whenNotRecording } from "../hotkeys/recorder.js";
 import { render, updateToast } from "./render.js";
+import { isInNotice } from "./undo-notice.js";
 import { controlOf, hasOpenList } from "../ui/index.js";
 import type { PageId } from "./page-list.js";
 import type { PageItem } from "./tabs.js";
@@ -53,6 +54,7 @@ export interface SettingsController {
   setHotkeyNotes(notes: UiState["hotkeyNotes"]): void;
   flush(): Promise<void>;
   undo(): boolean;
+  tell(from: string, notice: { text: string; undo?: (() => void) | undefined } | null): void;
   forgetUndo(): void;
 }
 
@@ -69,6 +71,7 @@ export function createSettingsController(deps: SettingsControllerDeps): Settings
   const undoStack: UndoEntry[] = [];
   let saveTimer: unknown = null;
   let toastTimer: unknown = null;
+  let covered: UiState["toast"] = null;
   let chain: Promise<void> | null = null;
   let nextIsUndo = false;
   let joins: UndoEntry | null = null;
@@ -79,8 +82,6 @@ export function createSettingsController(deps: SettingsControllerDeps): Settings
 
   const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
   const isDirty = (): boolean => view !== null && draft !== null && !same(view.settings, draft);
-
-  const isInNotice = (el: Element | null): boolean => el !== null && el.closest("[data-toast]") !== null;
 
   function placeOf(el: Element | null): HTMLElement | undefined {
     const control = controlOf(el);
@@ -104,9 +105,10 @@ export function createSettingsController(deps: SettingsControllerDeps): Settings
   function showToast(t: UiState["toast"]): void {
     if (toastTimer !== null) timers.clear(toastTimer);
     toastTimer = null;
+    covered = null;
     ui.toast = t;
     if (t && t.kind !== "error") {
-      hideLater(t.more === undefined ? TOAST_MS : OFFER_MS);
+      hideLater(t.more === undefined && t.own?.undo === undefined ? TOAST_MS : OFFER_MS);
     }
   }
 
@@ -115,9 +117,13 @@ export function createSettingsController(deps: SettingsControllerDeps): Settings
       toastTimer = null;
       const box = deps.root.querySelector("[data-toast]");
       if (box?.matches(":hover") === true || box?.contains(document.activeElement) === true) return hideLater(TOAST_MS);
-      ui.toast = null;
-      updateToast(deps.root, ui, cb);
+      uncover();
     }, ms);
+  }
+
+  function uncover(isNewPage = false): void {
+    showToast(covered);
+    updateToast(deps.root, ui, cb, isNewPage);
   }
 
   function schedule(ms: number): void {
@@ -136,7 +142,7 @@ export function createSettingsController(deps: SettingsControllerDeps): Settings
       isLeft = false;
       ui.dirty = isDirty();
       if (!ui.dirty) joins = null;
-      if (!ui.dirty && (ui.issues.length || ui.toast?.kind === "error")) {
+      if (!ui.dirty && (ui.issues.length || covered !== null || ui.toast?.kind === "error")) {
         ui.issues = [];
         showToast(null);
         if (!rerender) updateToast(deps.root, ui, cb);
@@ -301,6 +307,11 @@ export function createSettingsController(deps: SettingsControllerDeps): Settings
   }
 
   function undo(): boolean {
+    const own = ui.toast?.own?.undo;
+    if (own !== undefined) {
+      own();
+      return true;
+    }
     if (!view || !draft || ui.saving || saveTimer !== null || isDirty()) return false;
     const entry = undoStack.pop();
     if (!entry) return false;
@@ -328,7 +339,7 @@ export function createSettingsController(deps: SettingsControllerDeps): Settings
       view = r.view;
       draft = structuredClone(r.view.settings);
       ui.issues = [];
-      if (ui.toast?.kind === "error") showToast(null);
+      if (ui.toast?.kind === "error" || covered !== null) showToast(null);
       setConn("connected");
     } else {
       setConn(r.kind);
@@ -369,18 +380,24 @@ export function createSettingsController(deps: SettingsControllerDeps): Settings
     },
     flush,
     undo,
+    tell(from, notice) {
+      if (notice === null && ui.toast?.own?.from !== from) return;
+      if (notice === null) return uncover();
+      const error = ui.toast?.kind === "error" ? ui.toast : covered;
+      showToast({ kind: notice.undo === undefined ? "undone" : "saved", text: notice.text, own: { from, undo: notice.undo } });
+      covered = error;
+      updateToast(deps.root, ui, cb);
+    },
     forgetUndo() {
       undoStack.length = 0;
       joins = null;
       if (ui.toast === null || ui.toast.kind === "error") return;
-      showToast(null);
-      updateToast(deps.root, ui, cb);
+      uncover();
     },
     leave() {
       isLeft = true;
       if (ui.toast?.kind === "error") return;
-      showToast(null);
-      updateToast(deps.root, ui, cb, true);
+      uncover(true);
     },
   };
 }

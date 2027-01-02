@@ -10,7 +10,7 @@ import { change, forTasks, mustStayOn, pausing, type Edit, type ListChange } fro
 import { pressQueue } from "./press-queue.js";
 import { ignoreSecondPress } from "./second-press.js";
 import type { SettingsView } from "./types.js";
-import { press, UNDO, undoing, undoLine, UNDONE, type Done } from "./undo-line.js";
+import { isFocusLost, isInNotice, press, shownOf, UNDO, undoing, undone, undoNotice, type Done, type Tell } from "./undo-notice.js";
 
 const MARK = 20;
 
@@ -19,6 +19,7 @@ export interface TaskModelsDeps {
   tasks(): readonly TaskRow[];
   onSaved(): void;
   onAdd(): void;
+  tell: Tell;
   schedule?: (run: () => void) => () => void;
 }
 
@@ -31,7 +32,7 @@ export interface TaskModelsPanel {
   left(): void;
 }
 
-export function mountTaskModels({ api, tasks, onSaved, onAdd, schedule }: TaskModelsDeps): TaskModelsPanel {
+export function mountTaskModels({ api, tasks, onSaved, onAdd, tell, schedule }: TaskModelsDeps): TaskModelsPanel {
   let view: SettingsView | undefined;
   let busy = false;
   const queue = pressQueue("settings/task-models");
@@ -47,14 +48,15 @@ export function mountTaskModels({ api, tasks, onSaved, onAdd, schedule }: TaskMo
   const yoursCard = h("section", { className: "card" }, [heading("Yours"), yours]);
   const more = h("section", { className: "card" }, [heading("Get more")]);
   const problems = [0, 1].map(() => h("p", { className: "error", attrs: { role: "alert", "data-note": "failed" } }));
-  const lines = [0, 1].map(() => undoLine((d) => run(UNDO, undoing(d), undefined, d.at)));
+  let isLeft = false;
+  const notice = undoNotice(tell);
   const offers = createGetModels({
     api, isForTasks: true, view: () => view,
     onChange: (r) => { take(r); draw(); },
     ...(schedule ? { schedule } : {}),
   });
-  const page = h("div", { className: "st-page" }, [lead, setting("task-models", h("section", { className: "card" }, [heading(nameOf("task-models"), addLink), list, lines[0]?.el ?? null, problems[0] ?? null])), workingCard]);
-  const add = setting("task-offers", h("div", { className: "st-page" }, [h("div", {}, [yoursCard, lines[1]?.el ?? null, problems[1] ?? null]), more]));
+  const page = h("div", { className: "st-page" }, [lead, setting("task-models", h("section", { className: "card" }, [heading(nameOf("task-models"), addLink), list, problems[0] ?? null])), workingCard]);
+  const add = setting("task-offers", h("div", { className: "st-page" }, [h("div", {}, [yoursCard, problems[1] ?? null]), more]));
 
   const secondPress = [page, add].map(ignoreSecondPress);
 
@@ -71,29 +73,32 @@ export function mountTaskModels({ api, tasks, onSaved, onAdd, schedule }: TaskMo
   }
 
   function focusOn(at: HTMLElement, names: readonly string[]): void {
-    if (document.activeElement !== document.body && document.activeElement !== null) return;
     const all = [...at.querySelectorAll<HTMLElement>("button[name]")];
     (names.map((name) => all.find((n) => n.getAttribute("name") === name)).find((n) => n !== undefined) ?? all[0])?.focus({ preventScroll: true });
   }
 
-  const run = (key: string, edit: Edit, said?: string, back?: string): void => queue.add(key, async (isNext) => {
+  const run = (key: string, edit: Edit, said?: string, back?: string): void => {
+    isLeft = false;
+    queue.add(key, async (isNext) => {
     const active = document.activeElement;
-    const at = [page, add].find((p) => p.contains(active));
+    const at = [page, add].find((p) => p.contains(active)) ?? (isInNotice(active) && back !== undefined ? (back.startsWith("add ") ? add : page) : undefined);
     const from = active?.getAttribute("name") ?? "";
     const earlier = isNext ? failed : undefined;
     busy = true;
     redrawn();
     try {
-      const r = await (said === undefined ? change(api, edit) : press(api, edit, said, (d) => { done = d === undefined ? undefined : { ...d, at: key }; }));
+      const r = await (said === undefined ? change(api, edit) : press(api, edit, said, (d) => { done = d === undefined || isLeft ? undefined : { ...d, at: key }; }));
       take(r);
-      if (said === undefined && r.kind === "ok") done = UNDONE;
+      if (said === undefined && r.kind === "ok" && !isLeft) done = undone();
       failed ??= earlier;
     } finally {
       busy = false;
+      const isLost = isFocusLost();
       redrawn();
-      if (at !== undefined) focusOn(at, [from, ...(back === undefined ? [UNDO] : [back])]);
+      if (at !== undefined && (isLost || isFocusLost())) focusOn(at, [from, ...(back === undefined ? [] : [back])]);
     }
-  });
+    });
+  };
 
   const modelField = (m: ModelRow, state: string, controls: HTMLElement[]): HTMLElement =>
     h("div", { className: `field tm-row${m.paused === true ? " is-paused" : ""}`, attrs: { "data-model": m.ref, "data-item": m.ref } }, [
@@ -126,7 +131,7 @@ export function mountTaskModels({ api, tasks, onSaved, onAdd, schedule }: TaskMo
   function draw(): void {
     if (view === undefined) return;
     const v = view;
-    lines.forEach((l) => l.show(v, done, busy));
+    if (!busy) notice(shownOf(v, done, (d) => run(UNDO, undoing(d), undefined, d.at)));
     for (const p of problems) {
       p.hidden = failed === undefined;
       if (p.textContent !== (failed ?? "")) p.textContent = failed ?? "";
@@ -167,6 +172,7 @@ export function mountTaskModels({ api, tasks, onSaved, onAdd, schedule }: TaskMo
     },
     redraw: draw,
     left() {
+      isLeft = true;
       done = undefined;
       failed = undefined;
       draw();

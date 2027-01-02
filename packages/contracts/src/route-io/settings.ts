@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { ReplyLanguage, SpeechSpeed, VoiceHelper, VoiceLanguage, VoiceModel } from "../voice-catalog.js";
 import type { MonthLimits } from "../limits.js";
 import type { VoiceModeSettings } from "../voice-modes.js";
-import type { AppearancePref, PillPosition, PillStyle, Theme } from "./appearance.js";
+import type { AppearancePref, PillPosition, Theme } from "./appearance.js";
 
 export type Permission = "never" | "once" | "armed";
 export type PresenceMode = "character" | "orb" | "voice-only";
@@ -230,7 +230,6 @@ export interface SettingsView {
     characters: Character[];
     themes?: Theme[];
     pillPositions?: PillPosition[];
-    pillStyles?: PillStyle[];
   };
 }
 

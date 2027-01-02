@@ -24,7 +24,7 @@ async function openPage(change: (s: EngineSettings) => void = () => undefined) {
 test("What connected apps may do leads to Connectors", async () => {
   const s = await openPage();
   const row = s.page.querySelector<HTMLElement>('[data-setting="connected-apps"]')!;
-  expect([...row.querySelectorAll(".field-text > *")].map((n) => n.textContent)).toEqual(["What connected apps may do", "Each app has its own page."]);
+  expect([...row.querySelectorAll(".ds-press-title, .ds-press-sub")].map((n) => n.textContent)).toEqual(["What connected apps may do", "Each app has its own page."]);
   row.querySelector("button")!.click();
   expect(s.opened).toEqual(["connectors"]);
 });

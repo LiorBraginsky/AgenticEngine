@@ -23,7 +23,6 @@ export const SETTINGS = [
   { id: "presence", name: "How Engine appears", page: "look", words: "appearance presence orb voice only character avatar forest spirit pixel mage wizard chibi anime cat animation" },
   { id: "look-choice", name: "Orb, a character or voice only", page: "presence", words: "avatar forest spirit pixel mage wizard chibi anime cat animation states idle listening thinking working speaking" },
   { id: "pill-position", name: "Voice pill position", page: "look", words: "place corner move drag screen" },
-  { id: "pill-text", name: "Voice pill text", page: "look", words: "captions subtitles lines compact" },
   { id: "same-colour", name: "Same colour everywhere", page: "look", words: "color window windows palette cards" },
   { id: "window-colour", name: "Window colour", page: "look", words: "color background gradient tint grain preset" },
   { id: "inner-panel", name: "Inner panel", page: "look", words: "glass solid transparent depth color colour" },

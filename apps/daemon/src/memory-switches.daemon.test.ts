@@ -150,7 +150,7 @@ test("a day is summarised only with summaries on, the day after, on the daemon's
       db.query("INSERT INTO tasks (id, thread_id, title, status, created_at, updated_at, ended_at) VALUES ('t', 'th', 'Compare note apps', 'done', ?1, ?1, ?1)").run(now);
       ahead = 2 * 86_400_000;
       const lines = (): unknown[] => db.query("SELECT text FROM period_lines").all();
-      for (const end = Date.now() + 4000; lines().length === 0; await Bun.sleep(5), tick()) if (Date.now() > end) throw new Error("no day was summarised");
+      for (const end = performance.now() + 4000; lines().length === 0; await Bun.sleep(5), tick()) if (performance.now() > end) throw new Error("no day was summarised");
       expect(lines()).toEqual([{ text: "Got a dog called Rex" }]);
       expect(db.query("SELECT state, provider, model FROM model_calls WHERE activity = 'memory'").all()).toEqual([{ state: "done", provider: "fake", model: "m" }]);
     } finally {

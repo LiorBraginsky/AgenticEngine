@@ -274,15 +274,15 @@ test("without a token Settings says so and leaves it on the screen", async () =>
   expect(e.callsOf("apply_hotkeys")).toHaveLength(0);
 }, T);
 
-test("Advanced opens inside General and leads back; an old saved tab and a link from another window open the right page", async () => {
+test("Licences opens inside General and leads back; an old saved tab and a link from another window open the right page", async () => {
   const e = (engine = await Engine.start());
   const s = await openSettings(e);
   const at = async (): Promise<string[]> => [await s.locator("#settings-title").innerText(), await s.locator('.ds-side-item[aria-current="page"]').innerText()];
-  await show(s, "advanced");
-  expect(await at()).toEqual(["Advanced", "General"]);
+  await show(s, "licences");
+  expect(await at()).toEqual(["Licences", "General"]);
   await s.locator("#settings-back").click();
   expect(await at()).toEqual(["General", "General"]);
-  await waitFor("the row it came from focused", async () => (await s.locator('[data-setting="advanced"] button').evaluate((n) => n === n.ownerDocument.activeElement)) || undefined);
+  await waitFor("the row it came from focused", async () => (await s.locator('[data-setting="licences"] button').evaluate((n) => n === n.ownerDocument.activeElement)) || undefined);
   await s.evaluate(`window.__TAURI_INTERNALS__.invoke("plugin:event|emit_to", { target: { kind: "AnyLabel", label: "settings" }, event: "settings://focus", payload: { section: "quick-setup" } })`);
   await waitFor("Connect a service", async () => (await at()).join(" in ") === "Connect a service in Models" || undefined);
   await show(s, "look");

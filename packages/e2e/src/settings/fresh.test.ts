@@ -264,14 +264,13 @@ test("a half-typed key in the catalogue of connectors stays, also when the windo
 
 test("the page stays where it was scrolled to when it follows a change", async () => {
   const e = (engine = await startRealTurns());
-  const s = await openTab(e, "General");
-  await openInner(s, "advanced");
-  await s.locator('[name="provider-brain"]').focus();
+  const s = await openTab(e, "Voice and language");
+  await s.locator('[name="microphone-silence"]').focus();
   const end = await s.evaluate("(() => { const m = document.getElementById('settings-main'); m.scrollTop = m.scrollHeight; return m.scrollTop; })()");
   expect(end).toBeGreaterThan(200);
   await darkElsewhere(e, s);
   await followed(s);
-  expect(await s.evaluate("[document.getElementById('settings-main').scrollTop, document.activeElement.name]")).toEqual([end, "provider-brain"]);
+  expect(await s.evaluate("[document.getElementById('settings-main').scrollTop, document.activeElement.name]")).toEqual([end, "microphone-silence"]);
 }, T);
 
 test("the form for the key of a voice service stays as typed, also without the focus", async () => {

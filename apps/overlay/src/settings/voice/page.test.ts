@@ -260,21 +260,6 @@ test("a voice that failed for many languages is named once, under an added one",
   expect(said.map((n) => n.dataset["fallback"])).toEqual(["en"]);
 });
 
-test("Get more voice models credits the voices that ask for it", async () => {
-  const p = await openVoice({ models: twoVoices });
-  expect(p.library().querySelector(".v-credits")?.textContent).not.toContain("Read by a volunteer");
-  await p.pick("voice-library", "tts");
-  expect([...p.library().querySelectorAll(".v-credits li")].map((n) => n.textContent)).toContain("Voice one: Read by a volunteer (CC0)");
-});
-
-test("Get more voice models credits the authors of a listening model that asks for it", async () => {
-  const p = await openVoice();
-  await p.pick("voice-library", "stt");
-  const credits = p.library().querySelector(".v-credits")?.textContent;
-  expect(p.library().textContent).toContain("Licences and credits");
-  for (const author of ["NVIDIA", "Moondream", "Yuri Ihnatov", "CC-BY-4.0"]) expect(credits).toContain(author);
-});
-
 test("a voice can be heard before its model is downloaded", async () => {
   const p = await openVoice({ voice: { speakers: { pokka: "pl" } } });
   await p.click("listen Polish, male");
@@ -295,15 +280,6 @@ test("the voices of the row's language come first, then of the other languages i
   expect(p.voice().speakers).toEqual({ [many.id]: "pl" });
   await p.click("menu speak pl");
   expect(p.openList()?.querySelector(".dd-aside")?.closest<HTMLElement>("[data-pick]")?.dataset["pick"]).toBe(recommendedVoice("pl"));
-});
-
-test("a credit shared by every voice of a model is said once, under the model's name", async () => {
-  const p = await openVoice();
-  await p.pick("voice-library", "tts");
-  const lines = [...p.library().querySelectorAll(".v-credits li")].map((n) => n.textContent);
-  expect(lines).toContain("Kokoro (English): Kokoro-82M, hexgrad (Apache-2.0)");
-  expect(lines).toContain("Ukrainian, female: OpenTTS Ukrainian, Yehor Smoliakov (Apache-2.0)");
-  expect(new Set(lines).size).toBe(lines.length);
 });
 
 test("opening the reply language closes a voice menu and stays marked as open; news about downloads leaves it open", async () => {

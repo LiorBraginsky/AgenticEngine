@@ -1,0 +1,12 @@
+.al-rows { list-style: none; margin: 0; padding: 0; }
+.al-rows .field { flex-wrap: nowrap; }
+.al-rows .field:first-child { border-top: 0; }
+.al-mark { flex: none; display: flex; justify-content: center; width: 22px; color: var(--ds-text-2); }
+.al-when { flex: none; color: var(--ds-text-2); font-size: var(--ds-text-ctl); font-variant-numeric: tabular-nums; }
+.al-alarm { color: var(--ds-bad); font-weight: 600; }
+
+.lic-rows { margin: 0; }
+.lic-rows > div { padding: 9px 0; border-top: 1px solid var(--ds-line); }
+.lic-rows > div:first-child { border-top: 0; }
+.lic-rows dt { font-weight: 500; }
+.lic-rows dd { margin: 2px 0 0; max-width: 72ch; color: var(--ds-text-2); font-size: var(--ds-text-caption); line-height: 1.45; overflow-wrap: anywhere; }

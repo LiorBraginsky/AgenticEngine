@@ -10,7 +10,7 @@
 #connectors-root .cx-btn[disabled] { opacity: 0.45; cursor: default; }
 #connectors-root .cx-add-toggle { background: transparent; box-shadow: none; color: var(--ds-accent); padding: 0; }
 #connectors-root :is(.cx-status, .cx-summary) { padding: 0 0 11px; }
-#connectors-root :is(.cx-status, .cx-summary):empty { display: none; }
+#connectors-root :is(.cx-status, .cx-summary, .cx-transport):empty { display: none; }
 #connectors-root :is(.cx-transport, .cx-error) { margin-top: 4px; }
 #connectors-root :is(.cx-hint, .cx-checked, .cx-note, .cx-catalog-desc) { margin-top: 2px; }
 #connectors-root .cx-transport { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; word-break: break-all; }

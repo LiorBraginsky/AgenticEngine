@@ -2,7 +2,7 @@ import {
   listConnectors, addConnector, updateConnector, deleteConnector, previewClaudeDesktopImport,
   confirmClaudeDesktopImport, startOAuth, openLink, checkConnector, describeFailure, isHttpUrl, listCatalog, addFromCatalog,
   type ApiResult, type CatalogAddRequest, type CatalogEntryView, type ConnectorPatch, type ConnectorsApiDeps,
-  type ConnectorView, type ImportCandidate,
+  type ConnectorView, type ImportCandidate, type TransportView,
 } from "./connectors-api.js";
 import { background } from "../lifecycle/background.js";
 import { connectorRow, h, transportSummary } from "./connector-row.js";
@@ -21,15 +21,22 @@ export interface ConnectorsPanelDeps {
 export function summarize(connectors: ConnectorView[]): string {
   const count = (st: ConnectorView["status"]) => connectors.filter((c) => c.status === st).length;
   const parts: string[] = [];
-  const ready = count("ready");
   const connecting = count("connecting") + count("idle");
   const auth = count("needs_auth");
   const errors = count("error");
-  if (ready > 0) parts.push(`${ready} ready`);
   if (connecting > 0) parts.push(`${connecting} connecting`);
   if (auth > 0) parts.push(`${auth} need${auth === 1 ? "s" : ""} sign-in`);
   if (errors > 0) parts.push(`${errors} not working`);
   return parts.join(" · ");
+}
+
+const bare = (url: string): string => url.replace(/\/+$/, "");
+const PARAM = /^\{\{\w+\}\}$/;
+
+function chosenParts(entry: TransportView, mine: TransportView): string[] | undefined {
+  if (entry.type === "http" || mine.type === "http") return entry.type === "http" && mine.type === "http" && bare(entry.url) === bare(mine.url) ? [] : undefined;
+  const isSame = entry.command === mine.command && entry.args.length === mine.args.length && entry.args.every((arg, i) => PARAM.test(arg) || arg === mine.args[i]);
+  return isSame ? mine.args.filter((_, i) => PARAM.test(entry.args[i] ?? "")) : undefined;
 }
 
 const isAsking = (el: Element): boolean => hasOpenList(el) || el.querySelector("[data-question]") !== null;
@@ -293,6 +300,21 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
     else say(`${v.name} is not working.`, "error");
   }
 
+  let known: ReturnType<typeof listCatalog> | undefined;
+
+  async function addressOf(c: ConnectorView): Promise<string> {
+    const whole = transportSummary(c.transport);
+    if (c.source !== "manual") return whole;
+    known ??= listCatalog(api);
+    const r = await known;
+    if (r.kind !== "ok") {
+      known = undefined;
+      return whole;
+    }
+    const entry = r.data.find((e) => e.name === c.name);
+    return (entry && chosenParts(entry.transport, c.transport)?.join(" ")) ?? whole;
+  }
+
   function renderConnector(c: ConnectorView): HTMLLIElement {
     return connectorRow(c, {
       now: now(),
@@ -300,6 +322,7 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
       ...(c.source === "claude-desktop" ? { importedFrom: "Claude Desktop" } : {}),
       onOpen: (open) => { if (open) opened.add(c.id); else opened.delete(c.id); },
       onClosed: later.closed,
+      addressOf: () => addressOf(c),
       patch: (patch) => save(c, patch),
       signIn: (btn) => background(startSignIn(c.id, c.name, btn), "connectors/panel"),
       check: (btn) => background(checkAgain(c, btn), "connectors/panel"),
@@ -348,7 +371,6 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
     if (e.added_id !== null) head.appendChild(h("span", "cx-badge cx-catalog-added", "Added"));
     li.appendChild(head);
     li.appendChild(h("div", "cx-catalog-desc", e.description));
-    li.appendChild(h("div", "cx-transport", transportSummary(e.transport)));
 
     const controls = h("div", "cx-controls");
     const form = h("form", "cx-catalog-form");

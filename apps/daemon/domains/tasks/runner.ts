@@ -1,4 +1,4 @@
-import type { TaskFailure, TaskPause } from "@agentic/contracts";
+import type { TaskFailure, TaskPause, ThinkingLevel } from "@agentic/contracts";
 import { complete, LOCAL_BUDGET_CHARS, REMOTE_BUDGET_CHARS, type ModelClient, type ModelEvent, type ModelToolDef, type ToolSupport } from "../models/index.js";
 import { INTERRUPTED, type Prepared, type Refused } from "./gate.js";
 import type { LocalSlot } from "./local-slot.js";
@@ -26,6 +26,7 @@ export interface TaskRunnerOptions {
   tools: (task: Task, signal: AbortSignal, onlyFor?: string) => readonly TaskTool[] | Promise<readonly TaskTool[]>;
   system: (task: Task) => string;
   model: (task: Task) => ModelClient | undefined;
+  thinking?: (task: Task) => ThinkingLevel | undefined;
   slot: LocalSlot;
   toolAway?: (name: string) => string | undefined;
   serverLabel?: (endpoint: string) => string | undefined;
@@ -367,7 +368,8 @@ export class TaskRunner {
     const prompt = buildPrompt({ steps, modelRef, budgetChars, fixedChars: system.length + JSON.stringify(tools).length });
     if (prompt === undefined) return this.fail(taskId, "context");
 
-    const answer = await complete(client, { system, cacheSystem: true, cacheMessages: true, messages: prompt.messages, tools, maxTokens: MAX_ANSWER_TOKENS }, signal);
+    const thinking = this.opts.thinking?.(task);
+    const answer = await complete(client, { ...(thinking === undefined ? {} : { thinking }), system, cacheSystem: true, cacheMessages: true, messages: prompt.messages, tools, maxTokens: MAX_ANSWER_TOKENS }, signal);
     if (signal.aborted) return false;
     if (!answer.ok) return this.afterFailure(task, client, answer.kind, budgetChars, prompt.chars);
     this.pauses.delete(taskId);

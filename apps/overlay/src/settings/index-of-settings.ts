@@ -79,6 +79,7 @@ export const SETTINGS = [
   { id: "model-tools", name: "Engine's tools for this model", page: "thinks", words: "allow can use" },
   { id: "get-models", name: "Get more models", page: "thinks", words: "add a model download new ai llm" },
 
+  { id: "task-thinking", name: "How hard it thinks", page: "model-tasks", words: "background tasks quick balanced careful reasoning effort thinking strength deep smart slow fast cost" },
   { id: "task-models", name: "Models for tasks", page: "model-tasks", words: "background tasks which model may do allow off pause resume rest remove ai llm" },
   { id: "add-task-model", name: "Add a model for tasks", page: "model-tasks", words: "background tasks allow another ai llm" },
   { id: "task-offers", name: "Models you can add for tasks", page: "add-for-tasks", words: "background tasks download free on this mac from your services ai llm" },

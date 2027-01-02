@@ -291,3 +291,10 @@ test.each([
 ] as [string[], Effort, unknown][])("offered %p, today %s: %p", (offered, today, levels) => {
   expect(deeperEfforts(offered, today)).toEqual(levels as never);
 });
+
+test("several models asked about at the same time share one download of the service's list", async () => {
+  const ids = ["maker/shared-1", "maker/shared-2", "maker/shared-3"];
+  const { fetch, listAsked } = wire(refuse, { data: [{ id: ids[0], reasoning: { supported_efforts: all } }, { id: ids[1], reasoning: null }] });
+  expect(await Promise.all(ids.map((id) => openrouter(id, fetch).thinkingChoice?.()))).toEqual(["levels", "always_same", "unknown"]);
+  expect(listAsked()).toBe(1);
+});

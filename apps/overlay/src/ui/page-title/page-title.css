@@ -1,2 +1,4 @@
 .ds-title-marked { display: flex; align-items: center; gap: 14px; }
 .ds-title-mark { flex: none; display: flex; }
+.ds-title-words { display: flex; flex-direction: column; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+.ds-title-sub { color: var(--ds-text-2); font: 400 var(--ds-text-body)/1.35 var(--ds-font); letter-spacing: normal; }

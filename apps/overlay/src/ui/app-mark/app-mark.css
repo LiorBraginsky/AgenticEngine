@@ -1,0 +1,10 @@
+.ds-app-mark {
+  flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 11px;
+  background: var(--ds-app-fill); color: var(--ds-app-ink); box-shadow: var(--ds-app-edge);
+}
+.ds-app-mark > svg { width: 25px; height: 25px; fill: var(--app-ink, currentColor); }
+.ds-app-mark > svg:is(.ds-app-line, .ds-icon) { fill: none; stroke: var(--app-ink, currentColor); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.ds-app-mark > b { font: 600 21px/1 var(--ds-font-display); }
+.ds-app-mark-page { width: 68px; height: 68px; border-radius: 17px; }
+.ds-app-mark-page > svg { width: 39px; height: 39px; }
+.ds-app-mark-page > b { font-size: 32px; }

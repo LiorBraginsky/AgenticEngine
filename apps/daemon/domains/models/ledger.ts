@@ -156,6 +156,7 @@ export class ModelLedger {
       ...(client.webSearch ? { webSearch: true } : {}),
       ...(client.taskRefusal ? { taskRefusal: client.taskRefusal } : {}),
       ...(client.taskPlan ? { taskPlan: client.taskPlan } : {}),
+      ...(client.thinkingChoice ? { thinkingChoice: client.thinkingChoice } : {}),
       async *stream(req, signal) {
         const startedAt = now();
         const id = open(startedAt);

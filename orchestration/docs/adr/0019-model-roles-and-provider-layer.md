@@ -66,6 +66,12 @@ vendors as prices and quality move every few months.
    Anthropic forbids Claude Pro/Max credentials in third-party apps (Feb 2026), and doing it
    anyway would put the user's account at risk. When a vendor opens an official flow, it is
    added as one more auth method of that provider's adapter.
+8. **Thinking strength belongs to the task, not to the model** (amended 2027-01-02, the owner): Quick,
+   Balanced or Careful, for background tasks only. A request names one of the three and the adapter
+   turns it into the nearest lower step the model offers, never below what the model does without a
+   level. Quick is the same request as no level at all. Conversation and memory name none. There is
+   no "max". A service that refuses the step is asked once more without it, and a model with no
+   steps says so.
 
 ## Consequences
 

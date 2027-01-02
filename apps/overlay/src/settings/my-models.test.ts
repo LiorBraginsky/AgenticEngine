@@ -124,7 +124,7 @@ const withTools = (list: EngineSettings["myModels"], tools: boolean, ref = A): E
   return s;
 };
 
-test("changing the brain in Advanced leaves the tools behind, listed model or not", () => {
+test("changing the brain leaves the tools behind, listed model or not", () => {
   for (const list of [undefined, [{ ref: A, name: "A", tools: true }, { ref: B, name: "B" }]]) {
     const base = withTools(list, true);
     const draft = { ...structuredClone(base), ...brain(B) };

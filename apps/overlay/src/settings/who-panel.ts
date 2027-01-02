@@ -1,16 +1,17 @@
 import { loadTurns, type SettingsApiDeps, type TurnEntry, type TurnsView } from "./api.js";
-import { button } from "../ui/ds.js";
-import { field, h, heading } from "./dom.js";
-import { nameOf } from "./index-of-settings.js";
+import { LANGUAGE_PACKS } from "../onboarding/language.js";
+import { icon, letterMark } from "../ui/index.js";
+import { block, h } from "./dom.js";
 import { background } from "../lifecycle/background.js";
-import type { ProviderEntry } from "./types.js";
-
-type Providers = readonly ProviderEntry[];
+import { serviceMark, serviceOf } from "./model-service.js";
+import { nameIn } from "./service-offer.js";
+import type { ProviderEntry, SettingsView } from "./types.js";
 
 export interface WhoPanelDeps {
   api: SettingsApiDeps;
   labelFor?: (id: string) => string | undefined;
-  providers?: () => Providers;
+  view?: () => SettingsView | undefined;
+  now?: () => Date;
   pollMs?: number;
   isVisible?: () => boolean;
   setTimer?: (fn: () => void, ms: number) => unknown;
@@ -29,110 +30,127 @@ const VENDORS: Record<string, string> = {
   "openai-compat": "local / custom server",
 };
 
-export function vendorName(vendor: string, providers: Providers = []): string {
+export function vendorName(vendor: string, providers: readonly ProviderEntry[] = []): string {
   const entry = providers.find((p) => p.vendor === vendor);
   return entry?.name ?? VENDORS[vendor] ?? entry?.label ?? vendor;
 }
 
-export function brainLabel(ref: string | null, providers?: Providers): string {
-  if (ref === null) return "?";
-  const i = ref.indexOf(":");
-  if (i < 0) return ref;
-  const vendor = ref.slice(0, i);
-  const rest = ref.slice(i + 1);
-  return `${rest} (${vendorName(vendor, providers)})`;
+const MARK = 20;
+const NO_MODEL = "Offline test agent";
+
+export interface TurnLine {
+  title: string;
+  sub: string;
+  isBad: boolean;
+  mark: () => Element;
+  took?: string;
 }
 
-export function answererText(who: TurnsView["whoAnswers"], providers?: Providers): { text: string; alarm: boolean } {
-  if (!who) return { text: "Unknown (an older engine)", alarm: false };
-  if (who.agent === "mock") return { text: "Offline test agent: no model answers you. Connect one in Settings → Models.", alarm: true };
-  if (who.brain === null || who.brain.startsWith("unconfigured")) return { text: who.brain ?? "No model configured", alarm: true };
-  return { text: brainLabel(who.brain, providers), alarm: false };
+export function alarmText(who: TurnsView["whoAnswers"]): string | undefined {
+  if (who === null) return undefined;
+  if (who.agent === "mock") return `${NO_MODEL}: no model answers you.`;
+  if (who.brain === null || who.brain.startsWith("unconfigured")) return who.brain ?? "No model answers you. Choose one in Models.";
+  return undefined;
 }
 
-function hhmm(iso: string): string {
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? "" : d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+export function modelTitle(ref: string | null, view?: SettingsView): string {
+  if (ref === null) return "Unknown model";
+  return view === undefined ? ref.slice(ref.indexOf(":") + 1) : nameIn(view, ref);
 }
 
-export function entryText(e: TurnEntry, label: (id: string) => string, providers?: Providers): { text: string; bad: boolean } {
+const inLanguage = (lang: string): string => {
+  const pack = Object.entries(LANGUAGE_PACKS).find(([id]) => id === lang)?.[1];
+  return ` in ${pack?.english ?? lang}`;
+};
+
+export function turnLine(e: TurnEntry, labelFor: (id: string) => string | undefined, view?: SettingsView): TurnLine {
+  const label = (id: string): string => labelFor(id) ?? id;
+  const voiceMark = (id: string) => (): Element => (labelFor(id) === undefined ? letterMark(id, MARK) : icon("laptop", MARK));
+  const warning = (): Element => icon("info", MARK);
   switch (e.kind) {
     case "heard":
-      return { text: `Heard by ${label(e.stt)} (${e.lang})`, bad: false };
-    case "answered":
-      if (e.agent === "mock") return { text: "Answered by the OFFLINE TEST AGENT (no model)", bad: true };
-      return { text: `Answered by ${brainLabel(e.model, providers)} in ${(e.ms / 1000).toFixed(1)} s${e.ok ? "" : ` — failed (${e.error ?? "error"})`}`, bad: !e.ok };
+      return { title: label(e.stt), sub: `Heard you${inLanguage(e.lang)}`, isBad: false, mark: voiceMark(e.stt) };
+    case "answered": {
+      const took = `${(e.ms / 1000).toFixed(1)} s`;
+      if (e.agent === "mock") return { title: NO_MODEL, sub: "Answered you without a model", isBad: true, mark: warning, took };
+      const { model } = e;
+      return {
+        title: modelTitle(model, view), sub: e.ok ? "Answered you" : `Failed to answer: ${e.error ?? "error"}`, isBad: !e.ok, took,
+        mark: () => (model === null || view === undefined ? letterMark(modelTitle(model), MARK) : serviceMark(serviceOf(view, model), MARK)),
+      };
+    }
     case "routed":
-      return { text: "Sent to Claude Code", bad: false };
+      return { title: "Claude Code", sub: "Got what you asked", isBad: false, mark: () => letterMark("Claude Code", MARK) };
     case "spoke":
       return e.fallback
-        ? { text: `Spoken by ${label(e.fallback)} instead of ${label(e.tts)} (it failed to load) (${e.lang})`, bad: true }
-        : { text: `Spoken by ${label(e.tts)} (${e.lang})`, bad: false };
+        ? { title: label(e.fallback), sub: `Spoke${inLanguage(e.lang)} instead of ${label(e.tts)}, which did not load`, isBad: true, mark: voiceMark(e.fallback) }
+        : { title: label(e.tts), sub: `Spoke${inLanguage(e.lang)}`, isBad: false, mark: voiceMark(e.tts) };
     case "voice-warning":
-      return { text: `Voice problem: ${e.message}`, bad: true };
+      return { title: "Voice problem", sub: e.message, isBad: true, mark: warning };
   }
 }
+
+export function dayOf(at: string, now: Date): string {
+  const d = new Date(at);
+  if (Number.isNaN(d.getTime())) return "Earlier";
+  if (d.toDateString() === now.toDateString()) return "Today";
+  const before = new Date(now);
+  before.setDate(before.getDate() - 1);
+  return d.toDateString() === before.toDateString() ? "Yesterday" : d.toLocaleDateString("en-US", { day: "numeric", month: "long" });
+}
+
+function timeOf(at: string): string {
+  const d = new Date(at);
+  return Number.isNaN(d.getTime()) ? "" : d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+
+const row = (e: TurnEntry, { title, sub, isBad, mark, took }: TurnLine): HTMLElement => h("li", { className: "field" }, [
+  h("span", { className: "al-mark" }, [mark()]),
+  h("span", { className: "field-text" }, [h("span", { className: "field-label", text: title }), h("span", { className: isBad ? "hint error" : "hint", text: sub })]),
+  h("span", { className: "al-when", text: [timeOf(e.at), took ?? ""].filter((t) => t !== "").join(", ") }),
+]);
 
 export function mountWhoPanel(el: HTMLElement, deps: WhoPanelDeps): WhoPanel {
   const setTimer = deps.setTimer ?? ((fn, ms) => setTimeout(fn, ms));
   const clearTimer = deps.clearTimer ?? ((id) => clearTimeout(id as ReturnType<typeof setTimeout>));
   const pollMs = deps.pollMs ?? 3000;
   const isVisible = deps.isVisible ?? (() => document.visibilityState === "visible" && el.offsetParent !== null);
-  const label = (id: string): string => deps.labelFor?.(id) ?? id;
+  const labelFor = (id: string): string | undefined => deps.labelFor?.(id);
   let timer: unknown = null;
   let destroyed = false;
   let seq = 0;
   let applied = 0;
+  let shown = "";
 
-  const now = h("div");
-  const log = h("div", { attrs: { id: "who-log" } });
-  log.hidden = true;
-  const toggleLog = button("Show log", { onClick: () => {
-    log.hidden = !log.hidden;
-    toggleLog.textContent = log.hidden ? "Show log" : "Hide log";
-    toggleLog.setAttribute("aria-expanded", String(!log.hidden));
-  } });
-  toggleLog.setAttribute("aria-expanded", "false");
-  toggleLog.setAttribute("aria-controls", log.id);
-  const logRow = field("Latest turns", toggleLog, "Which model answered and how long it took. Never what you said.");
-  el.replaceChildren(heading(nameOf("activity-log")), h("div", { className: "card-body" }, [now, logRow, log]));
-
-  function render(view: TurnsView | null, note: string): void {
-    const body: Node[] = [];
-    const turns: Node[] = [];
-    if (note) body.push(h("p", { className: "error", attrs: { role: "status" }, text: note }));
-    if (view) {
-      const providers = deps.providers?.();
-      const who = answererText(view.whoAnswers, providers);
-      const tts = [...new Set(Object.values(view.voice.tts))];
-      const row = (k: string, v: string, cls = "who-v"): HTMLElement =>
-        h("li", {}, [h("span", { className: "who-k", text: k }), h("span", { className: cls, text: v })]);
-      body.push(
-        h("ul", { className: "who-now", attrs: { "data-who": view.whoAnswers?.agent ?? "unknown" } }, [
-          row("Thinks", who.text, who.alarm ? "who-v who-alarm" : "who-v"),
-          view.voice.enabled ? row("Hears", label(view.voice.stt)) : row("Voice", "off"),
-          view.voice.enabled ? row("Speaks", tts.map(label).join(", ")) : null,
-        ]),
-      );
-      if (view.recentTurns.length) {
-        turns.push(
-          h(
-            "ul",
-            { className: "who-log", attrs: { "data-who-log": "" } },
-            view.recentTurns.map((e) => {
-              const t = entryText(e, label, providers);
-              return h("li", { className: t.bad ? "who-bad" : "" }, [h("time", { text: hhmm(e.at) }), h("span", { text: t.text })]);
-            }),
-          ),
-        );
-      } else {
-        turns.push(h("p", { className: "hint", text: "No turns yet. Talk or type to Engine; each turn shows here." }));
-      }
-      turns.push(h("p", { className: "hint", text: "Full log: logs/turns.log in Engine's data folder (models and timings only, never what you said)." }));
+  function days(turns: readonly TurnEntry[], view: SettingsView | undefined, now: Date): HTMLElement[] {
+    const byDay = new Map<string, HTMLElement[]>();
+    for (const e of turns) {
+      const day = dayOf(e.at, now);
+      byDay.set(day, [...(byDay.get(day) ?? []), row(e, turnLine(e, labelFor, view))]);
     }
-    now.replaceChildren(...body);
-    log.replaceChildren(...turns);
-    logRow.hidden = view === null;
+    return [...byDay].map(([day, rows]) => block(day, [h("ul", { className: "al-rows" }, rows)]));
+  }
+
+  function render({ whoAnswers, recentTurns }: TurnsView): void {
+    const view = deps.view?.();
+    const running = view?.status.running;
+    const memory = running?.memory.error ?? null;
+    const alarms = [alarmText(whoAnswers), memory === null || memory === running?.brain.error ? undefined : `Memory: ${memory}`].filter((t) => t !== undefined);
+    const now = (deps.now ?? (() => new Date()))();
+    const lines = recentTurns.map((e) => [dayOf(e.at, now), e, turnLine(e, labelFor, view)]);
+    const key = JSON.stringify([view === undefined, alarms, lines]);
+    if (key === shown) return;
+    shown = key;
+    el.replaceChildren(
+      ...alarms.map((text) => h("p", { className: "al-alarm", attrs: { role: "status" }, text })),
+      ...(recentTurns.length === 0 ? [h("p", { className: "hint", text: "No turns yet. Talk or type to Engine, and each turn shows here." })] : days(recentTurns, view, now)),
+      h("p", { className: "hint", text: "Older turns are in turns.log: General, Show logs." }),
+    );
+  }
+
+  function fail(text: string): void {
+    shown = "";
+    el.replaceChildren(h("p", { className: "error", attrs: { role: "status" }, text }));
   }
 
   function schedule(): void {
@@ -150,12 +168,11 @@ export function mountWhoPanel(el: HTMLElement, deps: WhoPanelDeps): WhoPanel {
     const r = await loadTurns(deps.api);
     if (destroyed || n < applied) return;
     applied = n;
-    if (r.kind === "ok") render(r.view, "");
-    else render(null, r.kind === "unauthorized" ? "The engine did not accept this app's token." : "Engine unreachable — is it running?");
+    if (r.kind === "ok") render(r.view);
+    else fail(r.kind === "unauthorized" ? "The engine did not accept this app's token." : "Engine unreachable — is it running?");
     schedule();
   }
 
-  render(null, "");
   return {
     refresh,
     destroy() {

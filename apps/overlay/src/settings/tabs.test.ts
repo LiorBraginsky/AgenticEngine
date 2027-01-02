@@ -18,8 +18,8 @@ afterEach(() => {
   drawn = null;
 });
 
-async function draw(): Promise<HTMLElement> {
-  const fetchFn = () => Promise.resolve(new Response(JSON.stringify(sampleView()), { status: 200 }));
+async function draw(view = sampleView()): Promise<HTMLElement> {
+  const fetchFn = () => Promise.resolve(new Response(JSON.stringify(view), { status: 200 }));
   const api = { fetchFn, baseUrl: "http://127.0.0.1:7777", token: "T", timeoutMs: 1000 };
   const proactive = { status: () => Promise.resolve(null), unmute: () => Promise.resolve(true), restore: () => Promise.resolve(true) };
   drawn = await openModels(api, { voice: voiceLive(api), proactive });
@@ -62,7 +62,7 @@ test("the sidebar lists the eight pages in order as a vertical nav", () => {
 
 const CARDS: readonly (readonly [PageId, readonly string[]])[] = [
   ["general", ["shortcuts"]], ["look", ["pill"]], ["voice", ["voice", "listening"]], ["memory", ["memory"]],
-  ["permissions", ["apps-and-background"]], ["connectors", ["screen"]], ["models", ["services"]], ["speaks-first", ["proactivity"]], ["advanced", ["models", "assistant"]],
+  ["permissions", ["apps-and-background"]], ["connectors", ["screen"]], ["models", ["services"]], ["speaks-first", ["proactivity"]],
 ];
 
 test("every form card sits on its own page; nothing in the form is a Save/Revert bar", async () => {
@@ -70,6 +70,27 @@ test("every form card sits on its own page; nothing in the form is a Save/Revert
   const sections = (id: PageId) => [...root.querySelectorAll<HTMLElement>(`.st-page[data-tab="${id}"] section[data-section]`)].map((x) => x.dataset["section"] ?? "");
   expect(PAGE_IDS.map((id) => [id, sections(id)] as const).filter(([, found]) => found.length > 0)).toEqual(CARDS.map(([id, found]) => [id, [...found]]));
   expect(root.querySelector("[data-action=save], [data-action=revert]")).toBeNull();
+});
+
+test("the test agent and variables that win over the settings are said on the page Activity log, and the real model is one press away", async () => {
+  const view = sampleView();
+  view.settings.agent = "mock";
+  view.status.overriddenByEnv = ["AGENTIC_MODEL_BRAIN"];
+  view.status.runningAgent = "mock";
+  const root = await draw(view);
+  const page = root.querySelector<HTMLElement>('.st-page[data-tab="activity-log"]')!;
+  expect(page.textContent).toContain("On now, no model answers");
+  expect(page.textContent).toContain("These win over the settings here: AGENTIC_MODEL_BRAIN");
+  page.querySelector<HTMLButtonElement>('[name="agent-real"]')!.click();
+  expect(page.querySelector('[data-section="assistant"]')).toBeNull();
+});
+
+test("a stored test agent that the environment overrules is not said to be on", async () => {
+  const view = sampleView();
+  view.settings.agent = "mock";
+  view.status.runningAgent = "llm";
+  const root = await draw(view);
+  expect(root.querySelector('.st-page[data-tab="activity-log"] [data-section="assistant"]')?.textContent).toContain("Saved here, but not in use");
 });
 
 test("clicking selects; ↑/↓ and Home/End move; ⌘digits jump; the choice is remembered", () => {
@@ -114,7 +135,7 @@ test("select() from code (e.g. onboarding opens Models) moves the sidebar too", 
   expect(item(side, "models").getAttribute("aria-current")).toBe("page");
 });
 
-test("Advanced opens inside General: the sidebar stays, General is what is remembered, and both ways back work", () => {
+test("Licences opens inside General: the sidebar stays, General is what is remembered, and both ways back work", () => {
   const { main, side, keys } = page();
   const s = store();
   const title = document.createElement("h1");
@@ -122,13 +143,13 @@ test("Advanced opens inside General: the sidebar stays, General is what is remem
   const show = mountTitle(title, back, (id) => tabs.select(id));
   const tabs = mountTabs(side, main, { storage: s, keyTarget: keys as unknown as Window, onChange: show });
   expect(back.hidden).toBe(true);
-  tabs.select("advanced");
-  expect([main.dataset["tab"], title.textContent, back.hidden, back.textContent]).toEqual(["advanced", "Advanced", false, "General"]);
+  tabs.select("licences");
+  expect([main.dataset["tab"], title.textContent, back.hidden, back.textContent]).toEqual(["licences", "Licences", false, "General"]);
   expect(item(side, "general").getAttribute("aria-current")).toBe("page");
   expect(s.m.get("settings.tab")).toBe("general");
   back.click();
   expect([main.dataset["tab"], title.textContent, back.hidden]).toEqual(["general", "General", true]);
-  tabs.select("advanced");
+  tabs.select("licences");
   item(side, "general").click();
   expect(tabs.current()).toBe("general");
 });
@@ -239,7 +260,7 @@ test("a remembered page opens first; an id from before the pages were regrouped 
 
 test("page ids are unique", () => {
   expect(new Set(PAGE_IDS).size).toBe(PAGE_IDS.length);
-  expect(PAGE_IDS.length).toBe(TABS.length + 20);
+  expect(PAGE_IDS.length).toBe(TABS.length + 21);
 });
 
 test("settings.css shows one page at a time, for every page", () => {
@@ -278,7 +299,7 @@ test("search: every typed word starts a word of the setting, without case or acc
   const leads = {
     dark: "theme", hotkey: "open-engine", key: "services", microphone: "listens-with", private: "private-place", sound: "speaks-with", delete: "reset", cost: "usage-models",
     "SPÉAK  fírst now": "speak-first-now", "model memory": "memory-model", "adv log": "activity-log", "Українська": "spoken-languages", "listens with": "listens-with",
-    "Model per role": "role-models", "Who answers you": "activity-log", "Memory uses": "memory-model", "Add a language": "spoken-languages", "Connect a service": "connect",
+    "Model per role": "answers-now", "credits": "licences", "advanced": "activity-log", "Who answers you": "activity-log", "Memory uses": "memory-model", "Add a language": "spoken-languages", "Connect a service": "connect",
   };
   for (const [typed, id] of Object.entries(leads)) expect({ typed, ids: ids(typed) }).toEqual({ typed, ids: expect.arrayContaining([id]) as unknown as string[] });
   const oldPages = {

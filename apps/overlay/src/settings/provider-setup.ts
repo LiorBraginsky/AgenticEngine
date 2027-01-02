@@ -238,7 +238,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
       });
       if (mine !== run) return;
       if (refused !== undefined) return fail(refused);
-      if (noModel) return fail("The engine offers no model for this choice. Pick one in General → Advanced → A model for each job.");
+      if (noModel) return fail("The engine offers no model for this choice. Pick one in Models → Thinks → Get more models.");
       if (saved.kind === "ok") setView(saved.view);
       if (saved.kind === "invalid") return fail(saved.issues.join("; "));
       if (saved.kind === "conflict") return fail("Settings kept changing elsewhere. Try again.");
@@ -430,7 +430,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
     const engineEmpty = all.some((f) => f.server.name === ENGINE_LOCAL_SERVER && !(f.result.reachable && f.result.models.length > 0));
     const found = engineEmpty ? all.filter((f) => f.server.name !== ENGINE_LOCAL_SERVER) : all;
     const only = found.length === 1 ? found[0]?.result : undefined;
-    if (only?.reachable === true && only.models.length === 0 && only.skipped > 0) return retry("Ollama's models have names Engine can't use. Pick a model in General → Advanced → A model for each job.");
+    if (only?.reachable === true && only.models.length === 0 && only.skipped > 0) return retry("Ollama's models have names Engine can't use. Give one a simpler name, then check again.");
     const problem = localProblem(found, (r) =>
       r.reason === "unreachable"
         ? "Ollama is not running. Install it from ollama.com, open it, then check again."

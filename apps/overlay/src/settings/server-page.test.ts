@@ -3,6 +3,7 @@ import { answer } from "../ui/ask/ask.test-util.js";
 import { revisioned, sampleView } from "./fixtures.test-util.js";
 import { findsOf } from "./models-finds.js";
 import { openModels, tick, type ModelsHarness } from "./service-page.test-util.js";
+import { takeOut } from "./server-card.js";
 import type { EngineSettings, SettingsView } from "./types.js";
 
 const ONLINE = { baseUrl: "https://models.example/v1", profile: "generic" } as const;
@@ -72,12 +73,34 @@ test("the page of a server on this Mac has its settings and no key form; the pag
   expect([find("endpoint-url-studio")?.value, find("setup-key")?.type]).toEqual([ONLINE.baseUrl, "password"]);
 });
 
-test("a server with a key that no model of yours uses leads to where its model is picked", async () => {
+test("a model of an own server is added by its name, and the page Thinks opens with it in the list", async () => {
   const view = viewWith({ studio: ONLINE });
   view.status.keys.push({ name: "STUDIO", label: "studio", provider: "compat:studio", setCommand: "", state: "present" });
   await openServer("compat:studio", view);
-  find<HTMLButtonElement>("pick-model")!.click();
-  expect(m.at()).toBe("advanced");
+  const add = async (): Promise<void> => { find<HTMLButtonElement>("add-server-model")!.click(); await tick(); };
+  await add();
+  expect([note("model-not-added"), m.at()]).toEqual(["Type the name of the model first.", "service"]);
+  const input = find("server-model")!;
+  input.value = " maker/big ";
+  input.dispatchEvent(new window.Event("input"));
+  await add();
+  expect([m.controller.draft()!.myModels?.at(-1), m.at()]).toEqual([{ ref: "openai-compat:maker/big@studio", name: "maker/big" }, "thinks"]);
+});
+
+test("a server on this Mac that lists its models itself, and one online without a key, take no name by hand", async () => {
+  for (const [id, view] of [["compat:ollama", viewWith({})], ["compat:studio", viewWith({ studio: ONLINE })]] as const) {
+    await openServer(id, view);
+    expect([id, m.page.current(), find("server-model")]).toEqual([id, id, null]);
+  }
+});
+
+test("Remove also lets go of an older model for quick jobs on that server, which no page shows; one elsewhere stays", () => {
+  const { settings } = viewWith({ studio: ONLINE, workshop: ON_MAC });
+  settings.models.fast = "openai-compat:small@studio";
+  const other = structuredClone(settings);
+  takeOut(other, "workshop");
+  takeOut(settings, "studio");
+  expect([settings.models.fast, other.models.fast]).toEqual([null, "openai-compat:small@studio"]);
 });
 
 test("a renamed server stays on the screen under its new name, and under the old one after Undo", async () => {

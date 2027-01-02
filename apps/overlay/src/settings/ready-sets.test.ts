@@ -90,7 +90,7 @@ test("right after a key the page asks once what the service should do, each choi
   ]);
   for (const [, line] of sets()) expect(line!.split(" ").length).toBeLessThanOrEqual(6);
   expect([switches(), engine.puts]).toEqual([{}, []]);
-  expect(inSight()).toEqual(["Any cost goes to your key", "Listening or speaking turns Easy off", "Northwind doesn't list Ukrainian for speaking."]);
+  expect(inSight()).toEqual(["Any cost goes to your key", "Listening or speaking turns Easy off", "Northwind doesn't list Ukrainian for speaking.", "Thinks turns Remembers on too, so talks and facts go to Northwind."]);
   expect(find("[data-terms]") === null).toBe(false);
   expect(points("voice")).toEqual(expect.arrayContaining(["Listens: Northwind instead of Whisper large-v3-turbo on this Mac.", "What stays: Thinks: claude-sonnet-4-6.", "Voice setup: Voice setup moves from Easy to Cloud."]));
   expect(m.card().querySelectorAll(".ds-btn-primary")).toHaveLength(0);
@@ -99,7 +99,7 @@ test("right after a key the page asks once what the service should do, each choi
 test.each([
   ["voice", { thinks: false, listens: true, speaks: true, remembers: false }, "Northwind listens and speaks now."],
   ["all", { thinks: true, listens: true, speaks: true, remembers: true }, "Northwind thinks, listens, speaks and remembers now."],
-  ["think", { thinks: true, listens: false, speaks: false, remembers: false }, "Northwind thinks now."],
+  ["think", { thinks: true, listens: false, speaks: false, remembers: true }, "Northwind thinks and remembers now."],
 ] as const)("%s: one press is one save, the switches then show it, and one Undo takes all of it back", async (id, on, words) => {
   const { engine, before } = await afterKey();
   await press(`set ${id}`);
@@ -116,7 +116,7 @@ test("a set gives the same settings as its switches pressed one by one", async (
   m.close();
   const other = await afterKey();
   await press("set none");
-  for (const part of ["thinks", "listens", "speaks", "remembers"]) await press(`one-key ${part}`);
+  for (const part of ["thinks", "listens", "speaks"]) await press(`one-key ${part}`);
   expect(bySet).toEqual(other.engine.get());
 });
 
@@ -171,7 +171,7 @@ test("a key that leaves nothing to choose brings no question, not even after a j
   await afterKey({ services: [], view: viewWith({}, { models: { brain: "north:big", fast: "north:big", memory: null }, myModels: mine }) });
   expect([sets(), switches()]).toEqual([[], { thinks: true, remembers: true }]);
   await press("one-key thinks");
-  expect([sets(), switches()]).toEqual([[], { thinks: false, remembers: true }]);
+  expect([sets(), switches()]).toEqual([[], { thinks: false, remembers: false }]);
 });
 
 test("only what the service can really do is offered", async () => {
@@ -180,7 +180,7 @@ test("only what the service can really do is offered", async () => {
   expect(sets()[0]?.[1]).toBe("Sends messages, voice and memory");
   m.close();
   await afterKey({ services: [] });
-  expect(sets()).toEqual([["Everything", "Sends messages, rules, talks and facts"], ["Only think", "Sends messages, rules and memory"], ["Nothing for now", "The key stays in your Keychain"]]);
+  expect(sets()).toEqual([["Everything", "Sends messages, rules, talks and facts"], ["Nothing for now", "The key stays in your Keychain"]]);
   m.close();
   const forced = viewWith();
   forced.status.overriddenByEnv = ["AGENTIC_MODEL_BRAIN"];

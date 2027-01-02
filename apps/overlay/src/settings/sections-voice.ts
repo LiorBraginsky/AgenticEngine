@@ -1,28 +1,11 @@
 import { DEFAULT_SILENCE_MINUTES, SILENCE_MINUTES } from "@agentic/contracts";
 import { dropdown, icon, pressRow } from "../ui/index.js";
-import { choice, h, row, section, setting, textInput, yesNo } from "./dom.js";
+import { h, row, section, setting, textInput, yesNo } from "./dom.js";
 import { nameOf } from "./index-of-settings.js";
 import { PERMISSION_LABELS, permissionRow } from "./sections-permissions.js";
-import type { EngineSettings, PresenceMode, SettingsView } from "./types.js";
+import type { EngineSettings, SettingsView } from "./types.js";
 import type { Callbacks } from "./ui-types.js";
 import { speakFirstNow } from "./speak-first-now.js";
-
-const PRESENCE_LABELS: Record<PresenceMode, string> = {
-  orb: "Orb",
-  "voice-only": "Voice only",
-  character: "Character",
-};
-
-export function presenceRow(view: SettingsView, draft: EngineSettings, cb: Callbacks): HTMLElement {
-  const options = view.catalog.presenceModes.filter((m) => m !== "character").map((m): { value: PresenceMode; label: string } => ({ value: m, label: PRESENCE_LABELS[m] }));
-  const stored = draft.presence.mode;
-  if (!options.some((o) => o.value === stored)) {
-    options.push({ value: stored, label: PRESENCE_LABELS[stored] });
-  }
-  const mode = choice("presence-mode", "How Engine appears", options, stored, (v) => cb.edit((d) => { d.presence.mode = v; }));
-  const note = stored === "character" ? "Character was removed and shows as the orb." : "Voice only shows the words without the orb.";
-  return row("presence", mode, note);
-}
 
 const silenceLabel = (m: (typeof SILENCE_MINUTES)[number]): string => (m === "never" ? "Never" : m === 1 ? "1 minute" : `${m} minutes`);
 

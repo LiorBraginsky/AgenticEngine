@@ -5,6 +5,7 @@ export interface Written {
   field: string;
   text: string;
   in_place_of_all_before?: true;
+  in_place_of?: string;
 }
 
 export interface Sent {

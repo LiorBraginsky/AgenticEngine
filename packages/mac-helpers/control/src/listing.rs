@@ -2,7 +2,8 @@ use mac_windows::geometry::{has_hidden, shortened};
 use mac_windows::window::{takes_text, Kind, Node};
 
 const MAX_NAME: usize = 100;
-const MAX_VALUE: usize = 200;
+pub const LISTED_CHARS: usize = 200;
+pub const MAX_SHOWN: usize = 4_000;
 const MAX_CHARS: usize = 12_000;
 const ONLY_SAYS: [&str; 5] = ["AXStaticText", "AXHeading", "AXImage", "AXGroup", "paragraph"];
 const CUT_FROM: usize = 500;
@@ -76,7 +77,7 @@ pub fn listing(reading: u64, nodes: &[Node], names: &[Name]) -> String {
         let node = &nodes[n];
         let quiet = QUIET.contains(&node.role.as_str()) && node.label.is_empty();
         if !quiet {
-            let value = shortened(&flat(&node.value), MAX_VALUE);
+            let value = shortened(&flat(&node.value), LISTED_CHARS);
             let mut line = format!("{}{reading}-{n} {} {:?}", "  ".repeat(depth), kind(&node.role), names[n].text);
             if !value.is_empty() && value != names[n].text {
                 line.push_str(&format!(" = {value:?}"));

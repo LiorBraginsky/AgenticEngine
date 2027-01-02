@@ -1,0 +1,23 @@
+{
+  "from": "engine-avatars/avatars/mage",
+  "commit": "bb00056299b0f23cbfc58265cfa80723b77a68bc",
+  "date": "2027-01-01",
+  "files": {
+    "LICENSE": "8c3f1b781221c04f9f3f293c29d506174ffa4585ad99fe8bc1e136e3ff87654b",
+    "art.ts": "0cc565d79b480b184acc2954efc3622d492ef04d414f38389e039d8e23a900f8",
+    "figures.ts": "892b3d009c208ff5ec42d076ea0f8924e65398108fd9b8c47955bd5e76c7f749",
+    "index.ts": "9ca875f70198d7cd3247a34d42e362e5f51b4cd3ae5638fae9aa496be0b2b3b5",
+    "motion.ts": "ee532bf9f487409f4e03a8fe72c89048aa21873da6da3ef4b90fa80728433b05",
+    "mount.ts": "c1fe77324478577f10fc7b168fdf89a20f3bb25b9792ad92298c5e3f74fba92b",
+    "pixels.ts": "365ce54b3202271fffbfe97a5305ddafd328a643df475314f489e285eed83012",
+    "poses.ts": "e057320abb89dfaf01bb2b1ba65d441caec8ae5c1b3fcb9cd07cbe1bfc8c2f5d",
+    "stills/idle.webp": "4e93b522c41d2282e52cf2aa875e57802ea6001ad2f55ea85546c1b8e1877deb",
+    "stills/listening.webp": "627cf90769c072f5aeac54be56d745db31bdef46919d62b9f10ec951b96d1759",
+    "stills/muted.webp": "c85e00b570501ff43461184ced56a9fe6b68269269a6cd5f5b4fc831bc42df25",
+    "stills/speaking.webp": "16038e1ac7495efbf412e238cbcae520dee9805b553e5cc6040e032df2bd7e2f",
+    "stills/thinking.webp": "056549962eb9676e2e5d10f95ff8d1939e8c6b6b8fd306acf8c76a1b9f427132",
+    "stills/working.webp": "8faecf04f6225a8f747a31644b68551ff7ede24d4de3acbc1c5440a783f47811",
+    "types.ts": "b734904007344e2f43449424696c7cee7c2ea408fca3b1e3d0ff2d20c232ce48",
+    "work.ts": "8a040a7591111c65d76b32a52506120dcf7ad417652cb26b2603d26461bd6864"
+  }
+}

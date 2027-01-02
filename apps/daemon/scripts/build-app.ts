@@ -2,7 +2,8 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { homeDir } from "@agentic/kernel";
 import { LOCAL_SIGNING_NAME, chooseSigningIdentity, signingEnv } from "./build-app-signing.js";
-import { filesWithBuildPaths, withoutBuildPaths } from "./build-sidecar-lib.js";
+import { carriesLibraryLicences, gatherLibraryLicences } from "./build-library-licences.js";
+import { filesWithBuildPaths, gatherLicences, licencesMissingIn, withoutBuildPaths } from "./build-sidecar-lib.js";
 
 const overlayDir = resolve(dirname(fileURLToPath(import.meta.url)), "../../../apps/overlay");
 const place = { home: homeDir(), repo: resolve(overlayDir, "../..") };
@@ -27,10 +28,23 @@ if (choice.source === "ad-hoc") {
   console.log(`[build-app] signing with ${what} (${choice.identity})`);
 }
 
+const srcTauri = resolve(overlayDir, "src-tauri");
+gatherLicences(place.repo, srcTauri);
+const withoutLicence = await gatherLibraryLicences(place.repo, srcTauri);
+if (withoutLicence.length > 0) {
+  console.error(`[build-app] no licence text for: ${withoutLicence.join(", ")}. Put the text of its project into apps/daemon/scripts/licences and name it in index.json there.`);
+  process.exit(1);
+}
 const p = Bun.spawnSync([process.execPath, "run", "build:app"], { cwd: overlayDir, env, stdout: "inherit", stderr: "inherit" });
 if (p.exitCode !== 0) process.exit(p.exitCode ?? 1);
 
-const leaking = filesWithBuildPaths(resolve(overlayDir, "src-tauri/target/release/bundle/macos/Engine.app"), place);
+const app = resolve(overlayDir, "src-tauri/target/release/bundle/macos/Engine.app");
+const missing = [...licencesMissingIn(app, place.repo), ...(carriesLibraryLicences(app, srcTauri) ? [] : ["libraries.txt"])];
+if (missing.length > 0) {
+  console.error(`[build-app] Engine.app does not carry these licence files: ${missing.join(", ")}. Do not give this build to anyone.`);
+  process.exit(1);
+}
+const leaking = filesWithBuildPaths(app, place);
 if (leaking.length > 0) {
   console.error(`[build-app] these files of Engine.app hold folder paths of this Mac: ${leaking.join(", ")}. Do not give this build to anyone.`);
   process.exit(1);

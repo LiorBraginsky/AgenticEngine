@@ -8,6 +8,7 @@ use objc2_core_graphics::{CGEvent, CGEventFlags, CGEventTapLocation, CGEventType
 const KEY_A: u16 = 0;
 const KEY_RETURN: u16 = 36;
 const KEY_TAB: u16 = 48;
+const KEY_DOWN: u16 = 125;
 const UNITS_AT_ONCE: usize = 20;
 const BETWEEN: Duration = Duration::from_millis(8);
 const SETTLE: Duration = Duration::from_millis(60);
@@ -62,6 +63,11 @@ pub fn tab(pid: i32) {
 
 pub fn select_all(pid: i32) {
     key(pid, KEY_A, CGEventFlags::MaskCommand);
+    sleep(SETTLE);
+}
+
+pub fn to_the_end(pid: i32) {
+    key(pid, KEY_DOWN, CGEventFlags::MaskCommand);
     sleep(SETTLE);
 }
 

@@ -122,6 +122,18 @@ test("a voice service is found by its name, connected in Models, listens from it
   await s.getByText("No service is connected yet.").waitFor();
 }, T);
 
+test("beside a scroll bar a voice model in use keeps Get more voice models inside its window", async () => {
+  const e = (engine = await startFull());
+  const used = VOICE_MODELS.find((m) => m.stage === "stt" && m.isDefault)!;
+  await fakeVoice(e, { states: { [used.id]: installed(1615) } });
+  const s = await openVoice(e);
+  await s.setViewportSize({ width: 640, height: 480 });
+  await control(s, "all-voice-models").click();
+  await s.locator(`[data-model="${used.id}"] .v-in-use`).waitFor();
+  await s.locator("#settings-main[data-bar]").waitFor();
+  expect(await s.evaluate(WIDER)).toBe(0);
+}, T);
+
 test("the smallest window holds every mode without a sideways scroll", async () => {
   const e = (engine = await startFull());
   await fakeVoice(e, { services: CLOUD_SERVICES });

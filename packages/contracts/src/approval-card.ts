@@ -26,6 +26,7 @@ export const CARD_SIZES = {
   "--font-text-sm-size": "--size-small",
   "--border-radius-sm": "--radius",
 } as const;
+export const APPROVAL_SETTLE_MS = 500;
 const APPS_PROTOCOL_VERSION = "2026-01-26";
 
 export const APPROVAL_CARD_HTML = `<!doctype html>
@@ -65,7 +66,9 @@ export const APPROVAL_CARD_HTML = `<!doctype html>
   pre { margin: 6px 0 0; padding: 8px 10px; border-radius: var(--radius, 6px); background: var(--sel); color: var(--text);
         white-space: pre-wrap; overflow-wrap: anywhere; font: var(--size-small, 12px)/1.4 var(--mono, ui-monospace, "SF Mono", Menlo, monospace); max-height: 140px; overflow: auto; }
   .note { margin: 10px 0 0; color: var(--text-2); font-size: var(--size-small, 12px); }
-  .btns { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+  .btns, .yes { display: flex; justify-content: flex-end; gap: 8px; }
+  .btns { align-items: flex-end; margin-top: 12px; }
+  .yes { flex: 1; flex-wrap: wrap; min-width: 0; }
   button { min-height: 24px; padding: 0 12px; white-space: nowrap; border: 0; border-radius: var(--radius, 6px); background: var(--ctl); color: var(--text);
            box-shadow: inset 0 0 0 .5px var(--ctl-line), 0 1px 1px rgba(0,0,0,.06); font-family: inherit; font-size: var(--size, 13px); font-weight: 500; line-height: 1; cursor: default; }
   button#allow { background: var(--sys-accent, var(--accent)); color: var(--accent-fg); box-shadow: none; }
@@ -83,14 +86,23 @@ export const APPROVAL_CARD_HTML = `<!doctype html>
   <div class="kv" id="action"><span class="k">Action</span><span class="v" id="tool"></span></div>
   <pre id="args" tabindex="0"></pre>
   <p class="note">“Always allow” lets Engine use this tool without asking, here and in tasks.</p>
-  <div class="btns" id="btns"><button id="deny" type="button" disabled>Deny</button><button id="always" type="button" disabled title="Don't ask again for this action. Change it in Settings → Connectors.">Always allow</button><button id="allow" type="button" disabled>Allow once</button></div>
+  <div class="btns" id="btns"><button id="deny" type="button" disabled>Deny</button><div class="yes"><button id="always" type="button" disabled title="Don't ask again for this action. Change it in Settings → Connectors.">Always allow</button><button id="allow" type="button" disabled>Allow once</button></div></div>
   <div id="status" role="status"></div>
 <script>
 (function () {
   "use strict";
-  var nextId = 1, waiting = {}, approvalId = null, busy = false;
+  var nextId = 1, waiting = {}, approvalId = null, busy = false, pause = null, early = false;
   var LOOK = ${JSON.stringify({ ...CARD_COLORS, ...CARD_SIZES })};
   var el = function (id) { return document.getElementById(id); };
+  var buttons = ["allow", "always", "deny"];
+  function settle() {
+    clearTimeout(pause);
+    buttons.forEach(function (id) { el(id).setAttribute("aria-disabled", "true"); });
+    pause = setTimeout(function () {
+      pause = null;
+      buttons.forEach(function (id) { el(id).removeAttribute("aria-disabled"); });
+    }, ${APPROVAL_SETTLE_MS});
+  }
   function post(msg) { window.parent.postMessage(msg, "*"); }
   function request(method, params) {
     var id = nextId++;
@@ -143,6 +155,7 @@ export const APPROVAL_CARD_HTML = `<!doctype html>
     el("allow").disabled = false;
     el("always").disabled = false;
     el("deny").disabled = false;
+    settle();
     resize();
   }
   function resultText(r) {
@@ -157,6 +170,7 @@ export const APPROVAL_CARD_HTML = `<!doctype html>
   }
   function answer(tool) {
     if (busy || approvalId === null) return;
+    if (pause !== null || early) { early = false; settle(); return; }
     busy = true;
     el("allow").disabled = true;
     el("always").disabled = true;
@@ -173,6 +187,8 @@ export const APPROVAL_CARD_HTML = `<!doctype html>
     });
   }
   setTheme({ theme: window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light" });
+  el("btns").addEventListener("pointerdown", function () { early = pause !== null; });
+  el("btns").addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") early = pause !== null || (e.repeat && early); });
   el("allow").addEventListener("click", function () { answer("approve"); });
   el("deny").addEventListener("click", function () { answer("deny"); });
   el("always").addEventListener("click", function () { answer("approve_always"); });

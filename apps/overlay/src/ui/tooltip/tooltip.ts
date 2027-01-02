@@ -10,6 +10,7 @@ const OPEN_MS = 120;
 const LEAVE_MS = 260;
 const BLUR_MS = 180;
 const LINE = 40;
+const SAME_SPOT = 40;
 
 export interface TooltipPoint {
   title: string;
@@ -23,6 +24,7 @@ export interface TooltipOptions {
 
 let uid = 0;
 let closeCurrent: (() => void) | null = null;
+const openers = new WeakMap<Element, (was: { pinned: boolean; pointed: boolean }) => void>();
 
 export function tooltip(name: HTMLElement, { about, points }: TooltipOptions): HTMLElement {
   const panel = el("span", "ds-tip-panel", points.map(({ title, text }) => el("span", "ds-tip-point", [el("strong", "ds-tip-title", [title]), " ", text])));
@@ -39,6 +41,7 @@ export function tooltip(name: HTMLElement, { about, points }: TooltipOptions): H
   let listening: AbortController | null = null;
   let pinned = false;
   let pointed = false;
+  let spot = { left: 0, top: 0 };
   let timer: ReturnType<typeof setTimeout> | undefined;
   const stay = (): void => { clearTimeout(timer); timer = undefined; };
   const later = (then: () => void, ms: number): void => { stay(); timer = setTimeout(then, ms); };
@@ -46,8 +49,10 @@ export function tooltip(name: HTMLElement, { about, points }: TooltipOptions): H
 
   function place(): void {
     if (listening === null) return;
+    if (!sign.isConnected) return handOver();
     const at = sign.getBoundingClientRect();
     if (sign.getClientRects().length === 0 || at.bottom < 0 || at.top > window.innerHeight) return close();
+    spot = at;
     if (topLayer && !panel.matches(":popover-open")) panel.showPopover();
     const under = Math.max(at.bottom, block().getBoundingClientRect().bottom);
     const below = window.innerHeight - EDGE - under - GAP;
@@ -115,6 +120,23 @@ export function tooltip(name: HTMLElement, { about, points }: TooltipOptions): H
     if (topLayer && panel.isConnected) panel.hidePopover();
   }
 
+  function handOver(): void {
+    const was = { pinned, pointed };
+    const isLeaving = timer !== undefined;
+    close();
+    if (isLeaving) return;
+    const redrawn = [...document.querySelectorAll(".ds-tip-sign")].filter((s) => {
+      const at = s.getBoundingClientRect();
+      return s.getAttribute("name") === sign.getAttribute("name") && s.getClientRects().length > 0 && Math.hypot(at.left - spot.left, at.top - spot.top) < SAME_SPOT;
+    });
+    if (redrawn.length === 1) openers.get(redrawn[0]!)?.(was);
+  }
+
+  openers.set(sign, (was) => {
+    open();
+    pinned = was.pinned && listening !== null;
+    pointed = was.pointed;
+  });
   sign.addEventListener("pointermove", (e) => {
     if (pointed || listening !== null || e.pointerType === "touch" || hasOpenList(document.body)) return;
     pointed = true;

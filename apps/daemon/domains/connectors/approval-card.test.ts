@@ -108,6 +108,17 @@ test("Deny → tools/call deny; an error result is shown as an error", async () 
   expect(c.$("status").textContent).toBe("The connector or tool was not found.");
 });
 
+test("an answered card does not explain Always allow any more", async () => {
+  const c = loadCard();
+  await initialized(c);
+  await pressable(c);
+  expect(c.$("always-note").hidden).toBe(false);
+  c.$("deny").click();
+  c.fromHost({ jsonrpc: "2.0", id: c.posted.find((m) => m.method === "tools/call")!.id, result: { content: [] } });
+  await waitFor(() => c.$("btns").hidden === true);
+  expect([c.$("status").textContent, c.$("always-note").hidden]).toEqual(["Cancelled. Nothing ran.", true]);
+});
+
 test("messages from any window other than the parent are ignored", async () => {
   const c = loadCard();
   await waitFor(() => c.posted.some((m) => m.method === "ui/initialize"));
@@ -144,6 +155,13 @@ test("the card paints its own text colour for both themes on a transparent page"
 
 test("the card says that Always allow counts for tasks too", () => {
   expect(loadCard().win.document.querySelector(".note")?.textContent).toBe("“Always allow” lets Engine use this tool without asking, here and in tasks.");
+});
+
+test.each([["mac", false], ["work", true], ["turn_on", true], ["send", true], ["final", true]])("on a card of kind %s the line about Always allow is there only together with its button", async (kind, hidden) => {
+  const c = loadCard();
+  await initialized(c);
+  c.fromHost({ jsonrpc: "2.0", method: "ui/notifications/tool-input", params: { arguments: { ...app.app.tool_input, kind } } });
+  expect([c.$("always").hidden, c.$("always-note").hidden]).toEqual([hidden, hidden]);
 });
 
 test("Always allow → one tools/call approve_always with the approval id; every button locks", async () => {

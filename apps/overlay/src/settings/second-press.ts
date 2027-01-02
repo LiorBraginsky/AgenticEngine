@@ -14,7 +14,7 @@ export function ignoreSecondPress(box: HTMLElement): SecondPress {
     if (e.detail === 0) return;
     const isNear = last !== undefined && Math.hypot(e.clientX - last.x, e.clientY - last.y) < NEAR;
     const isOfLabel = last?.target instanceof HTMLElement && last.target !== e.target && last.target.closest("label")?.control === e.target;
-    if (isNear && !isOfLabel && e.timeStamp - movedAt < SECOND_MS && e.target instanceof Node && box.contains(e.target)) {
+    if (isNear && !isOfLabel && Math.max(e.timeStamp, performance.now()) - movedAt < SECOND_MS && e.target instanceof Node && box.contains(e.target)) {
       e.preventDefault();
       e.stopPropagation();
       return;

@@ -1,4 +1,5 @@
 import type { WorkPlace } from "@agentic/contracts";
+import { AskedIn } from "./asked-in.js";
 import { Interruptions, type Since } from "./interruptions.js";
 import { Permissions, WORK_IDLE_MS } from "./permissions.js";
 
@@ -17,6 +18,7 @@ export class Work {
   private readonly interruptions = new Interruptions();
   private readonly acting = new Map<string, number>();
   private readonly stopped = new Set<string>();
+  private readonly places = new Map<string, AskedIn>();
   private told: WorkState = "off";
   private timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -51,6 +53,13 @@ export class Work {
       this.permissions.used(threadId, connectorId);
       this.tell();
     }
+  }
+
+  askedIn(threadId: string, isNewRequest = false): AskedIn {
+    const known = isNewRequest ? undefined : this.places.get(threadId);
+    const place = known ?? new AskedIn();
+    this.places.set(threadId, place);
+    return place;
   }
 
   get active(): boolean {

@@ -15,3 +15,10 @@ export const StepDone = z.object({
   isError: z.literal(false),
   _meta: z.object({ engine: z.object({ same_page: z.boolean(), went_out: z.boolean().optional() }) }),
 });
+
+const InFront = z.object({ app: z.string().max(200), window: z.number().int() });
+
+export const WentToWindow = z.object({
+  isError: z.literal(false),
+  _meta: z.object({ engine: z.object({ moved: z.object({ from: InFront, to: InFront.nullable() }) }) }),
+});

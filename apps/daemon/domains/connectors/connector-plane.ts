@@ -11,7 +11,9 @@ import { finalCard, WHY_ASKED, type CardFor, type WhyAsked } from "./final-card.
 import { approvalCardApp, STOP_WORK_TOOL } from "./approval-card.js";
 import type { CardWords } from "./catalog.js";
 import { appFromResource, boundAppToolResult, howItWent, isPlainObject, resultText, wrapResultText } from "./results.js";
+import { wrapAfterMove } from "./asked-in.js";
 import { AT_ONCE, AT_WORK, NOT_ASKED, OVERTAKEN, READY_WINDOW, STOPPED, SPEAKING, STOP_WORK, TURN_ON_TOOL, WAITS, turnOnTool, TurnOnInput } from "./work-tools.js";
+import type { AskedIn } from "./asked-in.js";
 import { howItLeft, NOT_LOOKED_AT, REST_WAITS, runPlan, type StepWent } from "./plan.js";
 import type { Since } from "./interruptions.js";
 import { READ_WINDOW } from "./helper-tools.js";
@@ -31,7 +33,7 @@ export interface ConnectorToolSet {
 }
 
 export type ApprovedCallOutcome =
-  | { ok: true; result: unknown }
+  | { ok: true; result: unknown; wasInFront?: string }
   | { ok: false; error: string; message: string };
 
 export type ApprovedCall = Pick<PendingApproval, "threadId" | "connectorId" | "connectorInstance" | "toolName" | "arguments" | "kind" | "place" | "sends"> & { seen?: string; inPlan?: InPlan | undefined; next?: NextSend | undefined; said?: UserWords | undefined };
@@ -169,6 +171,7 @@ export class ConnectorTurn {
   private begun: boolean;
   private started = false;
   private finished: string | undefined;
+  private readonly askedIn: AskedIn | undefined;
   private readonly said: UserWords | undefined;
   private readonly wanted: Wanted;
 
@@ -204,6 +207,7 @@ export class ConnectorTurn {
     this.working = goesOn && sets.some((s) => gate?.work.covers(threadId, s.connectorId, s.connectorInstance));
     if (this.works) budget.extendTo(WORK_BUDGET_MS);
     this.begun = goesOn;
+    this.askedIn = threadId === undefined ? undefined : gate?.work.askedIn(threadId, !goesOn);
   }
 
   static async open(port: ConnectorToolPort, opts: ConnectorTurnOpts = {}): Promise<ConnectorTurn> {
@@ -249,6 +253,10 @@ export class ConnectorTurn {
 
   get atWork(): boolean {
     return this.working;
+  }
+
+  takeMaySayWhere(): boolean {
+    return this.askedIn?.takeMaySayWhere() === true;
   }
 
   get lastWords(): string | undefined {
@@ -351,6 +359,7 @@ export class ConnectorTurn {
     const started = performance.now();
     const took = (how: string): void => console.log(`[connectors] ${e.connectorId}/${e.tool.name} ${how} ${Math.round(performance.now() - started)} ms`);
     let result: unknown;
+    let wasInFront: string | undefined;
     try {
       if (whole && gate) {
         const call = { threadId: this.threadId, connectorId: e.connectorId, connectorInstance: e.connectorInstance, toolName: e.tool.name, arguments: input, inPlan: step?.inPlan, next: step?.next, said: this.covers(e) ? this.said : undefined, ...(cleared?.does === "sends" ? { sends: true, seen: cleared.seen, ...(cleared.place ? { place: cleared.place } : {}) } : {}) };
@@ -360,6 +369,7 @@ export class ConnectorTurn {
           return refusal(`the ${e.connectorName} connector failed: ${done.message}.${MAY_BE_DONE}`);
         }
         result = done.result;
+        wasInFront = done.wasInFront;
       } else {
         result = await withTimeout(this.port.callTool(e.connectorId, e.tool.name, input, { timeoutMs: ms }), ms, "connector call");
       }
@@ -377,9 +387,9 @@ export class ConnectorTurn {
     const left = howItLeft(result);
     if (step) step.went = { ...left, wentOut: left.wentOut && cleared?.does === "sends", unknown: false };
     const flat = resultText(result);
-    took(howItWent(result, flat.isError));
+    took(howItWent(result, flat.isError, whole));
     if (e.tool.appUri && !flat.isError) this.lastApp = { entry: e, input, result };
-    return wrapResultText(e.connectorName, flat, whole ? AT_WORK : undefined);
+    return wasInFront === undefined ? wrapResultText(e.connectorName, flat, whole ? AT_WORK : undefined) : wrapAfterMove(e.connectorName, flat, wasInFront);
   }
 
   private async doSteps(e: Entry, input: unknown, asked: Since | undefined): Promise<string> {
@@ -403,7 +413,7 @@ export class ConnectorTurn {
   private notLookedAt(e: Entry, told: unknown): string {
     const flat = told === undefined ? undefined : resultText(told);
     if (!flat?.isError) return notRun(e, "not_looked_at", NOT_LOOKED_AT);
-    console.log(`[connectors] ${e.connectorId}/${e.tool.name} not run: ${howItWent(told, true)}`);
+    console.log(`[connectors] ${e.connectorId}/${e.tool.name} not run: ${howItWent(told, true, true)}`);
     return wrapResultText(e.connectorName, flat, AT_WORK);
   }
 

@@ -53,15 +53,16 @@ const Told = z.object({
     engine: z.object({
       code: z.string().regex(/^[a-z][a-z_]{0,39}$/).nullish().catch(undefined),
       on: z.string().regex(/^AX[A-Za-z]{1,40}( in page)?$/).nullish().catch(undefined),
+      app: z.string().regex(/^(?=.{3,100}$)[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/).nullish().catch(undefined),
       stopped: z.string().regex(/^[a-z][a-z_]{0,39}$/).nullish().catch(undefined),
       unread: z.string().regex(/^(nothing said|too much|AX[A-Za-z]{1,40}(\/AX[A-Za-z]{1,40})? \d{1,3}% holds (\d{1,6}|unknown)( in page)?)$/).nullish().catch(undefined),
     }),
   }),
 });
 
-export function howItWent(result: unknown, isError = resultText(result).isError): string {
+export function howItWent(result: unknown, isError = resultText(result).isError, isOwnHelper = false): string {
   const told = Told.safeParse(result).data?._meta.engine;
-  const more = [told?.on && ` on ${told.on}`, told?.stopped && `, plan stopped: ${told.stopped}`, told?.unread && `, unread: ${told.unread}`].filter(Boolean).join("");
+  const more = [told?.on && ` on ${told.on}`, isOwnHelper && told?.app && ` in ${told.app}`, told?.stopped && `, plan stopped: ${told.stopped}`, told?.unread && `, unread: ${told.unread}`].filter(Boolean).join("");
   return isError ? `failed ${told?.code ?? "tool_error"}${more}` : `ok${more}`;
 }
 

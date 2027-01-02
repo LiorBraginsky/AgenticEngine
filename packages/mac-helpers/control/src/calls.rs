@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::place::Line;
+use crate::rpc::Moved;
 
 pub const TOOLS: &str = include_str!("../tools.json");
 pub const CHECKED: &str = "press_checked";
@@ -20,6 +21,8 @@ pub struct Look {
 pub struct Answered {
     pub result: Result<String, Failed>,
     pub on: Option<String>,
+    pub app: Option<String>,
+    pub moved: Option<Moved>,
     pub look: Option<Look>,
     pub lines: Vec<Line>,
     pub holds: Option<String>,
@@ -31,7 +34,7 @@ pub struct Answered {
 
 impl Answered {
     pub fn only(result: Result<String, Failed>) -> Self {
-        Answered { result, on: None, look: None, lines: Vec::new(), holds: None, same_page: None, went_out: false, stopped: None, unread: None }
+        Answered { result, on: None, app: None, moved: None, look: None, lines: Vec::new(), holds: None, same_page: None, went_out: false, stopped: None, unread: None }
     }
 }
 

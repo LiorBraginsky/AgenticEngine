@@ -54,7 +54,7 @@ export function shortList({ many, none = "", most = SHORT_LIST_ROWS }: ShortList
     onClick: () => {
       isOpen = !isOpen;
       draw();
-      more.scrollIntoView({ block: "nearest" });
+      if (!isOpen) more.scrollIntoView({ block: "nearest" });
     },
   });
 
@@ -63,12 +63,16 @@ export function shortList({ many, none = "", most = SHORT_LIST_ROWS }: ShortList
     const shown = isLong && !isOpen ? rows.slice(0, most) : rows;
     more.textContent = isOpen ? "Show fewer" : `Show all ${rows.length} ${many}`;
     more.setAttribute("aria-expanded", String(isOpen));
-    const wanted: HTMLElement[] = [...shown, ...(rows.length === 0 && none !== "" ? [nothing] : []), ...(isLong ? [more] : [])];
+    const wanted: HTMLElement[] = [...shown, ...(isLong ? [more] : []), nothing];
+    const focused = document.activeElement;
     for (const old of [...box.children]) if (!wanted.includes(old as HTMLElement)) old.remove();
     wanted.forEach((node, at) => { if (box.children[at] !== node) box.insertBefore(node, box.children[at] ?? null); });
+    if (focused instanceof HTMLElement && focused !== document.activeElement && box.contains(focused)) focused.focus({ preventScroll: true });
+    const said = rows.length === 0 ? none : "";
+    if (nothing.textContent !== said) nothing.textContent = said;
   }
 
-  const nothing = el("p", "ds-short-list-none", [none]);
+  const nothing = el("p", "ds-short-list-none");
   nothing.setAttribute("role", "status");
   return {
     el: box,

@@ -4,4 +4,5 @@
 .ds-find-line:empty { display: none; }
 .ds-short-list { display: flex; flex-direction: column; }
 .ds-short-list > .ds-short-list-none { margin: 0; padding: 14px 0; color: var(--ds-text-2); font-size: var(--ds-text-ctl); }
+.ds-short-list > .ds-short-list-none:empty { padding: 0; }
 .ds-short-list > .ds-btn { align-self: flex-start; margin-top: 12px; }

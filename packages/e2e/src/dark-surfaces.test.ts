@@ -54,10 +54,11 @@ for (const colorScheme of ["light", "dark"] as const) {
     await s.emulateMedia({ colorScheme });
     await s.getByText("Engine connected").waitFor();
     await s.locator("#settings-sidebar").getByRole("button", { name: "Connectors", exact: true }).click();
-    await s.locator(".cx-add-toggle").click();
-    const form = s.locator(".cx-add-local");
-    await form.getByLabel("Arguments (one per line)").fill("--root /tmp/notes");
+    await s.getByRole("button", { name: "Add a connector" }).click();
+    await s.locator('[name="own command"]').click();
+    const form = s.locator("#settings-main form:visible");
+    await form.getByLabel("Arguments").fill("--root /tmp/notes");
     await e.shot(s, `connector-arguments-${colorScheme}`);
-    expect(await paint(form.getByLabel("Arguments (one per line)"))).toStrictEqual(await paint(form.getByLabel("Command")));
+    expect(await paint(form.getByLabel("Arguments"))).toStrictEqual(await paint(form.getByLabel("Command")));
   }, T);
 }

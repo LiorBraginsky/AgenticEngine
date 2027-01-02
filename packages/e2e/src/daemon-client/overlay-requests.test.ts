@@ -160,13 +160,13 @@ const CASES: Case[] = [
   {
     name: "import preview",
     kind: "connectors",
-    today: (f) => connectors.previewClaudeDesktopImport(sdeps(f)),
+    today: (f) => connectors.previewDesktopImport(sdeps(f)),
     viaClient: (c) => c.send("connectors.import", { body: { confirm: false } }, { headers: JSON_CT_CAPS }),
   },
   {
     name: "import confirm",
     kind: "connectors",
-    today: (f) => connectors.confirmClaudeDesktopImport(sdeps(f), ["a"]),
+    today: (f) => connectors.confirmDesktopImport(sdeps(f), ["a"]),
     viaClient: (c) => c.send("connectors.import", { body: { confirm: true, names: ["a"] } }, { headers: JSON_CT_CAPS }),
   },
   { name: "catalog", kind: "connectors", today: (f) => connectors.listCatalog(sdeps(f)), viaClient: (c) => c.send("connectors.catalog") },

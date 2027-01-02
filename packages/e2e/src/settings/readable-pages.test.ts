@@ -18,9 +18,9 @@ afterEach(async () => {
 }, CLEANUP_LIMIT_MS);
 afterAll(async () => { await closeBrowser(); });
 
-const UNDER_A_NAME = ".hint, .ds-press-sub, .ds-row-sub, .mem-section-sub, .lm-name small, .us-name small, .cx-about > .cx-note, .cx-about > .cx-hint, .cx-catalog-desc";
+const UNDER_A_NAME = ".hint, .ds-press-sub, .ds-row-sub, .mem-section-sub, .lm-name small, .us-name small";
 
-const FILLED = ".ds-btn-primary, .cx-signin";
+const FILLED = ".ds-btn-primary";
 
 const LOOK = `(() => {
   const main = document.getElementById("settings-main");

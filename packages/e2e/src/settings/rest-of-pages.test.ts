@@ -33,11 +33,11 @@ test("the keyboard stays on a connector's switch after Space turns it off", asyn
   const notes = { id: "notes", name: "Notes", source: "manual", transport: { type: "http", url: "https://notes.invalid/mcp" }, tools: [] };
   await e.context.route((u) => u.pathname === "/connectors/notes", (route) => route.fulfill({ json: { connector: { ...notes, enabled: false, status: "disabled" } } }));
   const s = await openPage(e, "Connectors");
-  await s.getByRole("button", { name: "Open Notes" }).press("Enter");
-  await s.getByRole("switch", { name: "Enabled: Notes" }).press("Space");
-  await s.locator('[data-id="notes"]').getByText("Disabled", { exact: true }).waitFor();
-  expect(await focused(s)).toBe("Enabled: Notes");
-  expect(await s.getByRole("switch", { name: "Enabled: Notes" }).isChecked()).toBe(false);
+  await s.locator('[name="connector notes"]').press("Enter");
+  const power = s.getByRole("switch", { name: "Use Notes" });
+  await power.press("Space");
+  await s.locator('[name="connector notes"]').getByText("Turned off", { exact: true }).waitFor({ state: "attached" });
+  expect([await focused(s), await power.isChecked()]).toEqual(["Use Notes", false]);
 }, T);
 
 test("See why shows the checks and stays open, with the keyboard on it, when another setting changes", async () => {
@@ -128,7 +128,6 @@ test("the pages fit a small window: nothing is wider than the page", async () =>
     await s.setViewportSize({ width, height });
     for (const page of ["Connectors", "Memory", "Permissions", "Voice and language", "Spending", "General"]) {
       await s.locator("#settings-sidebar").getByRole("button", { name: page, exact: true }).click();
-      if (page === "Connectors" && width === 720) await s.getByRole("button", { name: "Open Notes" }).click();
       expect({ page, width, over: await s.locator("#settings-main").evaluate((n) => n.scrollWidth - n.clientWidth) }).toEqual({ page, width, over: 0 });
       if (page !== "Spending") continue;
       await s.locator(".us-legend li").first().waitFor();
@@ -140,5 +139,21 @@ test("the pages fit a small window: nothing is wider than the page", async () =>
       await s.locator(`[data-setting="${page}"]`).getByRole("button").click();
       expect({ page, width, over: await s.locator("#settings-main").evaluate((n) => n.scrollWidth - n.clientWidth) }).toEqual({ page, width, over: 0 });
     }
+  }
+}, T);
+
+test("the whole tile of a connector opens its page, also its edge and its arrow, and Back leads to the tiles", async () => {
+  const e = (engine = await startFull());
+  const s = await openPage(e, "Connectors");
+  const tile = s.locator('[name="connector notes"]').locator("xpath=..");
+  await tile.waitFor();
+  const { width, height } = (await tile.boundingBox()) ?? { width: 0, height: 0 };
+  expect(width).toBeGreaterThan(200);
+  for (const position of [{ x: 4, y: 4 }, { x: width - 14, y: height / 2 }, { x: width / 2, y: height - 4 }]) {
+    await tile.click({ position });
+    await s.locator('#settings-main[data-tab="connector"]').waitFor();
+    await s.getByRole("heading", { level: 1, name: "Notes" }).waitFor();
+    await s.locator("#settings-back").click();
+    await s.locator('#settings-main[data-tab="connectors"]').waitFor();
   }
 }, T);

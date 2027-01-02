@@ -12,6 +12,7 @@ export function isTabId(v: unknown): v is TabId {
 export interface PageItem {
   id: string;
   label: string;
+  sub?: string;
   mark?: () => Element;
 }
 
@@ -108,7 +109,7 @@ export function mountTitle(title: HTMLElement, back: HTMLButtonElement, open: (i
   return (id, from, item, isRename = false) => {
     const { label, inside, alsoFrom = [] } = pageInfo(id);
     shown.set(id, item?.label ?? label);
-    showPageTitle(title, item?.label ?? label, item?.mark?.());
+    showPageTitle(title, item?.label ?? label, item?.mark?.(), item?.sub);
     if (id !== from && (ups.get(from) !== id || !ups.has(id))) ups.set(id, alsoFrom.includes(from) ? from : inside);
     up = ups.get(id);
     at = isInner(id) ? id : undefined;

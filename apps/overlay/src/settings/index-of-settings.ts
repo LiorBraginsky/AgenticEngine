@@ -66,9 +66,9 @@ export const SETTINGS = [
   { id: "prepare", name: "Prepare things in the background", page: "permissions", words: "proactive triggers ahead tasks" },
 
   { id: "see-screen", name: "See the screen", page: "connectors", words: "watch look window read privacy private accessibility mac highlight frame turn off" },
-  { id: "connectors", name: "Your connectors", page: "connectors", words: "connected mcp integrations apps enable disable sign in check delete" },
+  { id: "connectors", name: "Your connectors", page: "connectors", words: "connected mcp integrations apps enable disable sign in check delete remove turn off" },
   { id: "connector-tools", name: "What each connector may do", page: "connectors", words: "permissions allow ask first auto off approve tools" },
-  { id: "add-connector", name: "Add a connector", page: "connectors", words: "mcp server url local catalog import browse new" },
+  { id: "add-connector", name: "Add a connector", page: "connectors", words: "mcp server url address command local catalog import browse new app" },
 
   { id: "answers-now", name: "What thinks, listens and speaks", page: "models", words: "the model that answers you now current brain ai llm problem model per role for each job" },
   { id: "services", name: "Cloud services", page: "models", words: "and api keys connected connect a service another provider account sign in subscription plan how engine thinks token password secret keychain change delete disconnect stop using what is sent privacy data terms who reads" },

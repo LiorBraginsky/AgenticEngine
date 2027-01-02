@@ -15,6 +15,7 @@ import { boxLine, lineGroup } from "./line-group/line-group.js";
 import { longText } from "./long-text/long-text.js";
 import { notification } from "./notification/notification.js";
 import { showPageTitle } from "./page-title/page-title.js";
+import { checkRow } from "./check-row/check-row.js";
 import { pressRow, pressWith } from "./press-row/press-row.js";
 import { sayList } from "./say-list/say-list.js";
 import { tooltip } from "./tooltip/tooltip.js";
@@ -66,6 +67,7 @@ function listIn(title: string, density: "compact" | "roomy"): HTMLElement {
   const list = group({ title }, [
     pressRow({ title: "Opens a page", sub: "What is on it", aside: icon("next", 14) }),
     pressRow({ title: "Opens another", aside: icon("next", 14) }),
+    checkRow({ title: "One of several", sub: "Chosen on its own", checked: true, onChange: () => undefined }),
     pressWith(pressRow({ title: "A model", sub: "With a button of its own", mark: true, look: "bare" }), [button("Delete", { kind: "danger" })]),
     pressRow({ title: "A row with what it does now", sub: "Under the name in a narrow window", mark: true, lead: icon("laptop", 18), aside: "Answers you", wraps: true }),
   ]);

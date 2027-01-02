@@ -215,8 +215,8 @@ export const RAW_CATALOG: unknown[] = [
   },
   {
     id: "atlassian",
-    name: "Atlassian (Jira & Confluence)",
-    description: "Search and update Jira issues and Confluence pages through Atlassian's Rovo MCP server.",
+    name: "Jira and Confluence",
+    description: "Search and update Jira issues and Confluence pages.",
     short: "Issues and pages",
     says: ["Which issues are waiting for me?", "Find the page about the release"],
     logo: LOGOS.atlassian,
@@ -242,7 +242,7 @@ export const RAW_CATALOG: unknown[] = [
   {
     id: "stripe",
     name: "Stripe",
-    description: "Query your Stripe account and search Stripe's documentation.",
+    description: "Look at your Stripe account and search its documentation.",
     short: "Payments and customers",
     says: ["How many payments came in yesterday?"],
     logo: LOGOS.stripe,
@@ -256,7 +256,7 @@ export const RAW_CATALOG: unknown[] = [
   {
     id: "hugging-face",
     name: "Hugging Face",
-    description: "Search models, datasets, Spaces and papers on the Hugging Face Hub.",
+    description: "Search models, datasets, Spaces and papers.",
     short: "Models, datasets and papers",
     says: ["Find a small speech model"],
     logo: LOGOS["hugging-face"],
@@ -292,7 +292,7 @@ export const RAW_CATALOG: unknown[] = [
   },
   {
     id: "filesystem",
-    name: "Files (one folder)",
+    name: "Files",
     description: "Read, search and edit files inside one folder you choose. Nothing outside it.",
     short: "One folder on this Mac",
     says: ["Find the contract from March", "Put these notes in a file"],
@@ -331,8 +331,8 @@ export const RAW_CATALOG: unknown[] = [
   },
   {
     id: "fetch",
-    name: "Web fetch",
-    description: "Fetch a web page and turn it into Markdown. Needs uv installed.",
+    name: "Web pages",
+    description: "Opens a web page and reads its text. Needs uv installed.",
     short: "Reads a page you name",
     says: ["Read this article and tell me the main point"],
     logo: LOGOS.fetch,
@@ -357,8 +357,8 @@ export const RAW_CATALOG: unknown[] = [
   },
   {
     id: "git",
-    name: "Git (one repository)",
-    description: "Read history, diffs and status of one local Git repository. Needs uv installed.",
+    name: "Git",
+    description: "Read history, diffs and status of one repository on this Mac. Needs uv installed.",
     short: "One repository on this Mac",
     says: ["What did I change yesterday?"],
     logo: LOGOS.git,
@@ -371,7 +371,7 @@ export const RAW_CATALOG: unknown[] = [
   {
     id: "brave-search",
     name: "Brave Search",
-    description: "Web and news search through the Brave Search API.",
+    description: "Web and news search through Brave.",
     short: "Web and news",
     says: ["What is new about the train strike?"],
     logo: LOGOS["brave-search"],

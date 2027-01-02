@@ -9,6 +9,7 @@ export { actionList, type ActionList, type ActionListOptions, type ActionRow } f
 export { findBar, shortList, SHORT_LIST_ROWS, type FindBar, type FindBarOptions, type ShortList, type ShortListOptions } from "./find-list/find-list.js";
 export { dimLine, type DimLine } from "./dim-line/dim-line.js";
 export { disclosure, type DisclosureOptions } from "./disclosure/disclosure.js";
+export { checkRow, type CheckRowOptions } from "./check-row/check-row.js";
 export { pressEnds, pressRow, pressWith, type PressRowOptions } from "./press-row/press-row.js";
 export { barChart, seriesKey, type BarChartOptions, type BarColumn, type BarSeries, type SeriesTone } from "./bar-chart/bar-chart.js";
 export { jobBand, jobRow, type JobRowOptions } from "./job-band/job-band.js";

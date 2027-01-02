@@ -280,3 +280,19 @@ test("a connector added from the catalog is listed with where it came from, and 
   expect(connectors[0]?.origin?.place?.endsWith(dir)).toBe(true);
   expect(text).not.toContain("sk-ant-test-brave-1");
 });
+
+test("a server of the same name is not the app from the catalog: the app can still be added, and is known by its address under any name", async () => {
+  const d = await boot({ recording: true });
+  const addedId = async (id: string): Promise<string | null | undefined> => ((await (await d.api("/connectors/catalog")).json()) as { catalog: CatalogView[] }).catalog.find((e) => e.id === id)?.added_id;
+  const own = async (name: string, transport: object): Promise<ConnectorView> => ((await (await d.api("/connectors", { method: "POST", json: { name, transport } })).json()) as { connector: ConnectorView }).connector;
+  await own("Notion", { type: "http", url: "https://notes.example.com/mcp" });
+  await own("Time", { type: "stdio", command: "uvx", args: ["mcp-server-time"], env: { PATH: "/tmp/bin" } });
+  expect([await addedId("notion"), await addedId("time")]).toStrictEqual([null, null]);
+  const add = await d.api("/connectors/catalog/notion/add", { method: "POST", json: {} });
+  expect(add.status).toBe(201);
+  const mine = ((await add.json()) as { connector: ConnectorView }).connector;
+  expect(await addedId("notion")).toBe(mine.id);
+  const tickets = await own("My tickets", { type: "http", url: "https://mcp.linear.app/mcp" });
+  expect(await addedId("linear")).toBe(tickets.id);
+  expect((await d.api("/connectors/catalog/linear/add", { method: "POST", json: {} })).status).toBe(409);
+});

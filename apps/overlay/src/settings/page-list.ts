@@ -29,6 +29,10 @@ const INNER = [
   { id: "service", label: "Service", inside: "models", alsoFrom: ["connect", "listens", "speaks", "voice"] },
   { id: "service-key", label: "Change key", inside: "models", alsoFrom: ["service"] },
   { id: "service-data", label: "What is sent", inside: "models", alsoFrom: ["service", "listens", "speaks"] },
+  { id: "connector", label: "Connector", inside: "connectors", alsoFrom: ["add-connector"] },
+  { id: "add-connector", label: "Add a connector", inside: "connectors" },
+  { id: "new-connector", label: "New connector", inside: "connectors", alsoFrom: ["add-connector"] },
+  { id: "own-connector", label: "Your own connector", inside: "connectors", alsoFrom: ["add-connector"] },
   { id: "limits", label: "Limits for each kind of work", inside: "spending" },
   ...SECTIONS.map(({ id, title }) => ({ id, label: title, inside: "memory" as const })),
 ] as const satisfies readonly { id: string; label: string; inside: TabId; alsoFrom?: readonly string[] }[];

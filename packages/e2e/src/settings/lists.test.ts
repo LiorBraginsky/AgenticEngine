@@ -67,7 +67,7 @@ test("no Settings page opens a list of the system, and the old ones are all here
   const e = (engine = await startFull());
   const s = await openSettings(e);
   await s.locator('[name="memory-model"]').waitFor({ state: "attached" });
-  await s.locator(".cx-tools").first().waitFor({ state: "attached" });
+  await s.locator('[data-item="notes"]').first().waitFor({ state: "attached" });
   const found: Partial<Record<PageId, string[]>> = {};
   for (const id of PAGE_IDS) {
     await show(s, id);

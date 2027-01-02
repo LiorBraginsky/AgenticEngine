@@ -7,6 +7,7 @@ import type { ConnectorManager } from "./manager.js";
 import { APP_CALL_DEADLINE_MS } from "./manager.js";
 import { ENGINE_CONNECTOR_ID } from "./naming.js";
 import type { ConnectorStore, ImportError } from "./store.js";
+import { addedFrom } from "./origin.js";
 import { CATALOG, CatalogAddBody, buildCatalogConnector, catalogView, findCatalogEntry } from "./catalog.js";
 import { AddConnectorBody, CONNECTOR_ID_RE, PatchConnectorBody } from "./types.js";
 import { zod3Issues } from "./zod3-compat.js";
@@ -149,14 +150,14 @@ export function connectorsRoutes(deps: ConnectorsHttpDeps): HttpSurfaceBinding<"
       },
       "connectors.catalog": () => {
         const records = store.list();
-        return Response.json({ catalog: CATALOG.map((e) => catalogView(e, records.find((r) => r.name === e.name)?.id ?? null)) });
+        return Response.json({ catalog: CATALOG.map((e) => catalogView(e, records.find((r) => addedFrom(r, CATALOG)?.id === e.id)?.id ?? null)) });
       },
       "connectors.catalog-add": async (req, { params }) => {
         const entry = findCatalogEntry(params.entry ?? "");
         if (!entry) return notFound();
         const parsed = await parseBody(req, CatalogAddBody);
         if (!parsed.ok) return parsed.res;
-        if (catalogAddsInFlight.has(entry.id) || store.list().some((r) => r.name === entry.name)) {
+        if (catalogAddsInFlight.has(entry.id) || store.list().some((r) => addedFrom(r, CATALOG)?.id === entry.id)) {
           return err(409, "already_added", `${entry.name} is already in your connectors`);
         }
         const built = buildCatalogConnector(entry, parsed.data);

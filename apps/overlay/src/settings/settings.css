@@ -46,6 +46,10 @@ main[data-tab="service"] [data-tab]:not([data-tab="service"]),
 main[data-tab="service-key"] [data-tab]:not([data-tab="service-key"]),
 main[data-tab="service-data"] [data-tab]:not([data-tab="service-data"]),
 main[data-tab="connectors"] [data-tab]:not([data-tab="connectors"]),
+main[data-tab="connector"] [data-tab]:not([data-tab="connector"]),
+main[data-tab="add-connector"] [data-tab]:not([data-tab="add-connector"]),
+main[data-tab="new-connector"] [data-tab]:not([data-tab="new-connector"]),
+main[data-tab="own-connector"] [data-tab]:not([data-tab="own-connector"]),
 main[data-tab="memory"] [data-tab]:not([data-tab="memory"]),
 main[data-tab="permissions"] [data-tab]:not([data-tab="permissions"]),
 main[data-tab="spending"] [data-tab]:not([data-tab="spending"]),
@@ -112,24 +116,7 @@ h3 { font: 600 var(--ds-text-body)/1.3 var(--ds-font); margin: 0; }
 .row { display: flex; gap: var(--ds-space-2); align-items: center; }
 .check { display: flex; gap: var(--ds-space-2); align-items: center; padding: 11px 0; }
 .field :where(input[type="text"]) { width: 280px; }
-main :where(#connectors-root :is(input:not([type="checkbox"]), textarea)) {
-  height: var(--ds-ctl-h); padding: 0 10px; max-width: 100%;
-  border: 0; border-radius: var(--ds-radius-ctl);
-  background: var(--ds-ctl); box-shadow: inset 0 0 0 0.5px var(--ds-ctl-line);
-  font: 400 var(--ds-text-ctl)/1 var(--ds-font); color: var(--ds-text);
-}
-main :where(#connectors-root) textarea { height: auto; padding: 6px 8px; line-height: 1.4; }
-#connectors-root :is(input, textarea)::placeholder { color: var(--ds-text-3); }
-#connectors-root input:disabled { opacity: 0.45; }
-main :where(#connectors-root) button {
-  display: inline-flex; align-items: center; justify-content: center; gap: 5px; white-space: nowrap;
-  height: var(--ds-ctl-h); padding: 0 14px; border: 0;
-  border-radius: var(--ds-radius-ctl);
-  background: var(--ds-accent); color: var(--ds-accent-fg);
-  font: 500 var(--ds-text-ctl)/1 var(--ds-font); cursor: default;
-}
-main :where(#connectors-root) button:disabled { opacity: 0.45; }
-main :is(#connectors-root button, .hotkey, .lk-spot, .wc-preset, .wc-dot):active:not(:disabled) { filter: brightness(0.94); }
+main :is(.hotkey, .lk-spot, .wc-preset, .wc-dot):active:not(:disabled) { filter: brightness(0.94); }
 :focus { outline: none; }
 :focus-visible { outline: 2px solid var(--ds-accent); outline-offset: 1px; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

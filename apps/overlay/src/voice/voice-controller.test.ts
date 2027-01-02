@@ -498,19 +498,26 @@ test("words before the work: Speaking while they sound, then Working although th
   sounds(1_500);
   t.server({ type: "working", turn_id: "t1", on: true });
   t.fire(1_000);
-  expect(shown()).toBe("speaking");
   t.players[0]!.pending = 0;
   t.fire(1_500);
+  expect(shown()).toBe("speaking");
+  t.fire(1_000);
   expect(shown()).toBe("working");
 
-  sounds(400);
-  expect(shown()).toBe("speaking");
-  t.fire(50);
-  expect(shown()).toBe("speaking");
-  t.players[0]!.pending = 0;
-  t.fire(400);
+  const before = t.states.length;
+  for (let i = 0; i < 10; i++) {
+    sounds(400);
+    t.fire(400);
+    t.players[0]!.pending = 0;
+    t.fire(300);
+  }
+  expect(t.states.slice(before).map((s) => s.state)).toEqual(["speaking"]);
+  t.fire(1_000);
   expect(shown()).toBe("working");
+
   t.server({ type: "working", turn_id: "t1", on: false });
+  expect(shown()).toBe("thinking");
+  sounds(400);
   expect(shown()).toBe("speaking");
   t.ctl.stop();
   expect(t.pendingTimers()).toBe(0);

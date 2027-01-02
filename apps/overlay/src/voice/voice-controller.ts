@@ -75,8 +75,6 @@ export const VOICE_STATE_LABELS: Record<VoiceIndicatorState, string> = {
 const QUIET: ReadonlySet<VoiceState> = new Set(["listening", "idle"]);
 const ASKED_LIVES_MS = 60_000;
 
-const FREE_TO_WORK: ReadonlySet<VoiceState> = new Set(["listening", "thinking", "speaking"]);
-
 interface Session {
   gen: number;
   client: VoiceClient;
@@ -173,7 +171,7 @@ export class VoiceController {
         (turnId) => client.send({ type: "answer_skipped", turn_id: turnId }),
       ),
       work: new WorkSign(this.deps.timers ?? realTimers, () => {
-        if (this.isLive(s) && FREE_TO_WORK.has(s.lastState.state)) this.showState(s);
+        if (this.isLive(s)) this.showState(s);
       }, () => player.pendingMs?.() ?? 0),
     };
     this.session = s;
@@ -298,7 +296,8 @@ export class VoiceController {
 
   private showState(s: Session): void {
     if (this.muted) return;
-    if (s.work.shown && FREE_TO_WORK.has(s.lastState.state)) this.deps.onState("working");
+    const over = s.work.over(s.lastState.state);
+    if (over !== undefined) this.deps.onState(over);
     else this.deps.onState(s.lastState.state, s.lastState.detail);
   }
 
@@ -349,6 +348,7 @@ export class VoiceController {
           return;
         }
         s.lastState = msg.detail === undefined ? { state: msg.state } : { state: msg.state, detail: msg.detail };
+        s.work.stateCame();
         this.showState(s);
         this.runAsked();
         return;

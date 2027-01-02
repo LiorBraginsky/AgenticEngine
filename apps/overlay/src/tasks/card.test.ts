@@ -24,6 +24,21 @@ test("presses in the first half second are ignored, then one press answers once"
   expect(t.answers).toEqual(["deny"]);
 });
 
+test("a press that began in the first half second answers nothing, however late it is let go", () => {
+  for (const begin of [() => new window.Event("pointerdown", { bubbles: true }), () => new window.KeyboardEvent("keydown", { key: " ", bubbles: true })]) {
+    const t = shown();
+    const button = t.view.foot.querySelector<HTMLButtonElement>('[data-answer="once"]')!;
+    t.pass(SETTLE_MS - 1);
+    button.dispatchEvent(begin());
+    t.pass(SETTLE_MS * 3);
+    button.click();
+    expect(t.answers).toEqual([]);
+    button.dispatchEvent(begin());
+    button.click();
+    expect(t.answers).toEqual(["once"]);
+  }
+});
+
 test("the half second starts again once the window is on screen, and after an answer that did not arrive", () => {
   const t = shown();
   t.pass(SETTLE_MS);

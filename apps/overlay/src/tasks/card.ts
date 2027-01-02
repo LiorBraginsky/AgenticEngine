@@ -18,6 +18,7 @@ export interface TaskCardOptions {
   card: TaskCard;
   mode: TaskMode;
   note?: string;
+  followsAnswer?: boolean;
   onOpen?(): void;
   now(): number;
   onAnswer(answer: TaskAnswer): void;
@@ -29,10 +30,12 @@ function exactText({ text, truncated }: { text: string; truncated: boolean }): N
   return [el("pre", "tk-code", [text]), ...(truncated ? [el("p", "tk-note", [TRUNCATED])] : [])];
 }
 
-export function renderTaskCard({ task, card, mode, note, onOpen, now, onAnswer }: TaskCardOptions): TaskCardView {
+export function renderTaskCard({ task, card, mode, note, followsAnswer, onOpen, now, onAnswer }: TaskCardOptions): TaskCardView {
   const words = cardWords(card.ask, card.answers, mode, task.model);
   let shownAt = now();
   let sent = false;
+  let isEarly = false;
+  const isDeaf = (): boolean => now() - shownAt < SETTLE_MS;
 
   const said = el("p", "tk-said", [note ?? ""]);
   said.setAttribute("role", "status");
@@ -42,7 +45,12 @@ export function renderTaskCard({ task, card, mode, note, onOpen, now, onAnswer }
     const b = button(label, {
       ...(i === all.length - 1 && answer !== "deny" ? { kind: "primary" as const } : {}),
       onClick: () => {
-        if (sent || now() - shownAt < SETTLE_MS) return;
+        if (sent) return;
+        if (isDeaf() || isEarly) {
+          if (followsAnswer) shownAt = now();
+          isEarly = false;
+          return;
+        }
         setSent(true);
         onAnswer(answer);
       },
@@ -77,8 +85,11 @@ export function renderTaskCard({ task, card, mode, note, onOpen, now, onAnswer }
     words.forTask && !open ? el("p", "tk-note tk-for", [`For: ${lineText(task.title)}`]) : null,
     ...words.notes.map((line) => el("p", "tk-note", [line])),
   ]);
-  const foot = el("div", "tk-answer", [said, el("div", "tk-buttons", buttons)]);
+  const [no, yes] = [buttons.filter((b) => b.dataset["answer"] === "deny"), buttons.filter((b) => b.dataset["answer"] !== "deny")];
+  const foot = el("div", "tk-answer", [said, el("div", "tk-buttons tk-no-yes", [...no, el("div", "tk-yes", yes)])]);
   root.setAttribute("aria-labelledby", title.id);
+  foot.addEventListener("pointerdown", () => { isEarly = isDeaf(); });
+  foot.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") isEarly = isDeaf() || (e.repeat && isEarly); });
 
   return {
     el: root,

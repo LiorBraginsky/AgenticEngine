@@ -1,4 +1,4 @@
-import type { ModelClient, ModelErrorKind, ModelRequest, ModelResult, ModelSource, ModelStopReason, ModelToolCall, ModelUsage } from "./types.js";
+import type { ModelClient, ModelErrorKind, ModelRequest, ModelResult, ModelSource, ModelStopReason, ModelThought, ModelToolCall, ModelUsage } from "./types.js";
 import { UNKNOWN_USAGE } from "./types.js";
 
 export async function complete(
@@ -10,6 +10,7 @@ export async function complete(
   let text = "";
   const toolCalls: ModelToolCall[] = [];
   const sources: ModelSource[] = [];
+  const thoughts: ModelThought[] = [];
   let stopReason: ModelStopReason = "other";
   let usage: ModelUsage = UNKNOWN_USAGE;
   for await (const ev of client.stream(req, signal)) {
@@ -20,6 +21,9 @@ export async function complete(
         break;
       case "tool_call":
         toolCalls.push(ev.call);
+        break;
+      case "thought":
+        thoughts.push(ev.thought);
         break;
       case "source":
         sources.push({ url: ev.url, ...(ev.title ? { title: ev.title } : {}) });
@@ -32,7 +36,7 @@ export async function complete(
         return { ok: false, kind: ev.kind, detail: ev.detail };
     }
   }
-  return { ok: true, text, toolCalls, stopReason, usage, ...(sources.length > 0 ? { sources } : {}) };
+  return { ok: true, text, toolCalls, stopReason, usage, ...(sources.length > 0 ? { sources } : {}), ...(thoughts.length > 0 ? { thoughts } : {}) };
 }
 
 export type WebSearchResult =

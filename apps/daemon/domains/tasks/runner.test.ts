@@ -1144,3 +1144,35 @@ test("a new strength reaches the next step: the one in progress goes on, and the
   expect((await t.settled(id)).status).toBe("done");
   expect([levels, isCancelled]).toStrictEqual([["balanced", "careful"], false]);
 });
+
+describe("the model's thoughts between the steps of a task", () => {
+  const SECRET = "zq-thought";
+  const thinks = (id: string): ModelEvent[] => [{ type: "thought", thought: { text: `${SECRET}-${id}`, place: 0 } }, ...call("read", {}, id)];
+  const sentWith = (requests: ModelRequest[]): string[][] => requests.map((r) => r.messages.flatMap((m) => (m.role === "assistant" ? (m.thoughts ?? []).map((t) => t.text) : [])));
+
+  test("go back with every next step, are never saved, and are forgotten when the task ends", async () => {
+    const t = setup([thinks("c1"), thinks("c2"), text("report"), call("read", {}, "c3"), text("more")]);
+    const id = t.start();
+    await t.settled(id);
+    expect(sentWith(t.requests)).toEqual([[], [`${SECRET}-c1`], [`${SECRET}-c1`, `${SECRET}-c2`]]);
+    expect(JSON.stringify(t.db.query("SELECT * FROM task_steps").all())).not.toContain(SECRET);
+    t.runner.message(id, { text: "and now?" });
+    await until(() => t.requests.length === 5 && t.store.task(id)?.status === "done");
+    expect(sentWith(t.requests).slice(3)).toEqual([[], []]);
+  });
+
+  test("outlive a question to the person, but not a stop", async () => {
+    const t = setup([thinks("c1"), thinks("c2"), text("report")], { tools: () => [asking()] });
+    const id = t.start();
+    await until(() => t.store.task(id)?.status === "waiting");
+    t.answer(id, 3, "once");
+    await until(() => t.requests.length === 2 && t.store.task(id)?.status === "waiting");
+    expect(sentWith(t.requests)[1]).toEqual([`${SECRET}-c1`]);
+    t.runner.stop(id);
+    t.runner.resume(id);
+    expect((await t.settled(id)).status).toBe("waiting");
+    t.answer(id, 5, "once");
+    await until(() => t.store.task(id)?.status === "done");
+    expect(sentWith(t.requests)[2]).toEqual([]);
+  });
+});

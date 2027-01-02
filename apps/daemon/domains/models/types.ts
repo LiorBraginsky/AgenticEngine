@@ -29,9 +29,15 @@ export interface ModelToolCall {
 
 export type VendorReplay = Readonly<Record<string, unknown>>;
 
+export interface ModelThought {
+  text: string;
+  replay?: VendorReplay;
+  place: number;
+}
+
 export type ModelMessage =
   | { role: "user"; content: string }
-  | { role: "assistant"; content: string; toolCalls?: ModelToolCall[] }
+  | { role: "assistant"; content: string; toolCalls?: ModelToolCall[]; thoughts?: readonly ModelThought[] }
   | { role: "tool"; results: Array<{ callId: string; name: string; content: string }> };
 
 export interface ModelRequest {
@@ -70,6 +76,7 @@ export type ModelErrorKind = "auth" | "rate_limit" | "unavailable" | "bad_reques
 export type ModelEvent =
   | { type: "text"; delta: string }
   | { type: "tool_call"; call: ModelToolCall }
+  | { type: "thought"; thought: ModelThought }
   | ({ type: "source" } & ModelSource)
   | { type: "done"; stopReason: ModelStopReason; usage: ModelUsage }
   | { type: "error"; kind: ModelErrorKind; detail: string };
@@ -92,7 +99,7 @@ export interface ModelClient {
 }
 
 export type ModelResult =
-  | { ok: true; text: string; toolCalls: ModelToolCall[]; stopReason: ModelStopReason; usage: ModelUsage; sources?: ModelSource[] }
+  | { ok: true; text: string; toolCalls: ModelToolCall[]; stopReason: ModelStopReason; usage: ModelUsage; sources?: ModelSource[]; thoughts?: ModelThought[] }
   | { ok: false; kind: ModelErrorKind; detail: string };
 
 export const UNKNOWN_USAGE: ModelUsage = { inputTokens: null, outputTokens: null, cacheReadTokens: null, cacheWriteTokens: null };

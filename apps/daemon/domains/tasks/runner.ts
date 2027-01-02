@@ -1,5 +1,5 @@
 import type { TaskFailure, TaskPause, ThinkingLevel } from "@agentic/contracts";
-import { complete, LOCAL_BUDGET_CHARS, REMOTE_BUDGET_CHARS, type ModelClient, type ModelEvent, type ModelToolDef, type ToolSupport } from "../models/index.js";
+import { complete, LOCAL_BUDGET_CHARS, REMOTE_BUDGET_CHARS, type ModelClient, type ModelEvent, type ModelThought, type ModelToolDef, type ToolSupport } from "../models/index.js";
 import { INTERRUPTED, type Prepared, type Refused } from "./gate.js";
 import type { LocalSlot } from "./local-slot.js";
 import { answerProblem, refKey } from "./model-answer.js";
@@ -58,6 +58,7 @@ export class TaskRunner {
   private readonly naps = new Map<string, AbortController>();
   private readonly now: () => number;
   private readonly nap: (ms: number, signal: AbortSignal) => Promise<void>;
+  private readonly thoughts = new Map<string, Map<number, readonly ModelThought[]>>();
   private readonly gaveUpTool = new Set<string>();
   private closed = false;
 
@@ -101,6 +102,7 @@ export class TaskRunner {
   stop(taskId: string): boolean {
     const stopped = this.log.stop(taskId, this.now());
     if (stopped) {
+      this.thoughts.delete(taskId);
       this.cancel(taskId);
       this.opts.onEnd?.(taskId);
     }
@@ -369,7 +371,8 @@ export class TaskRunner {
     const steps = store.steps(taskId);
     const modelRef = refKey(client.ref);
     const budgetChars = this.budget(task, client);
-    const prompt = buildPrompt({ steps, modelRef, budgetChars, fixedChars: system.length + JSON.stringify(tools).length });
+    const thoughts = this.thoughts.get(taskId);
+    const prompt = buildPrompt({ steps, modelRef, budgetChars, ...(thoughts ? { thoughts } : {}), fixedChars: system.length + JSON.stringify(tools).length });
     if (prompt === undefined) return this.fail(taskId, "context");
 
     const thinking = task.thinking ?? this.opts.thinking?.();
@@ -381,15 +384,22 @@ export class TaskRunner {
     const read = (answer.usage.inputTokens ?? 0) + (answer.usage.cacheReadTokens ?? 0) + (answer.usage.cacheWriteTokens ?? 0);
     if (client.ref.local && read > 0 && prompt.chars > read * CUT_CONTEXT_CHARS_PER_TOKEN) return this.fail(taskId, "context");
     const problem = answerProblem(answer, tools.map((t) => t.name));
+    const seen = steps.at(-1)?.n ?? 0;
     this.log.answered(
       taskId,
-      steps.at(-1)?.n ?? 0,
+      seen,
       { modelRef, text: answer.text, calls: answer.toolCalls, ...(problem ? { problem } : {}) },
       this.now(),
     );
     this.opts.move?.forget(taskId);
+    if (answer.thoughts && !problem && store.step(taskId, seen + 1)?.kind === "model") this.keepThoughts(taskId, seen + 1, answer.thoughts);
     this.tell(taskId);
     return true;
+  }
+
+  private keepThoughts(taskId: string, step: number, thoughts: readonly ModelThought[]): void {
+    const kept = this.thoughts.get(taskId) ?? new Map<number, readonly ModelThought[]>();
+    this.thoughts.set(taskId, kept.set(step, thoughts));
   }
 
   private afterFailure(task: Task, { ref }: ModelClient, kind: ModelErrorKind, budgetChars: number, sentChars: number): boolean {
@@ -432,7 +442,10 @@ export class TaskRunner {
 
   private tell(taskId: string): void {
     const task = this.opts.store.task(taskId);
-    if (task?.status === "done" || task?.status === "failed") this.opts.onEnd?.(taskId);
+    if (task?.status === "done" || task?.status === "failed") {
+      this.thoughts.delete(taskId);
+      this.opts.onEnd?.(taskId);
+    }
     if (task !== undefined && task.status !== "working" && task.status !== "stopped") this.opts.onChange?.(task);
   }
 }

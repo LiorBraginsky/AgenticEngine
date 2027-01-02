@@ -1,4 +1,4 @@
-import type { ModelMessage } from "../models/index.js";
+import type { ModelMessage, ModelThought } from "../models/index.js";
 import { parseJson, readAnswerNote, type AnswerProblem } from "./model-answer.js";
 import type { TaskStep } from "./store.js";
 import { readStepText } from "./texts.js";
@@ -16,11 +16,14 @@ const PROBLEM_NOTES: Record<AnswerProblem, string> = {
 
 type Shown = "full" | "pointer" | "dropped";
 
+export type Thoughts = ReadonlyMap<number, readonly ModelThought[]>;
+
 export interface PromptInput {
   steps: readonly TaskStep[];
   modelRef: string;
   budgetChars: number;
   fixedChars: number;
+  thoughts?: Thoughts;
 }
 
 export interface TaskPrompt {
@@ -42,7 +45,7 @@ export function buildPrompt(input: PromptInput): TaskPrompt | undefined {
     if (shown === "dropped") return 0;
     if (step.kind === "model") {
       const { problem } = readAnswerNote(step.input);
-      return STEP_OVERHEAD_CHARS + (step.output ?? "").length + (problem ? PROBLEM_NOTES[problem].length : 0);
+      return STEP_OVERHEAD_CHARS + (step.output ?? "").length + (shown === "full" ? thoughtChars(input, step) : 0) + (problem ? PROBLEM_NOTES[problem].length : 0);
     }
     const body = shown === "full" ? argsOf(step, limit).length + capResult(resultOf(step), limit, step.n).length : 2 * pointer(step.n).length;
     return STEP_OVERHEAD_CHARS + (step.name ?? "").length + body;
@@ -69,7 +72,7 @@ export function buildPrompt(input: PromptInput): TaskPrompt | undefined {
   }
   if (chars > budgetChars) return undefined;
   const shown = (i: number): Shown => (i < dropped ? "dropped" : i < hidden ? "pointer" : "full");
-  return { messages: render(steps, input.modelRef, shown, limit), chars };
+  return { messages: render(steps, input, shown, limit), chars };
 }
 
 const argsOf = (step: TaskStep, limit: number): string => ((step.input ?? "").length > limit ? pointer(step.n) : (step.input ?? ""));
@@ -78,7 +81,12 @@ const resultOf = (step: TaskStep): string => readStepText(step.output)?.text ?? 
 
 const textOf = (step: TaskStep): string => readStepText(step.input)?.text ?? "";
 
-function render(steps: readonly TaskStep[], modelRef: string, shown: (i: number) => Shown, limit: number): ModelMessage[] {
+const thoughtsOf = ({ thoughts, modelRef }: PromptInput, step: TaskStep): readonly ModelThought[] | undefined => (step.modelRef === modelRef ? thoughts?.get(step.n) : undefined);
+
+const thoughtChars = (input: PromptInput, step: TaskStep): number =>
+  (thoughtsOf(input, step) ?? []).reduce((sum, t) => sum + t.text.length + (t.replay ? JSON.stringify(t.replay).length : 0), 0);
+
+function render(steps: readonly TaskStep[], input: PromptInput, shown: (i: number) => Shown, limit: number): ModelMessage[] {
   const messages: ModelMessage[] = [];
   const say = (content: string): void => void messages.push({ role: "user", content });
   let saidDropped = false;
@@ -90,7 +98,7 @@ function render(steps: readonly TaskStep[], modelRef: string, shown: (i: number)
       saidDropped = true;
     } else if (step.kind === "model") {
       const tools = toolsAfter(steps, i).map((t, k) => ({ step: t, full: shown(i + 1 + k) === "full" }));
-      messages.push(...unit(step, tools, step.modelRef === modelRef, limit));
+      messages.push(...unit(step, tools, step.modelRef === input.modelRef, limit, shown(i) === "full" ? thoughtsOf(input, step) : undefined));
     }
   }
   return messages;
@@ -101,7 +109,7 @@ function toolsAfter(steps: readonly TaskStep[], model: number): TaskStep[] {
   return steps.slice(model + 1, end === -1 ? undefined : end);
 }
 
-function unit(model: TaskStep, tools: { step: TaskStep; full: boolean }[], own: boolean, limit: number): ModelMessage[] {
+function unit(model: TaskStep, tools: { step: TaskStep; full: boolean }[], own: boolean, limit: number, thoughts?: readonly ModelThought[]): ModelMessage[] {
   const content = model.output ?? "";
   const { problem, replay } = readAnswerNote(model.input);
   const result = (t: { step: TaskStep; full: boolean }): string => (t.full ? capResult(resultOf(t.step), limit, t.step.n) : pointer(t.step.n));
@@ -111,6 +119,7 @@ function unit(model: TaskStep, tools: { step: TaskStep; full: boolean }[], own: 
     messages.push({
       role: "assistant",
       content,
+      ...(thoughts ? { thoughts } : {}),
       toolCalls: tools.map((t, k) => ({
         id: idOf(t.step),
         name: t.step.name ?? "",

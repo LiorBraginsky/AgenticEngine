@@ -70,6 +70,30 @@ describe("what the model is sent", () => {
     expect(all(sent!.messages)).toContain("written");
   });
 
+  describe("the model's own thoughts", () => {
+    const thought = (text: string) => [{ text, place: 0, replay: { vendor: { sig: "s" } } }];
+    const first = (sent: ReturnType<typeof build>) => sent!.messages.find((m) => m.role === "assistant");
+
+    test("go back with the step they belong to and count in the size", () => {
+      const steps = work(1, 10);
+      const sent = build(steps, { thoughts: new Map([[2, thought("why")]]) });
+      expect(first(sent)).toMatchObject({ thoughts: thought("why") });
+      expect(sent!.chars - build(steps)!.chars).toBe("why".length + JSON.stringify({ vendor: { sig: "s" } }).length);
+    });
+
+    test("do not go to another model", () => {
+      expect(all(build(work(1, 10), { modelRef: "v:other", thoughts: new Map([[2, thought("why")]]) })!.messages)).not.toContain("why");
+    });
+
+    test("are let go first with the oldest steps when there is no room", () => {
+      const thoughts = new Map([2, 4, 6, 8].map((n) => [n, thought(`t${n}-${"y".repeat(2_800)}`)] as const));
+      const sent = build(work(4, 10), { thoughts });
+      expect(sent!.chars).toBeLessThanOrEqual(10_000);
+      expect(all(sent!.messages)).not.toContain("t2-");
+      expect(all(sent!.messages)).toContain("t8-");
+    });
+  });
+
   test("a message the person did not let through is not sent", () => {
     expect(build([user(1, "b"), { ...user(2, "from a page"), answer: "deny" }])!.messages).toEqual([{ role: "user", content: "b" }]);
   });

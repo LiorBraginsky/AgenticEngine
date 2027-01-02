@@ -220,6 +220,18 @@ impl Element {
         rect_of(rect.origin, rect.size)
     }
 
+    pub fn selected(&self) -> Option<(usize, usize)> {
+        let range = as_range(&*self.get("AXSelectedTextRange")?)?;
+        Some((usize::try_from(range.location).ok()?, usize::try_from(range.length).ok()?))
+    }
+
+    pub fn select(&self, start: usize, len: usize) -> bool {
+        let (Ok(start), Ok(len)) = (isize::try_from(start), isize::try_from(len)) else { return false };
+        let mut range = CFRange::new(start, len);
+        let Some(value) = (unsafe { AXValue::new(AXValueType::CFRange, NonNull::from(&mut range).cast::<c_void>()) }) else { return false };
+        unsafe { self.0.set_attribute_value(&CFString::from_str("AXSelectedTextRange"), value.as_ref()) == AXError::Success }
+    }
+
     fn ask(&self, attribute: &str, mut range: CFRange) -> Option<CFRetained<CFType>> {
         let parameter = unsafe { AXValue::new(AXValueType::CFRange, NonNull::from(&mut range).cast::<c_void>()) }?;
         let mut value: *const CFType = null();

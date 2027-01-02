@@ -77,7 +77,7 @@ pub enum Call {
     PressEnterFinal { app: String, name: String, element: String, text: String },
     LookFinal { app: String, name: String, element: String, text: Option<String> },
     PressSamePlace { app: String, name: String, element: String, text: Option<String>, place: String },
-    TypeText { app: String, name: String, element: String, text: String, #[serde(default)] replace: bool, #[serde(default)] take: bool },
+    TypeText { app: String, name: String, element: String, text: String, #[serde(default)] replace: bool, #[serde(default)] at_end: bool, old_text: Option<String>, #[serde(default)] take: bool },
     Scroll { app: String, name: String, element: String, direction: Direction, pages: Option<u32> },
     #[serde(skip)]
     InPlan(Box<Call>, StepIs),
@@ -114,6 +114,9 @@ impl Call {
         let call: Call = serde_json::from_value(serde_json::json!({ "name": name, "arguments": arguments })).map_err(|e| format!("These arguments do not fit the tool: {e}"))?;
         match &call {
             Call::TypeText { text, .. } if text.is_empty() || text.chars().count() > MAX_TYPED => Err(format!("The text must have 1 to {MAX_TYPED} characters.")),
+            Call::TypeText { replace, at_end, old_text, .. } if usize::from(*replace) + usize::from(*at_end) + usize::from(old_text.is_some()) > 1 => Err("Give only one of replace, at_end and old_text.".into()),
+            Call::TypeText { old_text: Some(old), .. } if old.trim().is_empty() || old.chars().count() > MAX_TYPED => Err(format!("old_text must have 1 to {MAX_TYPED} characters.")),
+            Call::TypeText { take: true, at_end, old_text, .. } if *at_end || old_text.is_some() => Err("take does not go with at_end or old_text.".into()),
             Call::Scroll { pages: Some(pages), .. } if !(1..=MAX_PAGES).contains(pages) => Err(format!("pages must be 1 to {MAX_PAGES}.")),
             Call::OpenApp { app } if app.trim().is_empty() || app.starts_with('-') || app.contains(['/', '\0']) => Err("Give only the app's name.".into()),
             _ => Ok(match &params["_meta"]["engine"]["in_plan"] {
@@ -194,6 +197,10 @@ mod tests {
             json!({ "name": "open_app", "arguments": { "app": "-e" } }),
             json!({ "name": "open_app", "arguments": { "app": "/tmp/x.app" } }),
             json!({ "name": "type_text", "arguments": { "app": "a", "name": "b", "element": "1-2", "text": "" } }),
+            json!({ "name": "type_text", "arguments": { "app": "a", "name": "b", "element": "1-2", "text": "x", "replace": true, "at_end": true } }),
+            json!({ "name": "type_text", "arguments": { "app": "a", "name": "b", "element": "1-2", "text": "x", "old_text": "y", "replace": true } }),
+            json!({ "name": "type_text", "arguments": { "app": "a", "name": "b", "element": "1-2", "text": "x", "old_text": " " } }),
+            json!({ "name": "type_text", "arguments": { "app": "a", "name": "b", "element": "1-2", "text": "x", "at_end": true, "take": true } }),
             json!({ "name": "scroll", "arguments": { "app": "a", "name": "b", "element": "1-2", "direction": "down", "pages": 900 } }),
         ] {
             assert!(Call::parse(&params).is_err(), "{params}");

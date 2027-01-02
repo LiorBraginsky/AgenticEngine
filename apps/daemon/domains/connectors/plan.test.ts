@@ -98,7 +98,7 @@ test("the model gets one tool for several steps, made of the tools that can be s
   expect(maxItems).toBe(8);
   expect(items.required).toEqual(["tool", "app", "name", "element"]);
   expect(items.properties.tool.enum).toEqual(["press", "press_final", "press_enter", "press_enter_final", "type_text", "scroll"]);
-  expect(Object.keys(items.properties).sort()).toEqual(["app", "direction", "element", "name", "pages", "replace", "take", "text", "tool"]);
+  expect(Object.keys(items.properties).sort()).toEqual(["app", "at_end", "direction", "element", "name", "old_text", "pages", "replace", "take", "text", "tool"]);
   expect(tool?.description).toContain("Only the last step may be press_final, press_enter, press_enter_final, scroll.");
   expect(manager.view(store.list()[0]!).tools.map((t) => t.name)).not.toContain("do_steps");
   store.update(id(), { tools: { press: "off", type_text: "off" } });

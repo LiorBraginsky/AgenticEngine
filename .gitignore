@@ -12,6 +12,7 @@ out/
 *.log
 
 apps/overlay/src-tauri/target
+packages/mac-helpers/target
 apps/overlay/dist
 apps/overlay/src-tauri/gen/schemas
 

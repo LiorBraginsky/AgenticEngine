@@ -7,6 +7,7 @@ let host: HTMLElement;
 let panel: TaskModelsPanel;
 let tasks: TaskRow[];
 let calls: string[];
+let same: string[];
 let notice: ReturnType<typeof noticeIn>;
 afterEach(() => {
   panel.offers.leave();
@@ -25,10 +26,11 @@ const three = (): ReturnType<typeof routerView> => routerView({
 function mount(e: FakeEngine, working: TaskRow[] = []): void {
   tasks = working;
   calls = [];
+  same = [];
   host = document.createElement("main");
   document.body.append(host);
   notice = noticeIn(host);
-  panel = mountTaskModels({ api: e.api, tell: notice.tell, tasks: () => tasks, onSaved: () => calls.push("saved"), onAdd: () => calls.push("add"), schedule: () => () => undefined });
+  panel = mountTaskModels({ api: e.api, tell: notice.tell, tasks: () => tasks, thinkSame: () => same, onSaved: () => calls.push("saved"), onAdd: () => calls.push("add"), schedule: () => () => undefined });
   host.append(panel.page, panel.add);
   panel.show(e.view);
 }
@@ -195,4 +197,14 @@ test("an offer ticked and unticked again leaves My models as it was", async () =
   offer().click();
   await flush();
   expect(marks(e)?.map(([ref]) => ref)).toStrictEqual([A, OURS, B]);
+});
+
+test("a model whose thinking can't be changed says so instead of its company", () => {
+  mount(fakeEngine(three()));
+  const hints = (): (string | null)[] => [...panel.page.querySelectorAll(".tm-row[data-model] .hint")].map((n) => n.textContent);
+  expect(hints()).not.toContain("Always thinks the same");
+  same = [OURS];
+  panel.redraw();
+  expect(hints()[1]).toBe("Always thinks the same");
+  expect(hints()[0]).not.toBe("Always thinks the same");
 });

@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { TasksReply, type TaskMode } from "@agentic/contracts";
+import { TasksReply, type TaskMode, type ThinkingLevel } from "@agentic/contracts";
 import { openDb } from "@agentic/kernel";
 import type { TaskConnectorTool } from "../connectors/index.js";
 import type { ModelClient, ModelEvent, ModelRequest } from "../models/index.js";
@@ -33,7 +33,7 @@ const mail = (callName: string): TaskConnectorTool => ({
 const say = (text: string): ModelEvent[] => [{ type: "text", delta: text }, { type: "done", stopReason: "end", usage }];
 const use = (name: string, input: unknown = {}): ModelEvent[] => [{ type: "tool_call", call: { id: "c", name, input } }, { type: "done", stopReason: "tool_use", usage }];
 
-function setup(replies: ModelEvent[][], brief: string, over: Partial<TasksDeps["connectors"]> = {}, mode: TaskMode = "auto", models?: Pick<TasksDeps, "model">) {
+function setup(replies: ModelEvent[][], brief: string, over: Partial<TasksDeps["connectors"]> = {}, mode: TaskMode = "auto", models?: Pick<TasksDeps, "model"> & Partial<Pick<TasksDeps, "myModels">>, thinking?: TasksDeps["thinking"]) {
   const home = mkdtempSync(join(tmpdir(), "tasks-feature-"));
   mkdirSync(join(home, ".engine"));
   const db = openDb(join(home, "tasks.sqlite"));
@@ -65,7 +65,8 @@ function setup(replies: ModelEvent[][], brief: string, over: Partial<TasksDeps["
     aiName: ({ model }) => `The ${model}`,
     aiNames: (ref) => ({ name: ref, service: "Fake", local: false }),
     keyMissing: () => false,
-    myModels: () => [],
+    myModels: models?.myModels ?? (() => []),
+    ...(thinking === undefined ? {} : { thinking }),
     openSandbox: () => Promise.resolve({ ok: false, problem: "not_macos" }),
     connectors: {
       list: (_signal, forCall) => {
@@ -310,4 +311,26 @@ test("a second service is asked about too, and one that already got the text is 
   await t.settled("done");
   await t.until("the fourth answer", () => t.sent.length === 4);
   expect(t.sent).toStrictEqual(["home", "cloud", "other", "cloud"]);
+});
+
+test("each step of a task is asked with the strength that Settings has at that moment, and none is asked when none is chosen", async () => {
+  const levels: (ThinkingLevel | undefined)[] = [undefined, "careful", "balanced"];
+  const t = setup([use("mail__alfa"), use("mail__alfa"), say("done")], "write", {}, "auto", undefined, () => levels.shift());
+  await t.ended();
+  expect(t.requests.map((r) => r.thinking)).toStrictEqual([undefined, "careful", "balanced"]);
+  expect("thinking" in t.requests[0]!).toBe(false);
+});
+
+test("the list says which of the person's models always think the same: one with a choice and one that could not answer are not named", async () => {
+  const model = (ref: string | null): ModelClient => ({
+    ref: { provider: "fake", model: ref ?? "main", local: false },
+    capabilities: { tools: true, streaming: true, promptCaching: false },
+    async *stream() { yield* say("done"); },
+    ...(ref === "fake:deep" ? { thinkingChoice: () => Promise.resolve("levels" as const) } : ref === "fake:away" ? { thinkingChoice: () => Promise.resolve("unknown" as const) } : {}),
+  });
+  const t = setup([], "write", {}, "auto", { model, myModels: () => [{ ref: "fake:deep" }, { ref: "fake:away" }, { ref: "fake:plain" }] });
+  const list = t.tasks.routes.routes["tasks.list"] as (req: Request) => Response | Promise<Response>;
+  const same = async () => TasksReply.parse(await (await list(new Request("http://127.0.0.1/"))).json()).thinkSame;
+  await same();
+  expect(await same()).toStrictEqual(["fake:main", "fake:plain"]);
 });

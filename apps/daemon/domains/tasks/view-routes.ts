@@ -138,12 +138,13 @@ function sourcesOf(steps: readonly TaskStep[]): string[] {
   return [...new Set(addresses)].slice(0, SOURCES_MAX);
 }
 
-export function listRoute(deps: ViewRoutesDeps): Handler {
+export function listRoute(deps: ViewRoutesDeps & { thinkSame?: () => string[] }): Handler {
   return () => {
+    const thinkSame = deps.thinkSame?.() ?? [];
     const open = deps.store.tasks(["working", "waiting"], OPEN_TASKS_MAX);
     const failed = deps.store.tasks(["failed"], OPEN_TASKS_MAX);
     const ended = [...failed, ...deps.store.tasks(["done", "stopped"], ENDED_TASKS_MAX)].sort((a, b) => b.updatedAt - a.updatedAt);
-    return Response.json({ mode: deps.mode(), tasks: [...open, ...ended].map((t) => taskRow(deps, t)) } satisfies TasksReply);
+    return Response.json({ mode: deps.mode(), tasks: [...open, ...ended].map((t) => taskRow(deps, t)), ...(thinkSame.length === 0 ? {} : { thinkSame }) } satisfies TasksReply);
   };
 }
 

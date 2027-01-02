@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { complete } from "../complete.js";
 import type { ModelClient, ModelRequest, ModelResult } from "../types.js";
 import { createAnthropicModelClient } from "./anthropic.js";
@@ -38,12 +38,18 @@ const claudeAnswer = (): Response =>
       { type: "content_block_start", index: 2, content_block: { type: "text", text: "" } },
       { type: "content_block_delta", index: 2, delta: { type: "text_delta", text: "I look." } },
       { type: "content_block_stop", index: 2 },
-      { type: "content_block_start", index: 3, content_block: { type: "thinking", thinking: "", signature: "" } },
-      { type: "content_block_delta", index: 3, delta: { type: "thinking_delta", thinking: "then" } },
-      { type: "content_block_delta", index: 3, delta: { type: "signature_delta", signature: "sig-2" } },
-      { type: "content_block_stop", index: 3 },
+      { type: "content_block_start", index: 5, content_block: { type: "thinking", thinking: "", signature: "" } },
+      { type: "content_block_delta", index: 5, delta: { type: "thinking_delta", thinking: "then" } },
+      { type: "content_block_delta", index: 5, delta: { type: "signature_delta", signature: "sig-2" } },
+      { type: "content_block_stop", index: 5 },
+      { type: "content_block_start", index: 6, content_block: { type: "text", text: "" } },
+      { type: "content_block_delta", index: 6, delta: { type: "text_delta", text: "Now." } },
+      { type: "content_block_stop", index: 6 },
       { type: "content_block_start", index: 4, content_block: { type: "tool_use", id: "c1", name: "look", input: {} } },
       { type: "content_block_stop", index: 4 },
+      { type: "content_block_start", index: 7, content_block: { type: "thinking", thinking: "", signature: "" } },
+      { type: "content_block_delta", index: 7, delta: { type: "signature_delta", signature: "sig-3" } },
+      { type: "content_block_stop", index: 7 },
       { type: "message_delta", delta: { stop_reason: "tool_use", stop_sequence: null }, usage: { output_tokens: 3 } },
       { type: "message_stop" },
     ],
@@ -128,7 +134,9 @@ test.each([
       { type: "redacted_thinking", data: "sealed" },
       { type: "text", text: "I look." },
       { type: "thinking", thinking: "then", signature: "sig-2" },
+      { type: "text", text: "\n\nNow." },
       { type: "tool_use", id: "c1", name: "look", input: {} },
+      { type: "thinking", thinking: "", signature: "sig-3" },
     ],
   ],
   [
@@ -165,7 +173,7 @@ test.each([
   expect(JSON.stringify(bodies[1])).not.toContain("sig-1");
 });
 
-test("a service that refuses the thoughts gets the same request without them: the level stays and the thoughts are not tried again", async () => {
+test("a service that refuses the thoughts gets the same request without them: the level stays, those thoughts are not tried again, newer ones are", async () => {
   const model = "maker/refuses-thoughts";
   const { bodies, fetch } = wire(model, openRouterAnswer, (b) => JSON.stringify(b).includes("sig-1"));
   const client = openRouter(fetch, model);
@@ -174,4 +182,20 @@ test("a service that refuses the thoughts gets the same request without them: th
   expect(await complete(client, step)).toMatchObject({ ok: true });
   expect(bodies.map((b) => [b["reasoning_effort"], JSON.stringify(b).includes("sig-1")])).toEqual([["high", false], ["high", true], ["high", false], ["high", false]]);
   expect(await client.thinkingChoice?.()).toBe("levels");
+  const newer = nextStep(await complete(client, REQ));
+  await complete(client, newer);
+  expect(JSON.stringify(bodies[5])).toContain("sig-1");
+});
+
+test("a warning of the AI SDK never carries a thought into the log", async () => {
+  const warn = spyOn(console, "warn").mockImplementation(() => {});
+  const { fetch } = wire("", responsesAnswer);
+  const client = createOpenAIModelClient({ ...once, model: "gpt-6.2-sol", fetch });
+  const replay = { openai: { itemId: "rs_1", reasoningEncryptedContent: "sealed" } };
+  const step = nextStep(await complete(client, REQ));
+  const at = { afterChars: 0, afterCalls: 0, replay };
+  await complete(client, { ...step, messages: step.messages.map((m) => (m.role === "assistant" ? { ...m, thoughts: [{ text: "why", ...at }, { text: "", ...at }] } : m)) });
+  const said = warn.mock.calls.map(String);
+  warn.mockRestore();
+  expect(said).toEqual(["[llm] AI SDK warning: other"]);
 });

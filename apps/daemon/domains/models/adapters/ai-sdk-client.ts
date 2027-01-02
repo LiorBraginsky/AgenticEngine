@@ -47,6 +47,10 @@ export interface AiSdkVendor {
   taskPlan?: TaskPlan;
 }
 
+globalThis.AI_SDK_LOG_WARNINGS = ({ warnings }) => {
+  for (const w of warnings) console.warn(`[llm] AI SDK warning: ${w.type}${"feature" in w ? ` ${w.feature}` : ""}`);
+};
+
 export const DEFAULT_REQUEST_TIMEOUT_MS = 600_000;
 const TIMEOUT_DETAIL = "provider timed out";
 
@@ -81,10 +85,18 @@ export function kindForStatus(status: number | undefined): ModelErrorKind | unde
   return undefined;
 }
 
-const thoughtParts = (thoughts: readonly ModelThought[], from: number, to: number) =>
-  thoughts
-    .filter((t) => t.place >= from && t.place < to)
-    .map((t) => ({ type: "reasoning" as const, text: t.text, ...(t.replay ? { providerOptions: t.replay as ProviderOptions as never } : {}) }));
+const thoughtPart = (t: ModelThought) => ({ type: "reasoning" as const, text: t.text, ...(t.replay ? { providerOptions: t.replay as ProviderOptions as never } : {}) });
+
+const thoughtParts = (thoughts: readonly ModelThought[], afterCalls: number) => thoughts.filter((t) => t.afterCalls === afterCalls).map(thoughtPart);
+
+function wordsAndThoughts(content: string, thoughts: readonly ModelThought[]) {
+  const words = (from: number, to?: number) => {
+    const text = content.slice(from, to);
+    return text === "" ? [] : [{ type: "text" as const, text }];
+  };
+  const among = thoughts.filter((t) => t.afterCalls === 0);
+  return [...among.flatMap((t, i) => [...words(among[i - 1]?.afterChars ?? 0, t.afterChars), thoughtPart(t)]), ...words(among.at(-1)?.afterChars ?? 0)];
+}
 
 function toAiMessages(messages: ModelMessage[], replay: boolean, thoughtsOnMessage: boolean): AiMessage[] {
   return messages.map((m): AiMessage => {
@@ -96,10 +108,8 @@ function toAiMessages(messages: ModelMessage[], replay: boolean, thoughtsOnMessa
       return {
         role: "assistant",
         content: [
-          ...thoughtParts(thoughts, 0, 1),
-          ...(m.content ? [{ type: "text" as const, text: m.content }] : []),
+          ...wordsAndThoughts(m.content, thoughts),
           ...m.toolCalls.flatMap((c, i) => [
-            ...thoughtParts(thoughts, i + 1, i + 2),
             {
               type: "tool-call" as const,
               toolCallId: c.id,
@@ -107,6 +117,7 @@ function toAiMessages(messages: ModelMessage[], replay: boolean, thoughtsOnMessa
               input: c.input,
               ...(replay && c.replay ? { providerOptions: c.replay as ProviderOptions as never } : {}),
             },
+            ...thoughtParts(thoughts, i + 1),
           ]),
         ],
         ...(whole ? { providerOptions: whole as ProviderOptions as never } : {}),
@@ -170,11 +181,13 @@ interface Deeper {
 }
 
 const levelsRefused = new Set<string>();
-const thoughtsRefused = new Set<string>();
+const thoughtsRefused = new WeakSet<ModelThought>();
 
-const withoutThoughts = (req: ModelRequest): ModelRequest => ({
+const thoughtsIn = (req: ModelRequest): ModelThought[] => req.messages.flatMap((m) => (m.role === "assistant" ? (m.thoughts ?? []) : []));
+
+const withThoughts = (req: ModelRequest, keep: (thought: ModelThought) => boolean): ModelRequest => ({
   ...req,
-  messages: req.messages.map((m) => (m.role === "assistant" && m.thoughts ? { role: m.role, content: m.content, ...(m.toolCalls ? { toolCalls: m.toolCalls } : {}) } : m)),
+  messages: req.messages.map((m) => (m.role === "assistant" && m.thoughts ? { ...m, thoughts: m.thoughts.filter(keep) } : m)),
 });
 
 export function createAiSdkClient(vendor: AiSdkVendor): ModelClient {
@@ -203,18 +216,19 @@ export function createAiSdkClient(vendor: AiSdkVendor): ModelClient {
       : {}),
     async *stream(req: ModelRequest, signal?: AbortSignal): AsyncIterable<ModelEvent> {
       const asked = await deeperFor(req, signal);
-      const plain = withoutThoughts(req);
+      const plain = withThoughts(req, () => false);
       if (asked === undefined) {
         yield* streamOnce(vendor, plain, signal);
         return;
       }
-      const thinksOn = !thoughtsRefused.has(modelKey) && req.messages.some((m) => m.role === "assistant" && m.thoughts !== undefined);
-      const attempts: { req: ModelRequest; asked?: Deeper; refused?: Set<string> }[] = [
-        ...(thinksOn ? [{ req, asked, refused: thoughtsRefused }] : []),
-        { req: plain, asked, refused: levelsRefused },
+      const thinking = withThoughts(req, (t) => !thoughtsRefused.has(t));
+      const thoughts = thoughtsIn(thinking);
+      const attempts: { req: ModelRequest; asked?: Deeper; refused?: () => void }[] = [
+        ...(thoughts.length > 0 ? [{ req: thinking, asked, refused: () => thoughts.forEach((t) => thoughtsRefused.add(t)) }] : []),
+        { req: plain, asked, refused: () => levelsRefused.add(modelKey) },
         { req: plain },
       ];
-      let failed: { kind: ModelErrorKind; refused: Set<string> } | undefined;
+      let failed: { kind: ModelErrorKind; refused: () => void } | undefined;
       for (const attempt of attempts) {
         let begun = false;
         let again = false;
@@ -225,7 +239,7 @@ export function createAiSdkClient(vendor: AiSdkVendor): ModelClient {
             again = true;
             break;
           }
-          if (!begun && failed?.kind === "bad_request" && ev.type !== "error") failed.refused.add(modelKey);
+          if (!begun && failed?.kind === "bad_request" && ev.type !== "error") failed.refused();
           begun = true;
           yield ev;
         }
@@ -272,6 +286,7 @@ async function* streamOnce(vendor: AiSdkVendor, req: ModelRequest, signal: Abort
     });
     let violatedNone = false;
     let callsSeen = 0;
+    let chars = 0;
     const thinking = new Map<string, ModelThought>();
     let textSoFar = false;
     let newTextBlock = false;
@@ -286,7 +301,7 @@ async function* streamOnce(vendor: AiSdkVendor, req: ModelRequest, signal: Abort
         case "reasoning-start":
           if (!asked) break;
           asked.hasThought = true;
-          thinking.set(part.id, { text: "", place: callsSeen > 0 ? callsSeen + 1 : textSoFar ? 1 : 0, ...replayOf(part) });
+          thinking.set(part.id, { text: "", afterChars: chars, afterCalls: callsSeen, ...replayOf(part) });
           break;
         case "reasoning-delta": {
           const thought = thinking.get(part.id);
@@ -305,6 +320,7 @@ async function* streamOnce(vendor: AiSdkVendor, req: ModelRequest, signal: Abort
         case "text-delta":
           if (!part.text) break;
           if (newTextBlock) yield { type: "text", delta: "\n\n" };
+          chars += (newTextBlock ? 2 : 0) + part.text.length;
           newTextBlock = false;
           textSoFar = true;
           yield { type: "text", delta: part.text };
@@ -355,7 +371,7 @@ async function* streamOnce(vendor: AiSdkVendor, req: ModelRequest, signal: Abort
           chargedUsd = vendor.chargedUsd?.(part.usage.raw);
           if (asked) {
             const replay = vendor.messageThought?.(part.providerMetadata);
-            if (replay) yield { type: "thought", thought: { text: "", place: 0, replay } };
+            if (replay) yield { type: "thought", thought: { text: "", afterChars: 0, afterCalls: 0, replay } };
           }
           if (!search) break;
           report = search.report({ usage: part.usage.raw, metadata: part.providerMetadata, toolResults: searchResults });

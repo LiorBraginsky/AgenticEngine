@@ -1147,11 +1147,11 @@ test("a new strength reaches the next step: the one in progress goes on, and the
 
 describe("the model's thoughts between the steps of a task", () => {
   const SECRET = "zq-thought";
-  const thinks = (id: string): ModelEvent[] => [{ type: "thought", thought: { text: `${SECRET}-${id}`, place: 0 } }, ...call("read", {}, id)];
+  const thinks = (id: string): ModelEvent[] => [{ type: "thought", thought: { text: `${SECRET}-${id}`, afterChars: 0, afterCalls: 0 } }, ...call("read", {}, id)];
   const sentWith = (requests: ModelRequest[]): string[][] => requests.map((r) => r.messages.flatMap((m) => (m.role === "assistant" ? (m.thoughts ?? []).map((t) => t.text) : [])));
 
   test("go back with every next step, are never saved, and are forgotten when the task ends", async () => {
-    const t = setup([thinks("c1"), thinks("c2"), text("report"), call("read", {}, "c3"), text("more")]);
+    const t = setup([thinks("c1"), thinks("c2"), text("report"), call("read", {}, "c3"), text("more")], { thinking: () => "careful" });
     const id = t.start();
     await t.settled(id);
     expect(sentWith(t.requests)).toEqual([[], [`${SECRET}-c1`], [`${SECRET}-c1`, `${SECRET}-c2`]]);
@@ -1162,7 +1162,7 @@ describe("the model's thoughts between the steps of a task", () => {
   });
 
   test("outlive a question to the person, but not a stop", async () => {
-    const t = setup([thinks("c1"), thinks("c2"), text("report")], { tools: () => [asking()] });
+    const t = setup([thinks("c1"), thinks("c2"), text("report")], { tools: () => [asking()], thinking: () => "careful" });
     const id = t.start();
     await until(() => t.store.task(id)?.status === "waiting");
     t.answer(id, 3, "once");
@@ -1174,5 +1174,23 @@ describe("the model's thoughts between the steps of a task", () => {
     t.answer(id, 5, "once");
     await until(() => t.store.task(id)?.status === "done");
     expect(sentWith(t.requests)[2]).toEqual([]);
+  });
+
+  test("stay with their step when a message arrives while the model answers, and are left out once the task is set to Quick", async () => {
+    const levels = ["careful", "careful", "quick"] as const;
+    const t = setup(
+      [
+        async function* () {
+          t.runner.message(id, { text: "and hurry" });
+          yield* thinks("c1");
+        },
+        call("read", {}, "c2"),
+        text("report"),
+      ],
+      { thinking: () => levels[t.requests.length] },
+    );
+    const id = t.start();
+    await t.settled(id);
+    expect(sentWith(t.requests)).toEqual([[], [`${SECRET}-c1`], []]);
   });
 });

@@ -32,7 +32,8 @@ export type VendorReplay = Readonly<Record<string, unknown>>;
 export interface ModelThought {
   text: string;
   replay?: VendorReplay;
-  place: number;
+  afterChars: number;
+  afterCalls: number;
 }
 
 export type ModelMessage =

@@ -71,26 +71,25 @@ describe("what the model is sent", () => {
   });
 
   describe("the model's own thoughts", () => {
-    const thought = (text: string) => [{ text, place: 0, replay: { vendor: { sig: "s" } } }];
+    const thought = (text: string) => [{ text, afterChars: 0, afterCalls: 0, replay: { vendor: { sig: "s" } } }];
     const first = (sent: ReturnType<typeof build>) => sent!.messages.find((m) => m.role === "assistant");
+    const bare = (sent: ReturnType<typeof build>) => sent!.messages.map((m) => (m.role === "assistant" ? { ...m, thoughts: undefined } : m));
 
-    test("go back with the step they belong to and count in the size", () => {
-      const steps = work(1, 10);
-      const sent = build(steps, { thoughts: new Map([[2, thought("why")]]) });
-      expect(first(sent)).toMatchObject({ thoughts: thought("why") });
-      expect(sent!.chars - build(steps)!.chars).toBe("why".length + JSON.stringify({ vendor: { sig: "s" } }).length);
+    test("go back with the step they belong to, but not to another model", () => {
+      const thoughts = new Map([[2, thought("why")]]);
+      expect(first(build(work(1, 10), { thoughts }))).toMatchObject({ thoughts: thought("why") });
+      expect(all(build(work(1, 10), { modelRef: "v:other", thoughts })!.messages)).not.toContain("why");
     });
 
-    test("do not go to another model", () => {
-      expect(all(build(work(1, 10), { modelRef: "v:other", thoughts: new Map([[2, thought("why")]]) })!.messages)).not.toContain("why");
-    });
-
-    test("are let go first with the oldest steps when there is no room", () => {
-      const thoughts = new Map([2, 4, 6, 8].map((n) => [n, thought(`t${n}-${"y".repeat(2_800)}`)] as const));
+    test.each([
+      ["the newest go first when not all fit", [2_800, 2_800, 2_800, 2_800], ["t4-", "t6-", "t8-"]],
+      ["one that is too large stays out, and nothing older goes without it", [10, 10, 10, 11_000], []],
+      ["a large newest one pushes out only older ones", [3_000, 3_000, 3_000, 8_000], ["t8-"]],
+    ] as [string, number[], string[]][])("take only the room that is left and never hide a step: %s", (_name, sizes, sentBack) => {
+      const thoughts = new Map(sizes.map((size, i) => [2 * i + 2, thought(`t${2 * i + 2}-${"y".repeat(size)}`)] as const));
       const sent = build(work(4, 10), { thoughts });
-      expect(sent!.chars).toBeLessThanOrEqual(10_000);
-      expect(all(sent!.messages)).not.toContain("t2-");
-      expect(all(sent!.messages)).toContain("t8-");
+      expect([...all(sent!.messages).matchAll(/t\d-/g)].map(String)).toEqual(sentBack);
+      expect(bare(sent)).toEqual(bare(build(work(4, 10))));
     });
   });
 

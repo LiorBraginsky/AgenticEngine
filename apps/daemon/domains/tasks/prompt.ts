@@ -45,7 +45,7 @@ export function buildPrompt(input: PromptInput): TaskPrompt | undefined {
     if (shown === "dropped") return 0;
     if (step.kind === "model") {
       const { problem } = readAnswerNote(step.input);
-      return STEP_OVERHEAD_CHARS + (step.output ?? "").length + (shown === "full" ? thoughtChars(input, step) : 0) + (problem ? PROBLEM_NOTES[problem].length : 0);
+      return STEP_OVERHEAD_CHARS + (step.output ?? "").length + (problem ? PROBLEM_NOTES[problem].length : 0);
     }
     const body = shown === "full" ? argsOf(step, limit).length + capResult(resultOf(step), limit, step.n).length : 2 * pointer(step.n).length;
     return STEP_OVERHEAD_CHARS + (step.name ?? "").length + body;
@@ -72,7 +72,8 @@ export function buildPrompt(input: PromptInput): TaskPrompt | undefined {
   }
   if (chars > budgetChars) return undefined;
   const shown = (i: number): Shown => (i < dropped ? "dropped" : i < hidden ? "pointer" : "full");
-  return { messages: render(steps, input, shown, limit), chars };
+  const thoughts = newestThoughts(input, steps.filter((s, i) => s.kind === "model" && s.modelRef === input.modelRef && shown(i) === "full"), budgetChars - chars);
+  return { messages: render(steps, input.modelRef, shown, limit, thoughts), chars };
 }
 
 const argsOf = (step: TaskStep, limit: number): string => ((step.input ?? "").length > limit ? pointer(step.n) : (step.input ?? ""));
@@ -81,12 +82,22 @@ const resultOf = (step: TaskStep): string => readStepText(step.output)?.text ?? 
 
 const textOf = (step: TaskStep): string => readStepText(step.input)?.text ?? "";
 
-const thoughtsOf = ({ thoughts, modelRef }: PromptInput, step: TaskStep): readonly ModelThought[] | undefined => (step.modelRef === modelRef ? thoughts?.get(step.n) : undefined);
+const thoughtChars = (thoughts: readonly ModelThought[]): number => thoughts.reduce((sum, t) => sum + t.text.length + (t.replay ? JSON.stringify(t.replay).length : 0), 0);
 
-const thoughtChars = (input: PromptInput, step: TaskStep): number =>
-  (thoughtsOf(input, step) ?? []).reduce((sum, t) => sum + t.text.length + (t.replay ? JSON.stringify(t.replay).length : 0), 0);
+function newestThoughts({ thoughts }: PromptInput, steps: readonly TaskStep[], room: number): Thoughts {
+  const kept = new Map<number, readonly ModelThought[]>();
+  let left = room;
+  for (const { n } of steps.toReversed()) {
+    const own = thoughts?.get(n);
+    if (own === undefined) continue;
+    left -= thoughtChars(own);
+    if (left < 0) break;
+    kept.set(n, own);
+  }
+  return kept;
+}
 
-function render(steps: readonly TaskStep[], input: PromptInput, shown: (i: number) => Shown, limit: number): ModelMessage[] {
+function render(steps: readonly TaskStep[], modelRef: string, shown: (i: number) => Shown, limit: number, thoughts: Thoughts): ModelMessage[] {
   const messages: ModelMessage[] = [];
   const say = (content: string): void => void messages.push({ role: "user", content });
   let saidDropped = false;
@@ -98,7 +109,7 @@ function render(steps: readonly TaskStep[], input: PromptInput, shown: (i: numbe
       saidDropped = true;
     } else if (step.kind === "model") {
       const tools = toolsAfter(steps, i).map((t, k) => ({ step: t, full: shown(i + 1 + k) === "full" }));
-      messages.push(...unit(step, tools, step.modelRef === input.modelRef, limit, shown(i) === "full" ? thoughtsOf(input, step) : undefined));
+      messages.push(...unit(step, tools, step.modelRef === modelRef, limit, thoughts.get(step.n)));
     }
   }
   return messages;

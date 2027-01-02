@@ -371,11 +371,11 @@ export class TaskRunner {
     const steps = store.steps(taskId);
     const modelRef = refKey(client.ref);
     const budgetChars = this.budget(task, client);
-    const thoughts = this.thoughts.get(taskId);
+    const thinking = task.thinking ?? this.opts.thinking?.();
+    const thoughts = thinking === undefined || thinking === "quick" ? undefined : this.thoughts.get(taskId);
     const prompt = buildPrompt({ steps, modelRef, budgetChars, ...(thoughts ? { thoughts } : {}), fixedChars: system.length + JSON.stringify(tools).length });
     if (prompt === undefined) return this.fail(taskId, "context");
 
-    const thinking = task.thinking ?? this.opts.thinking?.();
     const answer = await complete(client, { ...(thinking === undefined ? {} : { thinking }), system, cacheSystem: true, cacheMessages: true, messages: prompt.messages, tools, maxTokens: MAX_ANSWER_TOKENS }, signal);
     if (signal.aborted) return false;
     if (!answer.ok) return this.afterFailure(task, client, answer.kind, budgetChars, prompt.chars);

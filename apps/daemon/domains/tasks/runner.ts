@@ -26,7 +26,7 @@ export interface TaskRunnerOptions {
   tools: (task: Task, signal: AbortSignal, onlyFor?: string) => readonly TaskTool[] | Promise<readonly TaskTool[]>;
   system: (task: Task) => string;
   model: (task: Task) => ModelClient | undefined;
-  thinking?: (task: Task) => ThinkingLevel | undefined;
+  thinking?: () => ThinkingLevel | undefined;
   slot: LocalSlot;
   toolAway?: (name: string) => string | undefined;
   serverLabel?: (endpoint: string) => string | undefined;
@@ -116,6 +116,10 @@ export class TaskRunner {
       this.launch(taskId);
     }
     return resumed;
+  }
+
+  think(taskId: string, level: ThinkingLevel): boolean {
+    return this.log.think(taskId, level);
   }
 
   useModel(taskId: string, modelRef: string): boolean {
@@ -368,7 +372,7 @@ export class TaskRunner {
     const prompt = buildPrompt({ steps, modelRef, budgetChars, fixedChars: system.length + JSON.stringify(tools).length });
     if (prompt === undefined) return this.fail(taskId, "context");
 
-    const thinking = this.opts.thinking?.(task);
+    const thinking = task.thinking ?? this.opts.thinking?.();
     const answer = await complete(client, { ...(thinking === undefined ? {} : { thinking }), system, cacheSystem: true, cacheMessages: true, messages: prompt.messages, tools, maxTokens: MAX_ANSWER_TOKENS }, signal);
     if (signal.aborted) return false;
     if (!answer.ok) return this.afterFailure(task, client, answer.kind, budgetChars, prompt.chars);

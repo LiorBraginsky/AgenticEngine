@@ -87,6 +87,7 @@ const SAMPLES: Record<HttpRouteId, Sample> = {
   "tasks.answer": { path: (m) => `/tasks/${m.taskId}/answer`, body: {} },
   "tasks.stop": { path: (m) => `/tasks/${m.taskId}/stop`, body: {} },
   "tasks.continue": { path: (m) => `/tasks/${m.taskId}/continue`, body: {} },
+  "tasks.thinking": { path: (m) => `/tasks/${m.taskId}/thinking`, body: { thinking: "careful" } },
   "tasks.message": { path: (m) => `/tasks/${m.taskId}/message`, body: {} },
   "tasks.open-file": { path: (m) => `/tasks/${m.taskId}/open-file`, body: {} },
 };

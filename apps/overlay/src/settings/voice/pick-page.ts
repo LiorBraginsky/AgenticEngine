@@ -72,9 +72,19 @@ function onThisMac(s: Screen, stage: Stage): HTMLElement {
   );
 }
 
+function lost(s: Screen, stage: Stage): HTMLElement {
+  const needed = neededModels(s.voice, voiceMode(s.voice))[stage === "stt" ? "hear" : "speak"];
+  const text = (): string => needed.filter((id) => isGone(s, id)).map((id) => `${labelOf(s, id)} is chosen, but Engine no longer offers it. Pick another voice.`).join(" ");
+  return s.island(text, () => {
+    const p = h("p", { className: "hint", attrs: { "data-note": "lost", role: "status" }, text: text() });
+    p.hidden = text() === "";
+    return p;
+  });
+}
+
 function missing(s: Screen, stage: Stage): HTMLElement {
   const needed = neededModels(s.voice, voiceMode(s.voice))[stage === "stt" ? "hear" : "speak"];
-  const ids = (): string[] => needed.filter((id) => !["here", "builtin", "unknown"].includes(loadFor(s, { ids: [id] }).at));
+  const ids = (): string[] => needed.filter((id) => !["here", "builtin", "gone", "unknown"].includes(loadFor(s, { ids: [id] }).at));
   const helpers = stage === "stt" ? helperIds(s) : [];
   const isDeaf = (): boolean => !isReady(loadFor(s, { ids: [], helpers }));
   return s.island(
@@ -244,16 +254,18 @@ const engineRuns = (s: Screen, voice: VoiceSettings): VoiceSettings => (s.servic
 function startedBy(s: Screen, after: VoiceSettings): { chosen: string[]; resumed: string[] } {
   const view = s.models.view();
   if (view?.canDownload !== true) return { chosen: [], resumed: [] };
-  return { chosen: newlyNeeded(engineRuns(s, working(s)), engineRuns(s, after)), resumed: resumedBy(engineRuns(s, after), cutShortIn(view.states)) };
+  return { chosen: newlyNeeded(engineRuns(s, working(s)), engineRuns(s, after)).filter((id) => !isGone(s, id)), resumed: resumedBy(engineRuns(s, after), cutShortIn(view.states)) };
 }
 
 const isGoing = (s: Screen, id: string): boolean => loadFor(s, { ids: [id] }).at === "going";
-const isMissing = (s: Screen, id: string): boolean => !isReady(loadFor(s, { ids: [id] }));
+const isGone = (s: Screen, id: string): boolean => loadFor(s, { ids: [id] }).at === "gone";
+const isMissing = (s: Screen, id: string): boolean => isGone(s, id) || !isReady(loadFor(s, { ids: [id] }));
 const downloadSize = (s: Screen, id: string): string => formatSize(modelOf(s, id)?.sizeMb ?? 0);
 
 function ending(s: Screen, g: Group): string {
   const again = g.isOlder ? " again" : "";
   if (!isMissing(s, g.model)) return `${again}.`;
+  if (isGone(s, g.model)) return `${again}, but it is no longer offered. Pick another voice.`;
   if (isGoing(s, g.model)) return `${again} once it has downloaded.`;
   return g.isFetched ? `${again} once Engine has downloaded it, ${downloadSize(s, g.model)}.` : `${again} once you download it.`;
 }
@@ -364,7 +376,7 @@ export function pickPage(stage: Stage): (s: Screen) => (Node | null)[] {
       setting(SIDES[stage].setting, h("div", { className: "v-page" }, [
         voiceOff(s),
         modelsProblem(s, () => modelsHere(s, stage).map((m) => m.id)),
-        block("Local", [onThisMac(s, stage), missing(s, stage), h("div", { className: "v-more" }, [getMore(s, stage)])]),
+        block("Local", [onThisMac(s, stage), missing(s, stage), lost(s, stage), h("div", { className: "v-more" }, [getMore(s, stage)])]),
         ...(stage === "tts" ? [voiceSound(s), findVoice(s)] : []),
         ...services,
       ])),

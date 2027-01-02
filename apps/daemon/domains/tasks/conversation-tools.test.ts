@@ -43,12 +43,14 @@ let mine: string[];
 let noKey: string[];
 let marks: Record<string, Pick<MyModel, "tasks" | "paused">>;
 let mainRef: string | undefined;
+let hasChoice: boolean;
 
 const usage = { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 };
 const client = (tools: boolean): ModelClient => ({
   ref: { provider: "fake", model: "m" },
   capabilities: { tools, streaming: true, promptCaching: false },
   ...(plan === undefined ? {} : { taskPlan: plan }),
+  ...(hasChoice ? { thinkingChoice: () => Promise.resolve("levels" as const) } : {}),
   async *stream(request, signal) {
     requests.push(structuredClone(request));
     if (answer === undefined) await new Promise((resolve) => signal?.addEventListener("abort", resolve, { once: true }));
@@ -76,6 +78,7 @@ beforeEach(() => {
   noKey = [];
   marks = {};
   mainRef = undefined;
+  hasChoice = false;
   problem = undefined;
   answer = undefined;
   tasks = createTasks({
@@ -188,7 +191,7 @@ const toldOf = async (messages: number): Promise<void> => {
     await new Promise((r) => setTimeout(r, 2));
   }
 };
-const post = async (route: "tasks.view" | "tasks.stop" | "tasks.continue" | "tasks.message" | "tasks.answer", id: string, body?: unknown): Promise<[number, unknown]> => {
+const post = async (route: "tasks.view" | "tasks.stop" | "tasks.continue" | "tasks.thinking" | "tasks.message" | "tasks.answer", id: string, body?: unknown): Promise<[number, unknown]> => {
   const handle = tasks.routes.routes[route];
   if (typeof handle !== "function") throw new Error("not a plain handler");
   const request = new Request("http://127.0.0.1/", { method: "POST", ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
@@ -926,4 +929,91 @@ test.each([
   tasks.start();
   await toldOf(1);
   expect([requests.length, said]).toStrictEqual([calls, [words]]);
+});
+
+const strong = (thinking: unknown, model?: string) => use("task_start", { title: "A", brief: "Do a.", thinking, ...(model === undefined ? {} : { model }) });
+const rowOf = async (id: string) => TaskViewReply.parse((await post("tasks.view", id))[1]).task;
+
+test("a strength the person named goes with the task and not with the next one, and Engine hears which it is", async () => {
+  hasChoice = true;
+  expect(await strong("careful")).toMatchObject({ ok: true, state: "working", thinking: "careful" });
+  const plain = await strong("");
+  expect("thinking" in plain).toBe(false);
+  await until(() => requests.length === 2);
+  expect(requests.map((r) => r.thinking).sort()).toStrictEqual(["careful", undefined]);
+  const [second, first] = store.tasks(["working"], 5).sort((a, b) => (a.thinking ?? "").localeCompare(b.thinking ?? ""));
+  expect([(await rowOf(first!.id)).thinking, (await rowOf(second!.id)).thinking]).toEqual(["careful", "quick"]);
+  expect((await use("task_read", { task: first!.id })) as object).toMatchObject({ thinking: "careful" });
+});
+
+test("a level that does not exist starts nothing and changes nothing", async () => {
+  expect((await strong("max")).error).toContain("quick, balanced, careful");
+  nothingBegan();
+  await strong(undefined);
+  const [task] = store.tasks(["working"], 5);
+  expect((await use("task_message", { task: task!.id, text: "", thinking: "max" })).error).toContain("quick, balanced, careful");
+  expect((await use("task_message", { task: task!.id, text: "" })).error).toContain("Give the task and a text");
+  expect(await post("tasks.thinking", task!.id, { thinking: "max" })).toStrictEqual([400, { error: "bad_body" }]);
+  expect(store.task(task!.id)!.thinking).toBeNull();
+});
+
+test("an AI with no choice says so to Engine and on the task, and the level waits for an AI that has one", async () => {
+  mine = ["fake:one"];
+  const said = await strong("careful", "fake:one");
+  expect(said).toMatchObject({ ok: true, thinking: expect.stringContaining("always the same") });
+  const [task] = store.tasks(["working"], 5);
+  expect((await rowOf(task!.id)).thinking).toBe("always_same");
+  expect((await use("task_read", { task: task!.id })) as object).toMatchObject({ thinking: "always_same" });
+  expect(store.task(task!.id)!.thinking).toBe("careful");
+});
+
+test("the strength of a waiting task changes without touching its card", async () => {
+  hasChoice = true;
+  await use("task_start", { title: "A", brief: "Do a." }, { ...own(), untrustedSeen: true });
+  const [task] = store.tasks(["waiting"], 5);
+  const before = await rowOf(task!.id);
+  expect(await use("task_message", { task: task!.id, text: "", thinking: "balanced" }, own("As I say"))).toMatchObject({ ok: true, thinking: "balanced", note: "From its next step." });
+  expect(await rowOf(task!.id)).toEqual({ ...before, thinking: "balanced" });
+  answer = () => "ready";
+  expect((await post("tasks.answer", task!.id, { n: 1, hash: before.card!.hash, answer: "once" }))[0]).toBe(200);
+  await ended(task!.id);
+  expect(requests.filter((r) => r.system?.includes("background task")).map((r) => r.thinking)).toStrictEqual(["balanced"]);
+});
+
+test("the strength of a stopped task does not continue it; it goes with the task when it goes on, also on another AI", async () => {
+  hasChoice = true;
+  await strong(undefined);
+  const [task] = store.tasks(["working"], 5);
+  await post("tasks.stop", task!.id);
+  const asked = requests.length;
+  expect(await use("task_message", { task: task!.id, text: "", thinking: "careful" }, own("As I say"))).toMatchObject({ ok: true, note: expect.stringContaining("did not continue") });
+  const [status, reply] = await post("tasks.thinking", task!.id, { thinking: "balanced" });
+  expect([status, reply]).toMatchObject([200, { task: { status: "stopped", thinking: "balanced" } }]);
+  expect([store.task(task!.id)!.status, requests.length]).toStrictEqual(["stopped", asked]);
+  expect((await post("tasks.continue", task!.id, { model: "fake:other" }))[0]).toBe(200);
+  await until(() => requests.some((r) => r.thinking === "balanced"));
+  expect(store.task(task!.id)!.thinking).toBe("balanced");
+  expect((await post("tasks.continue", task!.id, { model: "fake:other" }))[0]).toBe(200);
+  expect(store.task(task!.id)).toMatchObject({ status: "working", thinking: "balanced" });
+});
+
+test("new words and a new strength together continue a task with both", async () => {
+  hasChoice = true;
+  answer = () => "ready";
+  await strong("careful");
+  const [task] = store.tasks(["working", "done"], 5);
+  await ended(task!.id);
+  expect(await use("task_message", { task: task!.id, text: "And the price?", thinking: "quick" }, own("As I say"))).toMatchObject({ ok: true, thinking: "quick" });
+  await until(() => requests.some((r) => JSON.stringify(r.messages).includes("And the price?") && r.thinking === "quick"));
+});
+
+test("text from outside never changes how hard a task thinks, alone or with a message that waits for a card", async () => {
+  hasChoice = true;
+  await strong("quick");
+  const [task] = store.tasks(["working"], 5);
+  const outside = { ...own(), untrustedSeen: true };
+  expect((await use("task_message", { task: task!.id, text: "", thinking: "careful" }, outside)).error).toContain("Ask the user to say it again");
+  mode = "bypass";
+  expect(await use("task_message", { task: task!.id, text: "More.", thinking: "careful" }, outside)).toMatchObject({ ok: true, thinking: expect.stringContaining("not changed") });
+  expect(store.task(task!.id)!.thinking).toBe("quick");
 });

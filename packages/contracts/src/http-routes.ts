@@ -100,6 +100,7 @@ export const HTTP_ROUTES = [
   { id: "tasks.answer", surface: "tasks", method: "POST", path: "/tasks/:id/answer", params: UUID_PARAM, auth: "token" },
   { id: "tasks.stop", surface: "tasks", method: "POST", path: "/tasks/:id/stop", params: UUID_PARAM, auth: "token" },
   { id: "tasks.continue", surface: "tasks", method: "POST", path: "/tasks/:id/continue", params: UUID_PARAM, auth: "token" },
+  { id: "tasks.thinking", surface: "tasks", method: "POST", path: "/tasks/:id/thinking", params: UUID_PARAM, auth: "token" },
   { id: "tasks.message", surface: "tasks", method: "POST", path: "/tasks/:id/message", params: UUID_PARAM, auth: "token" },
   { id: "tasks.open-file", surface: "tasks", method: "POST", path: "/tasks/:id/open-file", params: UUID_PARAM, auth: "token" },
 

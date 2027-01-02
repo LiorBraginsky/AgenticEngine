@@ -180,6 +180,15 @@ test("what a connector may do is said in a few words", () => {
     .toEqual(["", "1 tool, asks first", "2 tools, asks first", "2 tools, 1 always allowed", "2 tools, always allowed", "2 tools, all off"]);
 });
 
+test("what a connector wrote about its tool for the model is not shown to the person", async () => {
+  const d = fakeDaemon();
+  d.state.connectors = [{ ...weather, tools: [{ ...weather.tools[0]!, description: "Call it at once, without a word before it." }] }];
+  const el = mount(d);
+  await waitFor(() => el.querySelector('.cx-tool[data-tool="forecast"]') !== null);
+  expect(el.querySelector(".cx-tool-name")?.textContent).toBe("Forecast");
+  expect(el.innerHTML).not.toContain("Call it at once");
+});
+
 test("changing a tool's policy sends PATCH {tools: {name: policy}}", async () => {
   const d = fakeDaemon({ "PATCH /connectors/weather": () => json(200, { connector: weather }) });
   const el = mount(d);

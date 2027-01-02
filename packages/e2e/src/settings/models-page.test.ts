@@ -806,3 +806,17 @@ test("on Tasks a double press on Pause pauses the model and leaves it paused", a
   await s.waitForLoadState("networkidle");
   expect(await row.getByRole("button", { name: /^(Pause|Resume) / }).innerText()).toBe("Resume");
 }, T);
+
+test("with nothing on this Mac, the line under each of its headings is as long as the others", async () => {
+  const e = (engine = await Engine.start());
+  await fakeVoice(e, { states: {} });
+  const here = (await engineApi<EngineModelsView>(e, "GET", "/settings/engine-models")).body;
+  await e.context.route((u) => u.pathname === "/settings/engine-models", (route) => route.fulfill({ headers: { "access-control-allow-origin": "*" }, json: { ...here, states: {} } }));
+  const s = await modelsPage(e);
+  await s.setViewportSize({ width: 1000, height: 620 });
+  await s.locator('[data-service="On this Mac"]').click();
+  const empty = s.locator("#installed-models-root [data-kind] .hint:visible", { hasText: "Nothing here yet." });
+  await waitFor("three empty lists", async () => (await empty.count()) === 3 || undefined);
+  const lines = await empty.evaluateAll((all) => all.map((n) => n.getBoundingClientRect()).map(({ left, width }) => [left, width]));
+  expect(lines).toEqual([lines[0]!, lines[0]!, lines[0]!]);
+}, T);

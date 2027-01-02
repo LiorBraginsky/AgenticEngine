@@ -173,7 +173,7 @@ test("a Stop during the question whether the work was asked for leaves neither a
         if (own) await turn.dispatch("stop_control", {});
         else work.end();
         question.resolve(yes);
-        expect([name, yes, own, await done]).toStrictEqual([name, yes, own, expect.stringContaining(own ? "The work was stopped" : "said something new")]);
+        expect([name, yes, own, await done]).toStrictEqual([name, yes, own, expect.stringContaining("The work was stopped")]);
         expect([order.includes(name), pending.size, work.active]).toStrictEqual([false, 0, false]);
       }
     }

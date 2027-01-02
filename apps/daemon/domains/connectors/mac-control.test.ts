@@ -567,7 +567,9 @@ test("what the user did not ask for takes a yes each time, and a yes to one send
   for (let i = 1; i <= 2; i++) {
     await atWork();
     const { turn, call } = await asking("write a draft");
-    expect(await call("press_enter_final", TEXT)).toContain("say yes");
+    const waits = await call("press_enter_final", TEXT);
+    expect(waits).toContain("say yes");
+    expect(waits).toContain("could not confirm from the user's own words");
     expect((await turn.showApp())?.app.tool_input).toMatchObject({ kind: "send", ask: "Send to “Ann”?", arguments_summary: expect.stringContaining("See you at 5") });
     expect(await say(turn)).toMatchObject({ kind: "ran" });
     expect(calls().filter((c) => c === "press_same_place")).toHaveLength(i);

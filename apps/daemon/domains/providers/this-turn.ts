@@ -13,6 +13,7 @@ const SAY_SOMETHING_FIRST =
   "When you call a tool to answer them, they hear only silence until it is done. So the reply with the first call has two parts: " +
   "first one spoken sentence of two to five words, in the language of your reply, that you are on it, then the call itself; never the sentence without the call. " +
   "Say only that you begin, never a result. With every later call write nothing. " +
+  "If they ask for one more small action of the kind you did just before, such as the next part of a dictation, call with no words before it. " +
   "This holds for a search of your memory too. Remembering, forgetting, adding a language and ending the conversation are the exception: call those with no words before.";
 
 const languageNames = new Intl.DisplayNames("en", { type: "language" });

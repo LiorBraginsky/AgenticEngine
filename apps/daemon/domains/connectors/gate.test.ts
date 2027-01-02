@@ -80,14 +80,14 @@ test("the window is looked at first, then both questions are asked, and a second
   expect(await gate.judge(send(id), 20_000, SAID)).toStrictEqual({ does: "safe" });
   expect(order).toStrictEqual(["type_text", "look_final", "asked: sends Ann", "asked: safe "]);
   asked = false;
-  expect(await gate.judge(send(id), 20_000, SAID)).toStrictEqual({ card: "send", does: "safe", place: undefined });
+  expect(await gate.judge(send(id), 20_000, SAID)).toStrictEqual({ card: "send", does: "safe", place: undefined, why: "not_asked" });
 });
 
 test("what the look calls final takes the button although it was asked for, and nobody's words clear nothing", async () => {
   const id = await added();
-  expect(await gate.judge(send(id), 20_000)).toStrictEqual({ card: "send", does: "sends", place: { id: ANN.id, line: "Ann" } });
+  expect(await gate.judge(send(id), 20_000)).toStrictEqual({ card: "send", does: "sends", place: { id: ANN.id, line: "Ann" }, why: "not_asked" });
   gate.whatItDoes = async () => ({ does: "safe" });
-  expect(await gate.judge(send(id), 20_000)).toStrictEqual({ card: "send", does: "safe", place: undefined });
+  expect(await gate.judge(send(id), 20_000)).toStrictEqual({ card: "send", does: "safe", place: undefined, why: "not_asked" });
   gate.whatItDoes = async () => ({ does: "final" });
   expect(await gate.judge(send(id), 20_000, SAID)).toStrictEqual({ card: "final", looked: true });
 });
@@ -186,7 +186,7 @@ test("a refused send is not noted as sent, one that got no answer is", async () 
   await gate.run(again, 20_000);
   pressed = () => said("Done.");
   await type();
-  expect(await gate.judge(send(id), 20_000, SAID)).toMatchObject({ card: "send", does: "sends" });
+  expect(await gate.judge(send(id), 20_000, SAID)).toMatchObject({ card: "send", does: "sends", why: "sent_before" });
 });
 
 test("after a send without a place that failed the check, a no keeps the card and a new request does not", async () => {
@@ -194,7 +194,7 @@ test("after a send without a place that failed the check, a no keeps the card an
   gate.whatItDoes = async () => ({ does: "sends" });
   await gate.run(send(id, { sends: true, seen: "another" }), 20_000);
   gate.newRequest("t", true);
-  expect(await gate.judge(send(id), 20_000, SAID)).toMatchObject({ card: "send" });
+  expect(await gate.judge(send(id), 20_000, SAID)).toMatchObject({ card: "send", why: "window_moved" });
   gate.newRequest("t");
   expect(await gate.judge(send(id), 20_000, SAID)).toMatchObject({ does: "sends", place: undefined });
 });

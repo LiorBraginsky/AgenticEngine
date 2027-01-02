@@ -85,7 +85,7 @@ export const APPROVAL_CARD_HTML = `<!doctype html>
   <p id="note" hidden></p>
   <div class="kv" id="action"><span class="k">Action</span><span class="v" id="tool"></span></div>
   <pre id="args" tabindex="0"></pre>
-  <p class="note">“Always allow” lets Engine use this tool without asking, here and in tasks.</p>
+  <p class="note" id="always-note">“Always allow” lets Engine use this tool without asking, here and in tasks.</p>
   <div class="btns" id="btns"><button id="deny" type="button" disabled>Deny</button><div class="yes"><button id="always" type="button" disabled title="Don't ask again for this action. Change it in Settings → Connectors.">Always allow</button><button id="allow" type="button" disabled>Allow once</button></div></div>
   <div id="status" role="status"></div>
 <script>
@@ -150,6 +150,7 @@ export const APPROVAL_CARD_HTML = `<!doctype html>
     el("action").hidden = whole;
     el("args").hidden = whole;
     el("always").hidden = whole || kind === "final" || kind === "send";
+    el("always-note").hidden = el("always").hidden;
     if (kind) el("allow").textContent = kind === "turn_on" ? "Turn on" : "Allow";
     if (kind === "turn_on") el("deny").textContent = "Not now";
     el("allow").disabled = false;

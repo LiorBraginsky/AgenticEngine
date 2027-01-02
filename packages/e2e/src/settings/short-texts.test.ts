@@ -103,3 +103,24 @@ test("the line under Summarise my days says who reads the days while it is off, 
   await settled(s);
   expect(await explained(s, "Summarise my days")).toContain("Your AI gets your conversations");
 }, T);
+
+test("an explanation opened while a change is being saved stays open when the page is drawn anew", async () => {
+  const s = await openPage("Memory", { memory: { facts: "on", summaries: "off", since: null } });
+  const saving = Promise.withResolvers<void>();
+  await engine!.context.route((u) => u.pathname === "/settings", async (route) => {
+    if (route.request().method() === "PUT") await saving.promise;
+    await route.fallback();
+  });
+  const row = s.locator('[data-setting="memory-summaries"]');
+  await row.getByRole("switch", { name: "Summarise my days", exact: true }).click();
+  await row.getByRole("button", { name: "About Summarise my days", exact: true }).click();
+  const panel = row.getByRole("tooltip");
+  await panel.waitFor({ state: "visible" });
+  saving.resolve();
+  await row.getByText("Turning off erases the current page", { exact: true }).waitFor();
+  await s.locator("[data-toast]").getByText("Saved", { exact: true }).waitFor();
+  await settled(s);
+  expect(await panel.isVisible()).toBe(true);
+  await s.keyboard.press("Escape");
+  await panel.waitFor({ state: "hidden" });
+}, T);

@@ -62,3 +62,20 @@ test("what is written in it is text, never markup", () => {
   expect(line.querySelector("[role=tooltip]")!.textContent).toBe("<b>a</b> <img src=x>");
   expect(line.querySelector("img")).toBeNull();
 });
+
+test("an open explanation stays open when its row is drawn anew, and closes when its row is gone", async () => {
+  const old = shown("one");
+  old.sign.click();
+  const fresh = shown("one");
+  old.line.remove();
+  await Promise.resolve();
+  expect([isOpen(old), isOpen(fresh)]).toEqual([false, true]);
+  fire(document.body, "pointerover");
+  fresh.sign.click();
+  expect(isOpen(fresh)).toBe(false);
+  fresh.sign.click();
+  const other = shown("two");
+  fresh.line.remove();
+  await Promise.resolve();
+  expect([isOpen(fresh), isOpen(other)]).toEqual([false, false]);
+});

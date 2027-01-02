@@ -23,6 +23,7 @@ export interface TooltipOptions {
 
 let uid = 0;
 let closeCurrent: (() => void) | null = null;
+const openers = new WeakMap<Element, (isPinned: boolean) => void>();
 
 export function tooltip(name: HTMLElement, { about, points }: TooltipOptions): HTMLElement {
   const panel = el("span", "ds-tip-panel", points.map(({ title, text }) => el("span", "ds-tip-point", [el("strong", "ds-tip-title", [title]), " ", text])));
@@ -46,6 +47,7 @@ export function tooltip(name: HTMLElement, { about, points }: TooltipOptions): H
 
   function place(): void {
     if (listening === null) return;
+    if (!sign.isConnected) return handOver();
     const at = sign.getBoundingClientRect();
     if (sign.getClientRects().length === 0 || at.bottom < 0 || at.top > window.innerHeight) return close();
     if (topLayer && !panel.matches(":popover-open")) panel.showPopover();
@@ -115,6 +117,19 @@ export function tooltip(name: HTMLElement, { about, points }: TooltipOptions): H
     if (topLayer && panel.isConnected) panel.hidePopover();
   }
 
+  function handOver(): void {
+    const wasPinned = pinned;
+    const isLeaving = timer !== undefined;
+    close();
+    if (isLeaving) return;
+    const redrawn = [...document.querySelectorAll(".ds-tip-sign")].filter((s) => s.getAttribute("name") === sign.getAttribute("name") && s.getClientRects().length > 0);
+    if (redrawn.length === 1) openers.get(redrawn[0]!)?.(wasPinned);
+  }
+
+  openers.set(sign, (isPinned) => {
+    open();
+    pinned = isPinned && listening !== null;
+  });
   sign.addEventListener("pointermove", (e) => {
     if (pointed || listening !== null || e.pointerType === "touch" || hasOpenList(document.body)) return;
     pointed = true;

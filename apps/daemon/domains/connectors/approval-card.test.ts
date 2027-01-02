@@ -146,6 +146,13 @@ test("the card says that Always allow counts for tasks too", () => {
   expect(loadCard().win.document.querySelector(".note")?.textContent).toBe("“Always allow” lets Engine use this tool without asking, here and in tasks.");
 });
 
+test.each([["mac", false], ["work", true], ["turn_on", true], ["send", true], ["final", true]])("on a card of kind %s the line about Always allow is there only together with its button", async (kind, hidden) => {
+  const c = loadCard();
+  await initialized(c);
+  c.fromHost({ jsonrpc: "2.0", method: "ui/notifications/tool-input", params: { arguments: { ...app.app.tool_input, kind } } });
+  expect([c.$("always").hidden, c.$("always-note").hidden]).toEqual([hidden, hidden]);
+});
+
 test("Always allow → one tools/call approve_always with the approval id; every button locks", async () => {
   const c = loadCard();
   await initialized(c);

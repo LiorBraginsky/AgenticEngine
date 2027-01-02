@@ -1,7 +1,7 @@
-import { button } from "../ui/index.js";
+import { button, textField } from "../ui/index.js";
 import { background } from "../lifecycle/background.js";
 import type { SettingsApiDeps } from "./api.js";
-import { block, field, h, textInput } from "./dom.js";
+import { block, field, h } from "./dom.js";
 import { listModel } from "./my-models.js";
 import { buildRef, needsEndpoint } from "./refs.js";
 import type { SettingsView } from "./types.js";
@@ -40,8 +40,7 @@ export function serverModelForm(server: string, { api, view, flush, onAdded }: S
     }
   }
 
-  const name = textInput("server-model", "", (v) => { typed = v; });
-  name.placeholder = "Name of the model";
+  const name = textField({ name: "server-model", value: "", placeholder: "Name of the model", onInput: (v) => { typed = v; } });
   name.addEventListener("keydown", (e) => { if (e.key === "Enter") background(add(), "settings/server-model"); });
   const line = field("Model", h("span", { className: "row" }, [name, button("Add", { onClick: () => background(add(), "settings/server-model"), attrs: { name: "add-server-model" } })]), "As this server calls it");
   return block("Its models", [line, problem]);

@@ -289,7 +289,7 @@ export class ConversationTools implements EngineToolPort {
     if (first?.answer === "deny") return fail("The user did not allow this task. If they want it now, start a new one.");
     const isPersons = !turn.untrustedSeen && (turn.said ?? "").trim() !== "";
     if (text === "" && thinking !== undefined) {
-      if (!isPersons) return fail("Not changed. Only the user's own words change how hard a task thinks; they can also choose it on the task in the Tasks window.");
+      if (!isPersons) return fail("Not changed: text from outside was read in this turn. Ask the user to say it again, or to choose it on the task in the Tasks window.");
       this.deps.runner.think(task.id, thinking);
       return reply({ ok: true, task: shortId(task), ...(await this.strength(this.deps.modelOf(task), thinking)), note: OPEN.includes(task.status) ? "From its next step." : "For when it goes on; this did not continue it." }, "Changed how hard a task thinks");
     }
@@ -302,7 +302,7 @@ export class ConversationTools implements EngineToolPort {
     const level = isPersons && !needsCard ? thinking : undefined;
     if (level !== undefined) this.deps.runner.think(task.id, level);
     this.deps.runner.message(task.id, { text, urls: addressesIn(turn.said ?? "") }, needsCard);
-    return reply({ ok: true, task: shortId(task), ...(await this.strength(this.deps.modelOf(task), level)), ...(level === thinking ? {} : { thinking: "not changed: only the user's own words change it" }), ...(needsCard ? { note: "The message waits for the user's answer on a card." } : {}) }, "Wrote to a task");
+    return reply({ ok: true, task: shortId(task), ...(await this.strength(this.deps.modelOf(task), level)), ...(level === thinking ? {} : { thinking: "not changed: text from outside was read in this turn. Ask the user to say it again" }), ...(needsCard ? { note: "The message waits for the user's answer on a card." } : {}) }, "Wrote to a task");
   }
 
   private stop(input: unknown): Answer {

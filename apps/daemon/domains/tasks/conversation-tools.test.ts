@@ -1012,7 +1012,7 @@ test("text from outside never changes how hard a task thinks, alone or with a me
   await strong("quick");
   const [task] = store.tasks(["working"], 5);
   const outside = { ...own(), untrustedSeen: true };
-  expect((await use("task_message", { task: task!.id, text: "", thinking: "careful" }, outside)).error).toContain("Only the user's own words");
+  expect((await use("task_message", { task: task!.id, text: "", thinking: "careful" }, outside)).error).toContain("Ask the user to say it again");
   mode = "bypass";
   expect(await use("task_message", { task: task!.id, text: "More.", thinking: "careful" }, outside)).toMatchObject({ ok: true, thinking: expect.stringContaining("not changed") });
   expect(store.task(task!.id)!.thinking).toBe("quick");

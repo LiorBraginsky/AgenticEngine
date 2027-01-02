@@ -244,7 +244,7 @@ export function createTasksPanel(deps: TasksPanelDeps): TasksPanel {
     const next = JSON.stringify([model, options.map(({ lead, ...shown }) => [shown, lead.outerHTML])]);
     if (next !== aiMenu.painted) {
       aiMenu.list.update([{ options }], model.ref);
-      aiMenu.service.textContent = model.local ? "On this Mac" : lineText(model.service ?? "");
+      aiMenu.service.textContent = model.local ? "Local" : lineText(model.service ?? "");
       aiMenu.painted = next;
     }
     aiMenu.thinking.show(thinking);

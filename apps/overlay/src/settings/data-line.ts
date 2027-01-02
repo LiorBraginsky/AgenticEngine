@@ -54,8 +54,6 @@ export function dataOf(k: Known, id: string, state: ServiceState, isRead: boolea
   return { label, terms: termsOf(k, id), condition: dataConditionOf(view, id), state, plan: planUse(view, id), isRead };
 }
 
-export const dataBadge = (of: ShownOf | undefined): string => (of === undefined ? "" : shownOf(of)?.badge ?? "");
-
 export const knownBadge = (of: KeyTermsOf): string => (of.terms?.brief === undefined && badgeOf({ condition: of.condition, account: undefined }, of.state) === "" ? "" : keyShown(of).badge);
 
 export function dataLine(of: DataLineOf): HTMLElement {

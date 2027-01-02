@@ -197,7 +197,7 @@ test("a server is added on its own page: a wrong address or a taken name is said
   expect([m.went.at(-1), servers()["my-studio"], find("setup-key") !== null, rows().includes("compat:my-studio")]).toEqual(["service compat:my-studio", ONLINE, true, true]);
 });
 
-test("the address of Ollama is reached from On this Mac; it is not a row in Services", async () => {
+test("the address of Ollama is reached from Local; it is not a row of its own", async () => {
   await openServer("local", viewWith({}));
   expect(rows()).not.toContain("compat:ollama");
   find<HTMLButtonElement>("open compat:ollama")!.click();

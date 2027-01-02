@@ -18,7 +18,7 @@ const SPANS = [{ value: "week", label: "7 days" }, { value: "month", label: "Mon
 const LEAST_STEP_USD = 0.01;
 
 export function sourceName({ billing, endpoint, provider }: UsageRow, catalog?: SettingsView["catalog"]): string {
-  if (billing === "local") return "On this Mac";
+  if (billing === "local") return "Local";
   const entry = catalog?.providers.find((p) => (endpoint === null ? p.vendor === provider && p.endpoint === undefined : p.endpoint?.name === endpoint));
   return entry?.name ?? endpoint ?? vendorName(provider, catalog?.providers);
 }

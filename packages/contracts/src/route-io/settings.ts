@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { ReplyLanguage, SpeechSpeed, VoiceHelper, VoiceLanguage, VoiceModel } from "../voice-catalog.js";
 import type { MonthLimits } from "../limits.js";
+import type { ThinkingLevel } from "../thinking.js";
 import type { VoiceModeSettings } from "../voice-modes.js";
 import type { AppearancePref, PillPosition, Theme } from "./appearance.js";
 
@@ -64,7 +65,7 @@ export interface EngineSettings {
   claudeCode?: { folder: string | null };
   memory?: MemorySwitches & { since: number | null };
   limits?: MonthLimits;
-  tasks?: { mode: "manual" | "auto" };
+  tasks?: { mode: "manual" | "auto"; thinking?: ThinkingLevel };
   seeScreen?: boolean;
   proactivity: {
     prepare: Permission;

@@ -281,6 +281,10 @@ describe("the orb shows what the voice is doing, as the orb's states were drawn"
     expect(["thinking", "speaking", "listening"].map((s) => orbStateFor(s as "thinking", true))).toEqual(["thinking", "speaking", "listening"]);
   });
 
+  test("while Engine does something it works", () => {
+    expect(orbStateFor("working", true)).toBe("working");
+  });
+
   test("starting up thinks, an error asks for attention, a closed mic rests", () => {
     expect(orbStateFor("loading", true)).toBe("thinking");
     expect(orbStateFor("error", true)).toBe("attention");

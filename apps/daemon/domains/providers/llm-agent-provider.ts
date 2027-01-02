@@ -256,7 +256,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
       const connectorBudget = connectorPort ? new ConnectorTurnBudget() : undefined;
       if (answersCard && !(await kept())) return takenBack();
       const words = inbound.trigger === "user" ? { said: afterUnknown ? "" : inbound.text ?? "" } : goesOn ? "card" : "none";
-      const answer = gate && connectorBudget ? await answerNow(gate, hooks?.threadId, words, yesOrNo(model), connectorBudget.remaining(), hooks?.spokenFrom?.()) : undefined;
+      const answer = gate && connectorBudget ? await answerNow(gate, hooks?.threadId, words, yesOrNo(model), connectorBudget.remaining(), hooks?.spokenFrom?.(), hooks?.onTools) : undefined;
       if (goesOn && !answer) return takenBack();
       const settled = answer?.kind === "open" ? undefined : answer;
       if (settled) console.log(`[connectors] approval ${settled.kind}: ${settled.approval.connectorId}/${settled.approval.toolName}`);
@@ -474,6 +474,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
             return takenBack();
           }
           request.steps.push({ role: "assistant", content: res.text, toolCalls: res.toolCalls });
+          hooks?.onTools?.(true);
           const connectorCalls = res.toolCalls.map((tu) =>
             connectorTurn?.handles(tu.name) ? connectorTurn.dispatch(tu.name, tu.input) : undefined,
           );
@@ -515,6 +516,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
             record.noteMemory(tu.id, tu.name, tu.input, result);
             results.push({ callId: tu.id, name: tu.name, content: serializeToolResult(result) });
           }
+          hooks?.onTools?.(false);
           request.steps.push({ role: "tool", results: results.map(({ callId, name, content }) => ({ callId, name, content })) });
           record.noteResults(results);
 

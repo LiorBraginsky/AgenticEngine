@@ -162,6 +162,7 @@ test("asked to add Polish, nothing changes until the button in the window; then 
   expect(await press("save")).toMatchObject({ kind: "change", text: "Add Polish to your languages", done: "Polish added" });
   expect(saved()).toMatchObject({ mode: "easy", tts: { languages: { en: "kokoro-en", pl: "pokka" } } });
   expect(messages()).toContainEqual({ type: "activity", turn_id: turnId, label: "Asking to add a language…" });
+  expect(messages().flatMap((m) => (m.type === "working" ? [`${m.turn_id} ${m.on}`] : m.type === "speak_started" ? ["speaks"] : [])).slice(0, 3)).toEqual([`${turnId} true`, `${turnId} false`, "speaks"]);
 
   await phrase();
   const inOrder = asked();

@@ -37,7 +37,7 @@ export const EMPTY_CAPTIONS: Captions = { lines: [], nextId: 1 };
 
 type Input = CaptionEvent | { type: "state"; state: VoiceIndicatorState };
 
-const TALKING: ReadonlySet<VoiceIndicatorState> = new Set(["listening", "hearing", "thinking", "speaking"]);
+const TALKING: ReadonlySet<VoiceIndicatorState> = new Set(["listening", "hearing", "thinking", "working", "speaking"]);
 
 export function reduceCaptions(c: Captions, ev: Input): Captions {
   const { skipped, ...spoken } = c;
@@ -73,7 +73,7 @@ function reduceSpoken(c: Captions, ev: Exclude<Input, { type: "skipped" }>): Cap
       if (last?.kind === "activity") return replaceLast(c, { ...last, kind: "engine", text: ev.text });
       return push(c, "engine", ev.text, false);
     case "state":
-      if (ev.state !== "hearing" && ev.state !== "thinking" && last?.kind === "user" && last.live) {
+      if (ev.state !== "hearing" && ev.state !== "thinking" && ev.state !== "working" && last?.kind === "user" && last.live) {
         return { ...c, lines: c.lines.slice(0, -1) };
       }
       if (ev.state === "idle") return EMPTY_CAPTIONS;

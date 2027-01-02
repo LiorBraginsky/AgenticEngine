@@ -166,7 +166,7 @@ export function createSocketHandlers(deps: SocketDeps) {
             if (env.type === "session_ack") ackedSid = env.session_id;
             send(ws, env);
           },
-          ...(tapId && voiceHub.enabled ? { onReplyText: (ev: ReplyTextEvent) => replyTap.publish(tapId, ev) } : {}),
+          ...(tapId && voiceHub.enabled ? { onReplyText: (ev: ReplyTextEvent) => replyTap.publish(tapId, ev), onTools: (running: boolean) => replyTap.publish(tapId, { type: "tools", running }) } : {}),
           ...(turnThreadId !== undefined && inbound.type === "session_start" ? { threadId: turnThreadId } : {}),
           ...(tapId ? { clientSessionId: tapId, ...(voiceHub.enabled ? { turnKept: () => voiceHub.turnKept(tapId) } : {}), input: () => voiceHub.inputOf(tapId), spokenFrom: () => voiceHub.spokenFrom(tapId), language: () => voiceHub.languageOf(tapId), speechModels: () => voiceHub.speechModels() } : {}),
         });

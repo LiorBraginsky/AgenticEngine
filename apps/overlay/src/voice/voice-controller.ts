@@ -4,9 +4,10 @@ import { VoiceClient, type VoiceSocketFactory } from "./voice-client.js";
 import type { PlaybackCounters } from "./playback-meter.js";
 import { createMicLevel } from "./mic-level.js";
 import { SkippedPhrase } from "./skipped-phrase.js";
+import { WorkSign } from "./work-sign.js";
 import { background } from "../lifecycle/background.js";
 
-export type VoiceIndicatorState = VoiceState | "muted";
+export type VoiceIndicatorState = VoiceState | "muted" | "working";
 
 export interface MicCaptureLike {
   start(onFrame: (frame: Int16Array) => void, onOtherMic?: () => void): Promise<void>;
@@ -65,6 +66,7 @@ export const VOICE_STATE_LABELS: Record<VoiceIndicatorState, string> = {
   listening: "listening",
   hearing: "hearing",
   thinking: "thinking",
+  working: "working",
   speaking: "speaking",
   muted: "muted",
   error: "error",
@@ -72,6 +74,8 @@ export const VOICE_STATE_LABELS: Record<VoiceIndicatorState, string> = {
 
 const QUIET: ReadonlySet<VoiceState> = new Set(["listening", "idle"]);
 const ASKED_LIVES_MS = 60_000;
+
+const FREE_TO_WORK: ReadonlySet<VoiceState> = new Set(["listening", "thinking"]);
 
 interface Session {
   gen: number;
@@ -89,6 +93,7 @@ interface Session {
   playedTimer: unknown;
   speaking: string | undefined;
   skipped: SkippedPhrase;
+  work: WorkSign;
 }
 
 export class VoiceController {
@@ -167,6 +172,9 @@ export class VoiceController {
         (ev) => this.deps.onCaption?.(ev),
         (turnId) => client.send({ type: "answer_skipped", turn_id: turnId }),
       ),
+      work: new WorkSign(this.deps.timers ?? realTimers, () => {
+        if (this.isLive(s) && FREE_TO_WORK.has(s.lastState.state)) this.showState(s);
+      }),
     };
     this.session = s;
     this.deps.onCaption?.({ type: "reset" });
@@ -205,7 +213,7 @@ export class VoiceController {
       this.deps.onState("muted");
     } else {
       s.client.send({ type: "mute", muted: false });
-      this.deps.onState(s.lastState.state, s.lastState.detail);
+      this.showState(s);
       if (!s.ending) this.openMic(s);
     }
   }
@@ -288,6 +296,12 @@ export class VoiceController {
     );
   }
 
+  private showState(s: Session): void {
+    if (this.muted) return;
+    if (s.work.shown && FREE_TO_WORK.has(s.lastState.state)) this.deps.onState("working");
+    else this.deps.onState(s.lastState.state, s.lastState.detail);
+  }
+
   private isLive(s: Session): boolean {
     return this.session === s;
   }
@@ -300,6 +314,7 @@ export class VoiceController {
     this.session = undefined;
     this.clearCaptionTimers(s);
     s.skipped.clear();
+    s.work.clear();
     s.capture?.stop();
     s.capture = undefined;
     s.player.flush();
@@ -333,7 +348,7 @@ export class VoiceController {
           return;
         }
         s.lastState = msg.detail === undefined ? { state: msg.state } : { state: msg.state, detail: msg.detail };
-        if (!this.muted) this.deps.onState(msg.state, msg.detail);
+        this.showState(s);
         this.runAsked();
         return;
       case "voice_error":
@@ -356,6 +371,7 @@ export class VoiceController {
       case "turn_retracted":
         this.deps.onCaption?.({ type: "retract" });
         s.retracted.add(msg.turn_id);
+        s.work.set(msg.turn_id, false);
         if (s.pending?.turn_id === msg.turn_id) s.pending = undefined;
         return;
       case "barge_in":
@@ -388,6 +404,9 @@ export class VoiceController {
         return;
       case "activity":
         if (!s.retracted.has(msg.turn_id)) this.deps.onCaption?.({ type: "activity", text: msg.label });
+        return;
+      case "working":
+        if (!s.retracted.has(msg.turn_id)) s.work.set(msg.turn_id, msg.on);
         return;
       case "speak_text":
         s.player.textCame?.();

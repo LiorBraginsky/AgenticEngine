@@ -5,6 +5,7 @@ import type { Envelope } from "@agentic/protocol";
 export type ReplyTextEvent =
   | { type: "delta"; text: string }
   | { type: "round_end"; toolUse: boolean; tools?: string[]; unsaved?: true }
+  | { type: "tools"; running: boolean }
   | { type: "done" };
 
 export type { SessionMessage, TurnAction, TurnActionOutcome };
@@ -58,6 +59,7 @@ export interface ReplyLanguage {
 export interface AdvanceHooks {
   emitEarly?: (envelope: Envelope) => void;
   onReplyText?: (ev: ReplyTextEvent) => void;
+  onTools?: (running: boolean) => void;
   threadId?: string;
   clientSessionId?: string;
   turnKept?: () => Promise<boolean>;

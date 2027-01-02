@@ -3,9 +3,12 @@ import { el } from "../dom/dom.js";
 export const SERIES_TONES = ["1", "2", "3", "4", "5", "other"] as const;
 export type SeriesTone = (typeof SERIES_TONES)[number];
 
+export const SHADES = 5;
+
 export interface BarSeries {
   name: string;
   tone: SeriesTone;
+  shade?: number;
 }
 
 export interface BarColumn {
@@ -39,11 +42,13 @@ export function axisStep(top: number, least: number): number {
   }
 }
 
-export function seriesKey(tone: SeriesTone): HTMLElement {
-  const key = el("i", "ds-series-key");
-  key.dataset["tone"] = tone;
-  return key;
+function paint(piece: HTMLElement, { tone, shade = 0 }: Pick<BarSeries, "tone" | "shade">): HTMLElement {
+  piece.dataset["tone"] = tone;
+  if (shade > 0) piece.dataset["shade"] = String(Math.min(shade, SHADES - 1));
+  return piece;
 }
+
+export const seriesKey = (of: Pick<BarSeries, "tone" | "shade"> | null): HTMLElement => (of === null ? el("i", "ds-series-key") : paint(el("i", "ds-series-key"), of));
 
 const sum = (values: readonly number[]): number => values.reduce((a, b) => a + b, 0);
 
@@ -52,7 +57,7 @@ export function barChart({ label, series, columns, leastStep, format, formatTick
   const step = axisStep(top, leastStep);
   const steps = Math.max(1, Math.ceil(top / step - ROUNDING));
   const most = steps * step;
-  const stacked = series.map((s, i) => ({ ...s, i })).sort((a, b) => SERIES_TONES.indexOf(b.tone) - SERIES_TONES.indexOf(a.tone));
+  const stacked = series.map((s, i) => ({ ...s, i })).sort((a, b) => SERIES_TONES.indexOf(b.tone) - SERIES_TONES.indexOf(a.tone) || (b.shade ?? 0) - (a.shade ?? 0));
 
   const grid = el("div", "ds-bars-grid", Array.from({ length: steps + 1 }, (_, i) => {
     const line = el("i", undefined, [el("span", undefined, [formatTick(i * step, step)])]);
@@ -64,9 +69,8 @@ export function barChart({ label, series, columns, leastStep, format, formatTick
   const spent = (c: BarColumn) => series.flatMap((s, i) => ((c.values[i] ?? 0) > 0 ? [{ ...s, text: format(c.values[i] ?? 0) }] : []));
   const lastSpent = columns.findLastIndex((c) => sum(c.values) > 0);
   const bars = columns.map((c, at) => {
-    const stack = el("span", "ds-bars-stack", stacked.filter(({ i }) => (c.values[i] ?? 0) > 0).map(({ tone, i }) => {
-      const piece = el("b");
-      piece.dataset["tone"] = tone;
+    const stack = el("span", "ds-bars-stack", stacked.filter(({ i }) => (c.values[i] ?? 0) > 0).map(({ i, ...s }) => {
+      const piece = paint(el("b"), s);
       piece.style.flexGrow = String(((c.values[i] ?? 0) / sum(c.values)) * WHOLE);
       return piece;
     }));
@@ -95,7 +99,7 @@ export function barChart({ label, series, columns, leastStep, format, formatTick
     if (bar === null || c === undefined) return;
     tip.replaceChildren(
       el("div", "ds-bars-tip-head", [el("span", undefined, [c.title]), el("strong", undefined, [c.total])]),
-      ...spent(c).map((p) => el("div", undefined, [seriesKey(p.tone), el("span", undefined, [p.name]), el("strong", undefined, [p.text])])),
+      ...spent(c).map((p) => el("div", undefined, [seriesKey(p), el("span", undefined, [p.name]), el("strong", undefined, [p.text])])),
       ...(c.note === undefined ? [] : [el("small", undefined, [c.note])]),
     );
     const start = area.offsetLeft + bar.offsetLeft;

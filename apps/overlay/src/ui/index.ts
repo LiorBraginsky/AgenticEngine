@@ -9,7 +9,7 @@ export { actionList, type ActionList, type ActionListOptions, type ActionRow } f
 export { dimLine, type DimLine } from "./dim-line/dim-line.js";
 export { disclosure, type DisclosureOptions } from "./disclosure/disclosure.js";
 export { pressEnds, pressRow, pressWith, type PressRowOptions } from "./press-row/press-row.js";
-export { barChart, seriesKey, type BarChartOptions, type BarColumn, type BarSeries, type SeriesTone } from "./bar-chart/bar-chart.js";
+export { barChart, seriesKey, SHADES, type BarChartOptions, type BarColumn, type BarSeries, type SeriesTone } from "./bar-chart/bar-chart.js";
 export { jobBand, jobRow, type JobRowOptions } from "./job-band/job-band.js";
 export { letterMark } from "./letter-mark/letter-mark.js";
 export { longText, type LongText, type LongTextOptions } from "./long-text/long-text.js";

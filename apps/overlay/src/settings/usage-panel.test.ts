@@ -47,7 +47,7 @@ function page(answer: () => Response | Promise<Response>) {
     },
   });
   const words = (at: string): string[] => [...body.querySelectorAll(at)].map((n) => n.textContent);
-  const parts = (at: string): string[][] => [...body.querySelectorAll(at)].map((n) => [...n.children].map((c) => c.textContent).filter((t) => t !== ""));
+  const parts = (at: string): string[][] => [...body.querySelectorAll(at)].map((n) => [...n.children].filter((c) => !c.matches(".us-mark")).map((c) => c.textContent).filter((t) => t !== ""));
   return {
     panel, body, asked, read, words,
     pick: (value: string): void => body.querySelector<HTMLInputElement>(`input[value="${value}"]`)!.click(),
@@ -73,8 +73,8 @@ describe("what is not known", () => {
     await p.panel.refresh();
     p.pick("model");
     expect(p.bars()).toStrictEqual(["December 24: $1.50. big $1.50. plus 1 call with unknown cost"]);
-    expect(p.legend()).toStrictEqual([["big", "100%", "$1.50"], ["blind", "Cost unknown"], ["All", "$1.50"]]);
-    expect(p.words(".us-foot")[0]).toContain(" 1 call in this time has no known price and is not in the sum: blind. ");
+    expect(p.legend()).toStrictEqual([["big", "100%", "$1.50"], ["blind", "No price, not in the limit"], ["All", "$1.50"]]);
+    expect(p.words(".us-foot")[0]).toContain(" 1 call in this time has no known price and is not in the sum or in the limit: blind. ");
     p.pick("list");
     expect(p.words(".us-name small")).toStrictEqual(["Claude · 2 calls · 1,234 tokens · 30 from cache · 4 saved to cache", "Claude · 1 call · tokens unknown"]);
   });
@@ -122,6 +122,8 @@ test("the dearest comes first, one model from two places has two lines, and what
   expect(p.legend()).toStrictEqual([["Tasks", "32%", "$1.50"], ["Conversation", "63%", "$3.00"], ["Memory", "5%", "$0.25"], ["All", "$4.75"]]);
   p.pick("model");
   expect(p.legend()).toStrictEqual([["big, mine", "63%", "$3.00"], ["big, Claude", "37%", "$1.75"], ["small", "Free, on this Mac"], ["planned", "In your plan"], ["All", "$4.75"]]);
+  const marks = (): (string | undefined)[][] => [...p.body.querySelectorAll<HTMLElement>(".us-legend .us-mark")].map((n) => [n.querySelector<HTMLElement>(".ds-series-key")?.dataset["tone"], n.children[1]?.tagName.toLowerCase()]);
+  expect(marks()).toStrictEqual([["1", "svg"], ["2", "svg"], [undefined, "svg"], [undefined, "svg"]]);
   p.pick("service");
   expect(p.legend().map(([name]) => name)).toStrictEqual(["mine", "Claude", "On this Mac", sourceName(PLAN, sampleView().catalog), "All"]);
 });

@@ -76,21 +76,38 @@ describe("the parts", () => {
     }
   });
 
+  const colour = (p: { tone: string; shade: number }): string => `${p.tone}/${p.shade}`;
+  const colours = (s: ReturnType<typeof look>): Record<string, string> => Object.fromEntries(s.paid.map((p) => [p.name, colour(p)]));
+
   test("more than five models are the five that cost most and Other, which names the rest", () => {
     const rows = [1, 7, 3, 6, 2, 5, 4].map((usd) => row("2026-12-31", { model: `m${usd}`, usd }));
     const s = look(rows, "model", "month");
-    expect(s.paid.map((p) => [p.name, p.tone, p.sum.usd])).toStrictEqual([["m7", "1", 7], ["m6", "2", 6], ["m5", "3", 5], ["m4", "4", 4], ["m3", "5", 3], ["Other", "other", 3]]);
+    expect(s.paid.map((p) => [p.name, colour(p), p.sum.usd])).toStrictEqual([["m7", "1/0", 7], ["m6", "1/1", 6], ["m5", "1/2", 5], ["m4", "1/3", 4], ["m3", "1/4", 3], ["Other", "other/0", 3]]);
     expect([s.paid.at(-1)?.holds, at(s, "2026-12-31").at(-1)]).toStrictEqual([["m2", "m1"], 3]);
     expect(look(rows.slice(0, 5), "model", "month").paid.map((p) => p.name)).not.toContain("Other");
   });
 
-  test("a model keeps its colour when the time shown changes", () => {
-    const old = [row("2026-06-01", { model: "a", usd: 90 }), row("2026-06-01", { model: "b", usd: 50 })];
-    const now = [row("2026-12-31", { model: "b", usd: 1 }), row("2026-12-31", { model: "a", usd: 2 }), row("2026-12-31", { model: "c", usd: 3 })];
-    const tones = (span: SpendSpan): Record<string, string> => Object.fromEntries(look([...old, ...now], "model", span).paid.map((p) => [p.name, p.tone]));
-    expect([tones("year"), tones("month")]).toStrictEqual([{ a: "1", b: "2", c: "3" }, { c: "3", a: "1", b: "2" }]);
-    const many = Array.from({ length: 5 }, (_, i) => row("2026-06-01", { model: `old${i}`, usd: 100 }));
-    expect(look([...many, ...now], "model", "month").paid.map((p) => p.tone)).toStrictEqual(["1", "2", "3"]);
+  test("a company has one colour in both views, and its models are shades of it", () => {
+    const rows = [
+      row("2026-12-31", { provider: "north", model: "big", usd: 5 }), row("2026-12-31", { provider: "north", model: "small", usd: 1 }),
+      row("2026-12-31", { provider: "south", model: "other", usd: 3 }),
+    ];
+    expect([colours(look(rows, "model", "month")), colours(look(rows, "service", "month"))]).toStrictEqual([{ big: "1/0", other: "2/0", small: "1/1" }, { north: "1/0", south: "2/0" }]);
+  });
+
+  test("a company and a model keep their colour when the time shown changes, also with more companies than colours", () => {
+    const old = [row("2026-06-01", { provider: "a", model: "a1", usd: 90 }), row("2026-06-01", { provider: "b", model: "b1", usd: 50 })];
+    const now = [row("2026-12-31", { provider: "b", model: "b2", usd: 1 }), row("2026-12-31", { provider: "a", model: "a2", usd: 2 }), row("2026-12-31", { provider: "c", model: "c1", usd: 3 })];
+    const many = Array.from({ length: 5 }, (_, i) => row("2026-06-01", { provider: `old${i}`, model: `old${i}`, usd: 100 }));
+    for (const rows of [[...old, ...now], [...many, ...old, ...now]]) {
+      for (const by of ["model", "service"] as const) {
+        const [year, month] = [colours(look(rows, by, "year")), colours(look(rows, by, "month"))];
+        expect(Object.keys(month).length).toBeGreaterThan(2);
+        expect(Object.entries(month).filter(([name, c]) => year[name] !== undefined && year[name] !== c)).toEqual([]);
+      }
+    }
+    expect(colours(look([...old, ...now], "model", "month"))).toStrictEqual({ c1: "3/0", a2: "1/1", b2: "2/1" });
+    expect(Object.values(colours(look([...many, ...now], "service", "month"))).toSorted()).toStrictEqual(["other/1", "other/2", "other/3"]);
   });
 
   test("one model from two places is two models, told apart by the place", () => {

@@ -86,6 +86,7 @@ export function withCostRecording(
     ...(client.webSearch ? { webSearch: true } : {}),
     ...(client.taskRefusal ? { taskRefusal: client.taskRefusal } : {}),
     ...(client.taskPlan ? { taskPlan: client.taskPlan } : {}),
+    ...(client.thinkingChoice ? { thinkingChoice: client.thinkingChoice } : {}),
     async *stream(req, signal) {
       const started = now();
       let usage: ModelUsage = UNKNOWN_USAGE;

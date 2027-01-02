@@ -1,4 +1,4 @@
-import { createOpenAI, openai } from "@ai-sdk/openai";
+import { createOpenAI, openai, openaiModelCapabilities } from "@ai-sdk/openai";
 import { z } from "zod";
 import { forgetResolved, resolveSecret, type ResolveOpts } from "../../secrets/index.js";
 import type { ModelClient, ModelErrorKind, VendorModelList } from "../types.js";
@@ -8,6 +8,7 @@ import { limitError, type LimitRules } from "./limit-errors.js";
 import { listRefusal } from "./list-refusal.js";
 import { readItems } from "./read-list.js";
 import { withStallWatch, type StallWatchOptions } from "./stall-watch.js";
+import { deeperEfforts, EFFORTS, nearestEffort, type DeeperEfforts } from "./thinking.js";
 import { flatPrice, type VendorSearch } from "./web-search.js";
 
 export interface OpenAIClientOptions {
@@ -82,8 +83,15 @@ export const OPENAI_MODELS: VendorModelList = {
   },
 };
 
+// https://developers.openai.com/api/docs/guides/reasoning
+export function openAIEfforts(model: string): DeeperEfforts | "always_same" {
+  const known = openaiModelCapabilities(model) ?? openaiModelCapabilities(model.replace(DATED, ""));
+  const offered = known === undefined ? EFFORTS : (known.endpoints.responses?.capabilities.reasoning.efforts ?? []);
+  return deeperEfforts(offered, nearestEffort(offered, "low") ?? "low");
+}
+
 export function createOpenAIModelClient(opts: OpenAIClientOptions): ModelClient {
-  let cached: { key: string; provider: ReturnType<typeof createOpenAI> } | null = null;
+  let cached: { key: string; patience: number; provider: ReturnType<typeof createOpenAI> } | null = null;
 
   function resolveKey(): { ok: true; key: string } | { ok: false; detail: string } {
     if (opts.apiKey !== undefined) {
@@ -97,22 +105,24 @@ export function createOpenAIModelClient(opts: OpenAIClientOptions): ModelClient 
     ref: { provider: "openai", model: opts.model },
     capabilities: { tools: true, streaming: true, promptCaching: false },
     reasoning: "low",
+    deeper: async () => openAIEfforts(opts.model),
     providerOptions: { openai: { store: false } },
     classifyError: classifyOpenAIError,
     search: OPENAI_SEARCH,
     onKeyRefused: () => forgetResolved("OPENAI_API_KEY", opts.resolverOpts),
     ...(opts.maxRetries !== undefined ? { maxRetries: opts.maxRetries } : {}),
     ...(opts.timeoutMs !== undefined ? { timeoutMs: opts.timeoutMs } : {}),
-    model() {
+    model(patience) {
       const key = resolveKey();
       if (!key.ok) {
         console.error(`[openai-adapter] ${key.detail}`);
         return { ok: false, kind: "auth", detail: key.detail };
       }
-      if (!cached || cached.key !== key.key) {
+      if (!cached || cached.key !== key.key || cached.patience !== patience) {
         cached = {
           key: key.key,
-          provider: createOpenAI({ apiKey: key.key, baseURL: OPENAI_BASE_URL, fetch: withHttpStatusLog("openai", withStallWatch(opts.fetch, opts.stall)) }),
+          patience,
+          provider: createOpenAI({ apiKey: key.key, baseURL: OPENAI_BASE_URL, fetch: withHttpStatusLog("openai", withStallWatch(opts.fetch, opts.stall, patience)) }),
         };
       }
       return { ok: true, model: cached.provider.responses(opts.model) };

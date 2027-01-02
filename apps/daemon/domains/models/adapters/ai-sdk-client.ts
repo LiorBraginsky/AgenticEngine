@@ -14,9 +14,11 @@ import type {
   ModelRef,
   ModelRequest,
   ModelStopReason,
+  ModelThought,
   ModelToolDef,
   ModelUsage,
   TaskPlan,
+  VendorReplay,
 } from "../types.js";
 
 export type ProviderOptions = Record<string, Record<string, unknown>>;
@@ -37,12 +39,17 @@ export interface AiSdkVendor {
   deeper?: (signal?: AbortSignal) => Promise<DeeperEfforts | "always_same" | undefined>;
   effortOptions?: (effort: Effort) => ProviderOptions;
   replayToolCallMetadata?: boolean;
+  messageThought?(metadata: unknown): ProviderOptions | undefined;
   outputHeadroomTokens?: number;
   chargedUsd?(rawUsage: unknown): number | null | undefined;
   search?: VendorSearch;
   taskRefusal?: string;
   taskPlan?: TaskPlan;
 }
+
+globalThis.AI_SDK_LOG_WARNINGS = ({ warnings }) => {
+  for (const w of warnings) console.warn(`[llm] AI SDK warning: ${w.type}${"feature" in w ? ` ${w.feature}` : ""}`);
+};
 
 export const DEFAULT_REQUEST_TIMEOUT_MS = 600_000;
 const TIMEOUT_DETAIL = "provider timed out";
@@ -78,23 +85,42 @@ export function kindForStatus(status: number | undefined): ModelErrorKind | unde
   return undefined;
 }
 
-function toAiMessages(messages: ModelMessage[], replay: boolean): AiMessage[] {
+const thoughtPart = (t: ModelThought) => ({ type: "reasoning" as const, text: t.text, ...(t.replay ? { providerOptions: t.replay as ProviderOptions as never } : {}) });
+
+const thoughtParts = (thoughts: readonly ModelThought[], afterCalls: number) => thoughts.filter((t) => t.afterCalls === afterCalls).map(thoughtPart);
+
+function wordsAndThoughts(content: string, thoughts: readonly ModelThought[]) {
+  const words = (from: number, to?: number) => {
+    const text = content.slice(from, to);
+    return text === "" || (to !== undefined && text.trim() === "") ? [] : [{ type: "text" as const, text }];
+  };
+  const among = thoughts.filter((t) => t.afterCalls === 0);
+  return [...among.flatMap((t, i) => [...words(among[i - 1]?.afterChars ?? 0, t.afterChars), thoughtPart(t)]), ...words(among.at(-1)?.afterChars ?? 0)];
+}
+
+function toAiMessages(messages: ModelMessage[], replay: boolean, thoughtsOnMessage: boolean): AiMessage[] {
   return messages.map((m): AiMessage => {
     if (m.role === "user") return { role: "user", content: m.content };
     if (m.role === "assistant") {
       if (!m.toolCalls?.length) return { role: "assistant", content: m.content };
+      const thoughts = thoughtsOnMessage ? [] : (m.thoughts ?? []);
+      const whole = thoughtsOnMessage ? m.thoughts?.[0]?.replay : undefined;
       return {
         role: "assistant",
         content: [
-          ...(m.content ? [{ type: "text" as const, text: m.content }] : []),
-          ...m.toolCalls.map((c) => ({
-            type: "tool-call" as const,
-            toolCallId: c.id,
-            toolName: c.name,
-            input: c.input,
-            ...(replay && c.replay ? { providerOptions: c.replay as ProviderOptions as never } : {}),
-          })),
+          ...wordsAndThoughts(m.content, thoughts),
+          ...m.toolCalls.flatMap((c, i) => [
+            {
+              type: "tool-call" as const,
+              toolCallId: c.id,
+              toolName: c.name,
+              input: c.input,
+              ...(replay && c.replay ? { providerOptions: c.replay as ProviderOptions as never } : {}),
+            },
+            ...thoughtParts(thoughts, i + 1),
+          ]),
         ],
+        ...(whole ? { providerOptions: whole as ProviderOptions as never } : {}),
       };
     }
     return {
@@ -135,6 +161,9 @@ function toUsage(u: LanguageModelUsage): ModelUsage {
   };
 }
 
+const replayOf = (part: { providerMetadata?: unknown }): Pick<ModelThought, "replay"> =>
+  part.providerMetadata ? { replay: part.providerMetadata as VendorReplay } : {};
+
 function classify(vendor: AiSdkVendor, err: unknown): { kind: ModelErrorKind; detail: string } {
   const stall = findStallError(err);
   if (stall) return { kind: "unavailable", detail: stall.message };
@@ -152,6 +181,14 @@ interface Deeper {
 }
 
 const levelsRefused = new Set<string>();
+const thoughtsRefused = new WeakSet<ModelThought>();
+
+const thoughtsIn = (req: ModelRequest): ModelThought[] => req.messages.flatMap((m) => (m.role === "assistant" ? (m.thoughts ?? []) : []));
+
+const withThoughts = (req: ModelRequest, keep: (thought: ModelThought) => boolean): ModelRequest => ({
+  ...req,
+  messages: req.messages.map((m) => (m.role === "assistant" && m.thoughts ? { ...m, thoughts: m.thoughts.filter(keep) } : m)),
+});
 
 export function createAiSdkClient(vendor: AiSdkVendor): ModelClient {
   const { deeper } = vendor;
@@ -179,23 +216,34 @@ export function createAiSdkClient(vendor: AiSdkVendor): ModelClient {
       : {}),
     async *stream(req: ModelRequest, signal?: AbortSignal): AsyncIterable<ModelEvent> {
       const asked = await deeperFor(req, signal);
+      const plain = withThoughts(req, () => false);
       if (asked === undefined) {
-        yield* streamOnce(vendor, req, signal);
+        yield* streamOnce(vendor, plain, signal);
         return;
       }
-      let begun = false;
-      for await (const ev of streamOnce(vendor, req, signal, asked)) {
-        if (begun || asked.hasThought || ev.type !== "error" || (ev.kind !== "bad_request" && ev.kind !== "too_long")) {
+      const thinking = withThoughts(req, (t) => !thoughtsRefused.has(t));
+      const thoughts = thoughtsIn(thinking);
+      const attempts: { req: ModelRequest; asked?: Deeper; refused?: (why: ModelErrorKind) => void }[] = [
+        ...(thoughts.length > 0 ? [{ req: thinking, asked, refused: () => thoughts.forEach((t) => thoughtsRefused.add(t)) }] : []),
+        { req: plain, asked, refused: (why) => void (why === "bad_request" && levelsRefused.add(modelKey)) },
+        { req: plain },
+      ];
+      let failed: { kind: ModelErrorKind; refused: (why: ModelErrorKind) => void } | undefined;
+      for (const attempt of attempts) {
+        let begun = false;
+        let again = false;
+        for await (const ev of streamOnce(vendor, attempt.req, signal, attempt.asked)) {
+          const refusal = ev.type === "error" && (ev.kind === "bad_request" || ev.kind === "too_long") ? ev.kind : undefined;
+          if (!begun && !asked.hasThought && attempt.refused && refusal) {
+            failed = { kind: refusal, refused: attempt.refused };
+            again = true;
+            break;
+          }
+          if (!begun && ev.type !== "error") failed?.refused(failed.kind);
           begun = true;
           yield ev;
-          continue;
         }
-        for await (const again of streamOnce(vendor, req, signal)) {
-          if (!begun && ev.kind === "bad_request" && again.type !== "error") levelsRefused.add(modelKey);
-          begun = true;
-          yield again;
-        }
-        return;
+        if (!again) return;
       }
     },
   };
@@ -214,7 +262,7 @@ async function* streamOnce(vendor: AiSdkVendor, req: ModelRequest, signal: Abort
     return;
   }
   const cache = vendor.cacheOptions;
-  const messages = toAiMessages(req.messages, vendor.replayToolCallMetadata === true);
+  const messages = toAiMessages(req.messages, vendor.replayToolCallMetadata === true, vendor.messageThought !== undefined);
   const deadline = AbortSignal.timeout((vendor.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS) * patience);
   const forcedFinal = req.toolChoice === "none";
   const sendTools = !search && (req.tools?.length ?? 0) > 0 && !(forcedFinal && vendor.forcedFinal === "drop_tools");
@@ -237,7 +285,9 @@ async function* streamOnce(vendor: AiSdkVendor, req: ModelRequest, signal: Abort
       ...(providerOptions ? { providerOptions: providerOptions as never } : {}),
     });
     let violatedNone = false;
-    let toolCallSeen = false;
+    let callsSeen = 0;
+    let chars = 0;
+    const thinking = new Map<string, ModelThought>();
     let textSoFar = false;
     let newTextBlock = false;
     let chargedUsd: number | null | undefined;
@@ -249,14 +299,28 @@ async function* streamOnce(vendor: AiSdkVendor, req: ModelRequest, signal: Abort
     for await (const part of result.fullStream) {
       switch (part.type) {
         case "reasoning-start":
-          if (asked) asked.hasThought = true;
+          if (!asked) break;
+          asked.hasThought = true;
+          thinking.set(part.id, { text: "", afterChars: chars, afterCalls: callsSeen, ...replayOf(part) });
           break;
+        case "reasoning-delta": {
+          const thought = thinking.get(part.id);
+          if (thought) Object.assign(thought, { text: thought.text + part.text }, replayOf(part));
+          break;
+        }
+        case "reasoning-end": {
+          const thought = thinking.get(part.id);
+          thinking.delete(part.id);
+          if (thought && !vendor.messageThought) yield { type: "thought", thought: { ...thought, ...replayOf(part) } };
+          break;
+        }
         case "text-start":
           if (!search) newTextBlock = textSoFar;
           break;
         case "text-delta":
           if (!part.text) break;
           if (newTextBlock) yield { type: "text", delta: "\n\n" };
+          chars += (newTextBlock ? 2 : 0) + part.text.length;
           newTextBlock = false;
           textSoFar = true;
           yield { type: "text", delta: part.text };
@@ -282,7 +346,7 @@ async function* streamOnce(vendor: AiSdkVendor, req: ModelRequest, signal: Abort
         case "tool-call":
           if (search) break;
           if (!sendTools && part.dynamic === true && part.invalid === true) break;
-          toolCallSeen = true;
+          callsSeen++;
           yield {
             type: "tool_call",
             call: {
@@ -305,6 +369,10 @@ async function* streamOnce(vendor: AiSdkVendor, req: ModelRequest, signal: Abort
         case "finish-step":
           reported = part.usage.raw !== undefined;
           chargedUsd = vendor.chargedUsd?.(part.usage.raw);
+          if (asked) {
+            const replay = vendor.messageThought?.(part.providerMetadata);
+            if (replay) yield { type: "thought", thought: { text: "", afterChars: 0, afterCalls: 0, replay } };
+          }
           if (!search) break;
           report = search.report({ usage: part.usage.raw, metadata: part.providerMetadata, toolResults: searchResults });
           for (const found of report.sources ?? []) {
@@ -323,7 +391,7 @@ async function* streamOnce(vendor: AiSdkVendor, req: ModelRequest, signal: Abort
             stopReason:
               search?.pausedReason !== undefined && part.rawFinishReason === search.pausedReason
                 ? "other"
-                : violatedNone || (toolCallSeen && part.finishReason === "stop")
+                : violatedNone || (callsSeen > 0 && part.finishReason === "stop")
                   ? "tool_use"
                   : toStopReason(part.finishReason),
             usage: {

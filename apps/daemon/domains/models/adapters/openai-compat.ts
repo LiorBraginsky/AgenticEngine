@@ -3,7 +3,7 @@ import { z } from "zod";
 import { forgetResolved, resolveSecret, type ApiKeyName, type ResolveOpts } from "../../secrets/index.js";
 import type { EndpointConfig, EndpointProfile } from "../config.js";
 import type { ModelClient, ModelErrorKind, ModelRef } from "../types.js";
-import { STATUS_DETAIL, createAiSdkClient, errorStatus, isConnectionFailure, kindForStatus, type AiSdkVendor } from "./ai-sdk-client.js";
+import { STATUS_DETAIL, createAiSdkClient, errorStatus, isConnectionFailure, kindForStatus, type AiSdkVendor, type ProviderOptions } from "./ai-sdk-client.js";
 import { stripTaggedBlocks } from "./strip-tagged-blocks.js";
 import { withHttpStatusLog } from "./http-status-log.js";
 import { limitError, type LimitRules } from "./limit-errors.js";
@@ -71,12 +71,36 @@ const UrlCitation = z.object({ type: z.literal("url_citation"), url_citation: z.
 const SearchUsage = z.object({ server_tool_use_details: z.object({ web_search_requests: z.number().int().nonnegative() }) });
 const FoundSources = z.object({ webSearch: z.object({ sources: z.array(z.object({ url: z.string(), title: z.string().optional() })) }) });
 
-const openRouterSources: MetadataExtractor = {
+const ReasoningChunk = z.object({ choices: z.array(z.object({ delta: z.object({ reasoning_details: z.array(z.object({ type: z.string() }).passthrough()) }) })) });
+type ReasoningDetail = Record<string, unknown> & { type: string };
+const FoundReasoning = z.object({ openRouterReasoning: z.object({ details: z.array(z.record(z.string(), z.unknown())) }) });
+
+function addDetail(details: ReasoningDetail[], next: ReasoningDetail): void {
+  const last = details.at(-1);
+  const grows = next.type === "reasoning.text" ? "text" : next.type === "reasoning.summary" ? "summary" : undefined;
+  if (last === undefined || grows === undefined || last.type !== next.type || last["index"] !== next["index"]) {
+    details.push({ ...next });
+    return;
+  }
+  const given = Object.fromEntries(Object.entries(next).filter(([, value]) => value !== null && value !== undefined));
+  Object.assign(last, given, { [grows]: `${String(last[grows] ?? "")}${String(next[grows] ?? "")}` });
+}
+
+// https://openrouter.ai/docs/guides/best-practices/reasoning-tokens#preserving-reasoning
+function openRouterThought(metadata: unknown): ProviderOptions | undefined {
+  const found = FoundReasoning.safeParse(metadata);
+  return found.success ? { openaiCompatible: { reasoning_details: found.data.openRouterReasoning.details } } : undefined;
+}
+
+const openRouterExtras: MetadataExtractor = {
   extractMetadata: async () => undefined,
   createStreamExtractor() {
     const sources: Array<{ url: string; title?: string }> = [];
+    const details: ReasoningDetail[] = [];
     return {
       processChunk(chunk) {
+        const thought = ReasoningChunk.safeParse(chunk);
+        for (const detail of thought.success ? thought.data.choices.flatMap((c) => c.delta.reasoning_details) : []) addDetail(details, detail);
         const parsed = CitationChunk.safeParse(chunk);
         for (const annotation of parsed.success ? parsed.data.choices.flatMap((c) => c.delta.annotations) : []) {
           const citation = UrlCitation.safeParse(annotation);
@@ -85,7 +109,10 @@ const openRouterSources: MetadataExtractor = {
           sources.push({ url, ...(title ? { title } : {}) });
         }
       },
-      buildMetadata: () => (sources.length > 0 ? { webSearch: { sources } } : undefined),
+      buildMetadata: () =>
+        sources.length + details.length === 0
+          ? undefined
+          : { ...(sources.length > 0 ? { webSearch: { sources } } : {}), ...(details.length > 0 ? { openRouterReasoning: { details: details as never } } : {}) },
     };
   },
 };
@@ -185,7 +212,7 @@ export function createOpenAICompatModelClient(opts: OpenAICompatClientOptions): 
     ...(openRouter
       ? { deeper: (stop) => openRouterEfforts({ model: opts.ref.model, url: `${endpoint.baseUrl}/models`, fetch: opts.fetch ?? globalThis.fetch, stop }) }
       : {}),
-    ...(openRouter ? { chargedUsd: chargedByOpenRouter } : {}),
+    ...(openRouter ? { chargedUsd: chargedByOpenRouter, messageThought: openRouterThought } : {}),
     ...(openRouter && SEARCH_TERMS_ALLOW.test(opts.ref.model) ? { search: openRouterSearch(optionsKey) } : {}),
     ...(openRouter && ALWAYS_SEARCHES.test(opts.ref.model) ? { taskRefusal: ONLINE_REFUSED } : {}),
     onKeyRefused: () => {
@@ -207,7 +234,7 @@ export function createOpenAICompatModelClient(opts: OpenAICompatClientOptions): 
             name: providerName,
             baseURL: endpoint.baseUrl,
             includeUsage: true,
-            ...(openRouter ? { metadataExtractor: openRouterSources } : {}),
+            ...(openRouter ? { metadataExtractor: openRouterExtras } : {}),
             ...(key.key ? { apiKey: key.key } : {}),
             fetch: withHttpStatusLog(providerName, withStallWatch(opts.fetch, stallLimitsFor(endpoint, opts.stall), patience)),
           }),

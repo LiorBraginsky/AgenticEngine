@@ -73,6 +73,11 @@ test("the model in use comes first when it is none of the suggested ones", () =>
   expect(host!.querySelector<HTMLElement>('.ml-row[aria-checked="true"]')!.dataset["model"]).toBe("m/5");
 });
 
+test("the good first choice is the same model when it is the one in use", () => {
+  show({ models: long, suggested: ["m/2", "m/3"], selected: "m/2", inUse: "m/2" });
+  expect([...host!.querySelectorAll<HTMLElement>(".ml-row")].filter((r) => r.textContent?.includes("Good first choice")).map((r) => r.dataset["model"])).toEqual(["m/2"]);
+});
+
 test("a short list is only its rows; arrows move the pick, with one tab stop", () => {
   const picks: string[] = [];
   const { at, groups } = show({ models: long.slice(0, 3), suggested: ["m/0", "m/1", "m/2"], onChange: (id) => picks.push(id) });

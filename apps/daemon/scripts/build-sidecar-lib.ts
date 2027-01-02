@@ -1,5 +1,5 @@
-import { join, relative } from "node:path";
-import { listFolder, readText } from "@agentic/kernel";
+import { basename, dirname, join, relative } from "node:path";
+import { ensureDir, listFolder, pathExists, readText, removeFolder, writeFileAtomic } from "@agentic/kernel";
 import { z } from "zod";
 import releaseJson from "./model-server-release.json";
 
@@ -112,4 +112,30 @@ export function filesWithBuildPaths(app: string, { home, repo }: BuildPlace): st
     })
     .map((file) => relative(app, file))
     .sort();
+}
+
+const LICENCE_FILE = /licen[cs]e|^(?:notice|credits)(?:\.|$)/i;
+const WITH_LICENCES = ["apps/overlay/src", "packages/voice-worker"];
+export const LICENCES_DIR = "target/licenses";
+export const LICENCES_IN_APP = "Contents/Resources/licenses";
+
+export function licenceFiles(repo: string): string[] {
+  const inside = WITH_LICENCES.flatMap((dir) => filesUnder(join(repo, dir))).filter((file) => LICENCE_FILE.test(basename(file)) && !/\.(?:ts|css)$/.test(file));
+  return ["LICENSE", "NOTICE", ...inside.map((file) => relative(repo, file)).sort()];
+}
+
+export function gatherLicences(repo: string, srcTauri: string): void {
+  const to = join(srcTauri, LICENCES_DIR);
+  removeFolder(to);
+  for (const file of licenceFiles(repo)) {
+    ensureDir(dirname(join(to, file)));
+    writeFileAtomic(join(to, file), readText(join(repo, file)), { mode: 0o644, temp: "fixed" });
+  }
+}
+
+export function licencesMissingIn(app: string, repo: string): string[] {
+  return licenceFiles(repo).filter((file) => {
+    const carried = join(app, LICENCES_IN_APP, file);
+    return !pathExists(carried) || readText(carried) !== readText(join(repo, file));
+  });
 }

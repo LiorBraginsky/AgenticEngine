@@ -115,11 +115,13 @@ test("arrow keys move between the looks both ways", () => {
   const press = (mode: string, key: string): void => {
     choice(host, mode).dispatchEvent(new window.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
   };
-  press("orb", "ArrowRight");
+  press("orb", "ArrowLeft");
   expect(choice(host, "voice-only").getAttribute("aria-checked")).toBe("true");
   expect([choice(host, "orb").tabIndex, choice(host, "voice-only").tabIndex]).toEqual([-1, 0]);
-  press("voice-only", "ArrowLeft");
+  press("voice-only", "ArrowRight");
   expect(choice(host, "orb").getAttribute("aria-checked")).toBe("true");
-  expect(picks.map((p) => p.mode)).toEqual(["voice-only", "orb"]);
+  press("orb", "ArrowRight");
+  expect(host.textContent).toContain("A small forest light that keeps you company.");
+  expect(picks.map((p) => [p.mode, p.character].join())).toEqual(["voice-only,ember", "orb,ember", "orb,spirit"]);
   handle.destroy();
 });

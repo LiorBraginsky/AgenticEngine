@@ -19,6 +19,7 @@ export { chip, type ChipOptions } from "./chip/chip.js";
 export { notification, NOTIFICATION_MS, type NotificationOptions } from "./notification/notification.js";
 export { badge, type BadgeOptions } from "./badge/badge.js";
 export { shortcutTile, type ShortcutTile, type ShortcutTileOptions } from "./shortcut-tile/shortcut-tile.js";
+export { pictureList, type PictureListItem, type PictureList, type PictureListOptions } from "./picture-list/picture-list.js";
 export { palettePicture } from "./palette-picture/palette-picture.js";
 export { tooltip, type TooltipOptions, type TooltipPoint } from "./tooltip/tooltip.js";
 export { ask, type AskOptions } from "./ask/ask.js";

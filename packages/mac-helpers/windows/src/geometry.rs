@@ -128,6 +128,10 @@ pub fn is_blank(text: &str) -> bool {
     text.chars().all(|c| c.is_whitespace() || is_hidden(c) || c == '\u{fffc}')
 }
 
+pub fn letters(text: &str) -> String {
+    text.chars().filter(|c| !c.is_whitespace() && !is_hidden(*c) && *c != '\u{fffc}').collect()
+}
+
 pub fn shortened(text: &str, max: usize) -> String {
     let text = text.trim();
     match text.char_indices().nth(max) {

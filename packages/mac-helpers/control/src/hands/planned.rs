@@ -66,7 +66,7 @@ impl Hands {
                 Ok(nodes) => {
                     this.same_page = Some(true);
                     self.left = Some(Left { reading: begun.reading, nodes });
-                    return Ok((*what).to_string());
+                    return Ok(format!("{what}{}", std::mem::take(&mut this.replaced)));
                 }
                 Err(why) => {
                     this.stopped = Some(why);

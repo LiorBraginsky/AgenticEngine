@@ -29,7 +29,13 @@
 .presence-orb { position: absolute; inset: 0; }
 .presence-orb-gl { position: absolute; inset: -30%; width: 160%; height: 160%; pointer-events: none; }
 .presence-orb-still { position: absolute; inset: -30%; background: center / contain no-repeat; pointer-events: none; }
-.presence-orb.has-gl .presence-orb-still { display: none; }
+.presence-character-still { position: absolute; inset: -30%; width: 160%; height: 160%; object-fit: contain; pointer-events: none; }
+.presence-orb.has-gl :is(.presence-orb-still, .presence-character-still) { display: none; }
+
+.presence-portrait { display: flex; }
+.presence-portrait .presence { --p-size: 34px; }
+.presence-voice { display: flex; align-items: center; gap: 3px; zoom: var(--p-voice, 1); }
+.presence-voice i { width: 3px; border-radius: var(--ds-radius-pill); background: var(--ds-text-2); }
 
 .presence[data-state="idle"] .presence-orb-still { background-image: url("./orb-stills/idle-dark.webp"); }
 .presence[data-state="listening"] .presence-orb-still { background-image: url("./orb-stills/listening-dark.webp"); }

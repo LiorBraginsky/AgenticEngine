@@ -98,7 +98,7 @@ test("the model gets one tool for several steps, made of the tools that can be s
   expect(maxItems).toBe(8);
   expect(items.required).toEqual(["tool", "app", "name", "element"]);
   expect(items.properties.tool.enum).toEqual(["press", "press_final", "press_enter", "press_enter_final", "type_text", "scroll"]);
-  expect(Object.keys(items.properties).sort()).toEqual(["app", "direction", "element", "name", "pages", "replace", "take", "text", "tool"]);
+  expect(Object.keys(items.properties).sort()).toEqual(["app", "at_end", "direction", "element", "name", "old_text", "pages", "replace", "take", "text", "tool"]);
   expect(tool?.description).toContain("Only the last step may be press_final, press_enter, press_enter_final, scroll.");
   expect(manager.view(store.list()[0]!).tools.map((t) => t.name)).not.toContain("do_steps");
   store.update(id(), { tools: { press: "off", type_text: "off" } });
@@ -200,7 +200,7 @@ test("a press in the middle that needs a second look gets it, and the plan goes 
 test("Stop, new words and the beginning of speech stop a plan between two steps", async () => {
   const { work } = manager.approvals;
   for (const [interrupt, told] of [
-    [() => work.end(), "said something new"],
+    [() => work.end(), "The work was stopped"],
     [() => work.userSpoke(), "said something new"],
     [() => work.speechBegan(), "begun to say something"],
   ] as const) {

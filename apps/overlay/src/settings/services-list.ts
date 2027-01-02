@@ -47,6 +47,8 @@ export function createServicesList({ known, hasServices, troubleOf, mac, open }:
   const connect = setting("connect", button(nameOf("connect"), { kind: "link", className: "link", onClick: () => open("connect"), attrs: { name: "connect", "data-action": "connect" } }));
   const body = h("div", { className: "card-body" });
   const box = setting("services", h("section", { className: "card", attrs: { "data-section": "services" } }, [heading(nameOf("services"), connect), body]));
+  const here = h("section", { className: "card", attrs: { "aria-label": nameOf("mac-models") } });
+  const both = h("div", { className: "card-stack" }, [box, here]);
   let view: SettingsView | undefined;
   let shown = "";
 
@@ -73,15 +75,15 @@ export function createServicesList({ known, hasServices, troubleOf, mac, open }:
         id: row.id, service: row, sub, isProblem,
         onClick: () => open("service", serviceItem(v, row.id, serviceIn(known(v), row.id))),
       })),
-      setting("mac-models", local),
     ]);
+    refill(here, [h("div", { className: "card-body" }, [setting("mac-models", local)])]);
   }
 
   return {
     draw(next) {
       view = next;
       draw(next);
-      return box;
+      return both;
     },
     refresh() {
       if (view !== undefined) draw(view);

@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { TasksReply, TaskViewReply, type TaskRow } from "@agentic/contracts";
+import { TasksReply, TaskViewReply, type TaskRow, type ThinkingLevel } from "@agentic/contracts";
 import { daemonEnv } from "../../../test-setup/daemon-env.js";
 import { ConnectorManager, ConnectorStore, createMemoryConnectorSecrets } from "../domains/connectors/index.js";
 import type { ModelClient, ModelEvent, ModelRequest } from "../domains/models/index.js";
@@ -39,7 +39,7 @@ function reply(req: ModelRequest, first: { name: string; input: unknown }): Mode
     : call("task_start", { title: "Compare", brief: "Compare two note apps." });
 }
 
-async function engine(set: { onPlan: boolean; first?: { name: string; input: unknown }; connector?: boolean }) {
+async function engine(set: { onPlan: boolean; first?: { name: string; input: unknown }; connector?: boolean; thinking?: ThinkingLevel }) {
   const dataDir = mkdtempSync(join(tmpdir(), "tasks-daemon-"));
   cleanups.push(() => rmSync(dataDir, { recursive: true, force: true }));
   const dataDirBefore = process.env["AGENTIC_DATA_DIR"];
@@ -50,6 +50,7 @@ async function engine(set: { onPlan: boolean; first?: { name: string; input: unk
   });
   const token = seedTestToken(dataDir);
   const settings = new SettingsStore(dataDir);
+  if (set.thinking) settings.save({ ...settings.get(), tasks: { ...settings.get().tasks, thinking: set.thinking } });
   const ai = { onPlan: set.onPlan, requests: [] as ModelRequest[], first: (set.first ?? SEARCH) as { name: string; input: unknown } };
   const brainModel: ModelClient = {
     ref: { provider: "fake", model: "m" },
@@ -139,4 +140,12 @@ test("a search by date finds the task that ended that day", async () => {
   const found = (): string | undefined => ai.requests.map((r) => JSON.stringify(r.messages.at(-1))).find((m) => m.includes("background task: done"));
   for (const end = Date.now() + 5_000; found() === undefined; await Bun.sleep(5)) if (Date.now() > end) throw new Error("the search did not find the task");
   expect(found()).toContain("Compare");
+}, 20_000);
+
+test("the strength chosen in Settings goes with every step of a task, and with nothing else Engine asks a model", async () => {
+  const { ai, rowWhen } = await engine({ onPlan: false, thinking: "careful" });
+  await rowWhen("done");
+  const levels = (ofTask: boolean) => new Set(ai.requests.filter((r) => isTask(r) === ofTask).map((r) => r.thinking));
+  expect([levels(true), levels(false)]).toStrictEqual([new Set(["careful"]), new Set([undefined])]);
+  expect(ai.requests.some((r) => r.webSearch)).toBe(true);
 }, 20_000);

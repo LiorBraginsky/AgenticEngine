@@ -77,7 +77,7 @@ export const TaskRow = z.object({
 });
 export type TaskRow = z.infer<typeof TaskRow>;
 
-export const TasksReply = z.object({ mode: z.enum(TASK_MODES), tasks: z.array(TaskRow) });
+export const TasksReply = z.object({ mode: z.enum(TASK_MODES), tasks: z.array(TaskRow), thinkSame: z.array(z.string()).optional() });
 export type TasksReply = z.infer<typeof TasksReply>;
 
 export const TaskStepLine = z.object({

@@ -147,6 +147,7 @@ export function startDaemon(
     rules: () => ruleBook.text(),
     mode: () => settingsStore.get().tasks.mode,
     saveMode: (mode) => settingsStore.save({ ...settingsStore.get(), tasks: { ...settingsStore.get().tasks, mode } }).ok,
+    thinking: () => settingsStore.get().tasks.thinking,
     model: (modelRef, taskId) => {
       try {
         const asked = envWithBrain(env, modelRef);

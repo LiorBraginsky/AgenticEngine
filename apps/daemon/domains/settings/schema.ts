@@ -1,4 +1,4 @@
-import { DEFAULT_STT, MAX_MY_MODELS } from "@agentic/contracts";
+import { DEFAULT_STT, MAX_MY_MODELS, THINKING_LEVELS } from "@agentic/contracts";
 import { z } from "zod";
 import { DEFAULT_ROLE_MODELS, parseBaseUrl, parseModelRef, ENDPOINT_PROFILES } from "../models/index.js";
 import { COMPAT_ENDPOINT_NAME } from "../secrets/index.js";
@@ -247,7 +247,7 @@ export const EngineSettingsSchema = z
       })
       .default({}),
     tasks: z
-      .object({ mode: z.enum(["manual", "auto", "bypass"]).catch("manual").default("auto") })
+      .object({ mode: z.enum(["manual", "auto", "bypass"]).catch("manual").default("auto"), thinking: z.enum(THINKING_LEVELS).optional().catch(undefined) })
       .catch({ mode: "manual" })
       .default({}),
     seeScreen: z.boolean().catch(false).optional(),

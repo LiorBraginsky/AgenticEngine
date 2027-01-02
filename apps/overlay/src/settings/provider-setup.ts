@@ -46,7 +46,7 @@ export interface SetupOption {
 export type SetupWay = Omit<SetupOption, "logo" | "ways">;
 
 const OPTION_TEXT: Record<string, { name: string; note: string }> = {
-  local: { name: "On this Mac", note: "Free · private" },
+  local: { name: "Local", note: "Free · private" },
   chatgpt: { name: "ChatGPT", note: "Subscription or API key" },
   anthropic: { name: "Claude", note: "API key" },
   custom: { name: "Other…", note: "Any OpenAI-compatible server" },
@@ -435,7 +435,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
       r.reason === "unreachable"
         ? "Ollama is not running. Install it from ollama.com, open it, then check again."
         : r.reason === "not_loopback" || r.reason === "unknown_endpoint"
-          ? `The "${LOCAL_ENDPOINT}" server is missing or not on this Mac. Fix its address in Models → Services, or add it in Models → Connect a service.`
+          ? `The "${LOCAL_ENDPOINT}" server is missing or not on this Mac. Fix its address in Models → Local, or add it in Models → Connect a service.`
           : r.reason === "bad_reply"
             ? "Something answered on Ollama's port, but not like Ollama."
             : "Engine unreachable — is it running?",
@@ -495,7 +495,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
 
   function doneScreen(r: SetupResult): Node[] {
     const model = r.brain?.replace(/^openai-compat:/, "").replace(/@[^@]*$/, "") ?? "";
-    const what = r.choice === "local" ? `On this Mac: ${model}` : r.choice === CUSTOM_ENDPOINT ? `${model} on your server` : labelOf(r.choice);
+    const what = r.choice === "local" ? `Local: ${model}` : r.choice === CUSTOM_ENDPOINT ? `${model} on your server` : labelOf(r.choice);
     return [
       h("p", { className: "vm-ok", attrs: { "data-note": "done" }, text: `✓ Engine thinks with ${what}.` }),
       r.restartRequired

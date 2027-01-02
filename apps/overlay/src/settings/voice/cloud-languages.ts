@@ -37,7 +37,7 @@ export function cloudLanguages(s: Screen): HTMLElement[] {
       content: () => ({
         groups: [
           { name: label, rows: [{ id: "service", label: name, note: goes, lead: "wave", ...inUse(!isLocal), pick: pick(null) }] },
-          { name: "On this Mac", rows: locals() },
+          { name: "Local", rows: locals() },
         ],
       }),
     });

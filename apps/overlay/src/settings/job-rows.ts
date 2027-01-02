@@ -125,7 +125,7 @@ const isOnMac = ({ models }: Known, id: string): boolean => ["here", "builtin"].
 
 function noteOf({ models }: Known, id: string): string {
   const load = loadOf(models, { ids: [id] });
-  return loadNote(load) || "On this Mac";
+  return loadNote(load) || "Local";
 }
 
 function languageRow(k: Known, l: VoiceLanguage, speaker: VoiceServiceView): JobRow {

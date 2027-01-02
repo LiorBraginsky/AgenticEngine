@@ -364,7 +364,7 @@ export function pickPage(stage: Stage): (s: Screen) => (Node | null)[] {
       setting(SIDES[stage].setting, h("div", { className: "v-page" }, [
         voiceOff(s),
         modelsProblem(s, () => modelsHere(s, stage).map((m) => m.id)),
-        block("On this Mac", [onThisMac(s, stage), missing(s, stage), h("div", { className: "v-more" }, [getMore(s, stage)])]),
+        block("Local", [onThisMac(s, stage), missing(s, stage), h("div", { className: "v-more" }, [getMore(s, stage)])]),
         ...(stage === "tts" ? [voiceSound(s), findVoice(s)] : []),
         ...services,
       ])),

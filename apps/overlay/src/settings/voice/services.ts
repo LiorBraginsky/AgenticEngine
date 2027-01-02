@@ -24,7 +24,7 @@ export function services(s: Screen): HTMLElement {
     ...gone.map((id) => ({ id, label: id, page: pageIdOf(s.view, { id }), problem: "Not in this Engine version" })),
   ];
   const connect = setting("connect", button(nameOf("connect"), { kind: "link", onClick: () => s.openConnect(), attrs: { name: "connect-service" } }));
-  return setting("voice-setup", block("Services", rows.length === 0
+  return setting("voice-setup", block("Cloud services", rows.length === 0
     ? [h("p", { className: "hint", text: "No service is connected yet." })]
     : rows.map(({ id, label, page, problem, does = "", isOwn = false }) => pressRow({
       title: label, sub: problem === "" ? does : status(problem, "warn"), look: "door", lead: icon(isOwn ? "plug" : "wave", ROW_MARK),

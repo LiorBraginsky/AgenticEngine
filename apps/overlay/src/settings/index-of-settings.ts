@@ -70,9 +70,9 @@ export const SETTINGS = [
   { id: "add-connector", name: "Add a connector", page: "connectors", words: "mcp server url local catalog import browse new" },
 
   { id: "answers-now", name: "What thinks, listens and speaks", page: "models", words: "the model that answers you now current brain ai llm problem" },
-  { id: "services", name: "Services", page: "models", words: "and api keys connected connect a service another provider account sign in subscription plan how engine thinks token password secret keychain change delete disconnect stop using what is sent privacy data terms who reads" },
+  { id: "services", name: "Cloud services", page: "models", words: "and api keys connected connect a service another provider account sign in subscription plan how engine thinks token password secret keychain change delete disconnect stop using what is sent privacy data terms who reads" },
   { id: "connect", name: "Connect a service", page: "models", words: "add another new provider account api key voice speech listens speaks" },
-  { id: "mac-models", name: "On this Mac", page: "models", words: "local models thinking listening speaking voice offline private free download remove delete disk space models take storage size gb" },
+  { id: "mac-models", name: "Local", page: "models", words: "models on this mac thinking listening speaking voice offline private free download remove delete disk space models take storage size gb" },
 
   { id: "my-models", name: "My models", page: "thinks", words: "switch choose change ai llm brain which model answers you remove from the list pause resume rest paused" },
   { id: "model-tools", name: "Engine's tools for this model", page: "thinks", words: "allow can use" },

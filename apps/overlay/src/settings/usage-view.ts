@@ -40,7 +40,7 @@ export const aboutUsd = (usd: number): string =>
 export function costOf({ billings, usd }: UsageSum): string {
   if (billings.has("metered")) return usd === null ? "Cost unknown" : aboutUsd(usd);
   if (billings.has("plan")) return billings.has("local") ? "In your plan or free" : "In your plan";
-  return "Free, on this Mac";
+  return "Free, local";
 }
 
 export const missingCost = (s: UsageSum): string | null => (s.usd !== null && s.unknownCost > 0 ? `plus ${calls(s.unknownCost)} with unknown cost` : null);

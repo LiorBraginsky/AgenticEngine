@@ -28,7 +28,7 @@ export interface LocalProblem {
   fix: Fix;
 }
 
-const FIX_TEXT: Readonly<Record<Fix, string>> = { connect: "Connect a service", "add-key": "Add a key", "change-key": "Change key", "add-credit": "See what to do", check: "Check again", "mac-models": "Models on this Mac" };
+const FIX_TEXT: Readonly<Record<Fix, string>> = { connect: "Connect a service", "add-key": "Add a key", "change-key": "Change key", "add-credit": "See what to do", check: "Check again", "mac-models": "Local models" };
 const AGENT_VAR = "LLM_PROVIDER";
 
 export function testAgent(view: SettingsView): AnswersNow | undefined {
@@ -141,7 +141,7 @@ export function mountAnswersNow(el: HTMLElement, { onPress, onFix, serviceOf: se
     return { name, service, place: isMixed === true ? undefined : service?.name, problem };
   };
   const show = ({ title, service, problem, fix, at, ok }: AnswersNow): void =>
-    put("thinks", { name: title, service, place: ok && service !== undefined ? (service.local === true ? "On this Mac" : brandOf(service.name)) : undefined, problem, fix, at });
+    put("thinks", { name: title, service, place: ok && service !== undefined ? (service.local === true ? "Local" : brandOf(service.name)) : undefined, problem, fix, at });
   const hear = (speech: SpeechState | undefined): void => {
     const { listens, speaks } = speechJobs(speech);
     put("listens", speechOf(listens));

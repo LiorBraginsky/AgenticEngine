@@ -97,7 +97,7 @@ test("a question over the page waits for its answer: a voice model chosen meanwh
   const ears = catalog.voiceModels.find((m) => m.stage === "stt" && m.sizeMb > 0 && !m.isDefault)!;
   const voice = await fakeVoice(e, { states: { [ears.id]: installed(ears.sizeMb) } });
   const s = await openTab(e, "Models");
-  await s.locator('[data-service="On this Mac"]').click();
+  await s.locator('[data-service="Local"]').click();
   const row = s.locator(`#installed-models-root [data-model="${ears.id}"]`);
   await row.getByRole("button", { name: /^Delete/ }).click();
   const question = s.getByRole("alertdialog");

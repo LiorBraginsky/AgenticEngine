@@ -182,7 +182,7 @@ test("Listen asks for the sample; an answer without one disables the button with
   expect([listen.textContent, listen.getAttribute("aria-disabled")]).toEqual(["No sample yet", "true"]);
 });
 
-test("the way to the voice models closes the page in every mode, and tells no size of its own: On this Mac has the one total", async () => {
+test("the way to the voice models closes the page in every mode, and tells no size of its own: Local has the one total", async () => {
   for (const mode of ["easy", "manual", "cloud"] as const) {
     const p = await openVoice({ voice: { mode }, view: { usedBytes: 2_500_000_000 } });
     expect(p.main().querySelector('[data-setting="voice-models"]')?.textContent).toBe("Get more voice models");

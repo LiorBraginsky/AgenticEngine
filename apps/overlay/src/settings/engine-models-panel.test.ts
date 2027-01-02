@@ -59,15 +59,15 @@ function mount(api: SettingsApiDeps, onInstalled: () => void = () => {}) {
   return { el: panel.el, polls };
 }
 
-test("lists Engine's models with size and licence; only a vetted one says Recommended", async () => {
+test("lists Engine's models with size and licence; only one is called a good first choice", async () => {
   const d = fakeDaemon({ get: () => json(200, viewWith({})) });
   const { el } = mount(d.api);
   panel!.refresh();
   await flush();
   const rows = [...el.querySelectorAll<HTMLElement>(".em-row")];
   expect(rows.map((r) => r.dataset["model"])).toEqual(["a", "b"]);
-  expect(rows[0]!.querySelector(".em-badge")?.textContent).toBe("Recommended");
-  expect(rows[1]!.querySelector(".em-badge")).toBeNull();
+  expect(rows.map((r) => r.textContent?.includes("Good first choice. "))).toEqual([true, false]);
+  expect(el.querySelector(".ds-badge")).toBeNull();
   expect(rows[0]!.textContent).toContain("4.0 GB · Apache-2.0");
   expect(rows.every((r) => r.querySelector('[data-action="engine-download"]')?.textContent === "Download")).toBe(true);
 });

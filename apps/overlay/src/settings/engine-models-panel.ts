@@ -1,7 +1,7 @@
 import { loadEngineModels, removeEngineModel, requestEngineDownload, type EngineModelsResult, type SettingsApiDeps } from "./api.js";
 import { mountCatalogBrowser } from "./catalog-browser.js";
-import { ask, badge, button } from "../ui/index.js";
-import { hasWords } from "./model-list.js";
+import { ask, button } from "../ui/index.js";
+import { FIRST_CHOICE, hasWords } from "./model-list.js";
 import { h } from "./dom.js";
 import { setupFields, type SetupFields } from "./setup-fields.js";
 import type { EngineModelEntry, EngineModelState, EngineModelsView } from "./types.js";
@@ -99,7 +99,7 @@ export function mountEngineModelsPanel(deps: EngineModelsPanelDeps): EngineModel
     const isInstalled = st?.state === "installed";
     const about = shows === "here" && isInstalled
       ? [isUsed(m) ? "In use. Choose another model before you delete it" : "", m.licence].filter((f) => f !== "").join(". ")
-      : `${m.note} ${[gb(m.bytes), m.licence].filter((f) => f !== "").join(" · ")}.`;
+      : `${m === view?.models.find((x) => x.recommended) ? `${FIRST_CHOICE}. ` : ""}${m.note} ${[gb(m.bytes), m.licence].filter((f) => f !== "").join(" · ")}.`;
     const status: (Node | null)[] = [];
     if (st?.state === "downloading") {
       const bar = h("progress", { attrs: { max: String(m.bytes) } });
@@ -118,7 +118,6 @@ export function mountEngineModelsPanel(deps: EngineModelsPanelDeps): EngineModel
     }
     return h("div", { className: "em-row", attrs: { "data-model": m.id, "data-item": `mac ${m.id}`, "data-state": st?.state ?? "missing" } }, [
       h("span", { className: "em-name", text: m.name }),
-      m.recommended && shows !== "here" ? badge("Recommended", { tone: "accent", className: "em-badge" }) : null,
       h("span", { className: "hint", text: about }),
       h("div", { className: "row" }, status),
     ]);

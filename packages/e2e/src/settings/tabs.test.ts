@@ -147,7 +147,7 @@ test("every control in Settings belongs to a setting the search knows, and every
   await ownServer(s);
   expect(await stray()).toEqual([]);
   await show(s, "models");
-  await s.locator('[data-service="On this Mac"]').click();
+  await s.locator('[data-service="Local"]').click();
   await s.locator("#installed-models-root .em-others > *").first().waitFor({ state: "attached" });
   expect(await stray()).toEqual([]);
   await show(s, "models");

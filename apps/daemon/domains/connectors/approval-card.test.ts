@@ -108,6 +108,17 @@ test("Deny → tools/call deny; an error result is shown as an error", async () 
   expect(c.$("status").textContent).toBe("The connector or tool was not found.");
 });
 
+test("an answered card does not explain Always allow any more", async () => {
+  const c = loadCard();
+  await initialized(c);
+  await pressable(c);
+  expect(c.$("always-note").hidden).toBe(false);
+  c.$("deny").click();
+  c.fromHost({ jsonrpc: "2.0", id: c.posted.find((m) => m.method === "tools/call")!.id, result: { content: [] } });
+  await waitFor(() => c.$("btns").hidden === true);
+  expect([c.$("status").textContent, c.$("always-note").hidden]).toEqual(["Cancelled. Nothing ran.", true]);
+});
+
 test("messages from any window other than the parent are ignored", async () => {
   const c = loadCard();
   await waitFor(() => c.posted.some((m) => m.method === "ui/initialize"));

@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
 import { el } from "../dom/dom.js";
 import { tooltip } from "./tooltip.js";
 
@@ -78,4 +78,22 @@ test("an open explanation stays open when its row is drawn anew, and closes when
   fresh.line.remove();
   await Promise.resolve();
   expect([isOpen(fresh), isOpen(other)]).toEqual([false, false]);
+});
+
+test("an explanation opened by the pointer and drawn anew does not come back under the same pointer after Esc", async () => {
+  const waits = spyOn(globalThis, "setTimeout").mockImplementation(((then: () => void) => { then(); }) as unknown as typeof setTimeout);
+  try {
+    const old = shown("one");
+    fire(old.sign, "pointermove");
+    expect(isOpen(old)).toBe(true);
+    const fresh = shown("one");
+    old.line.remove();
+    await Promise.resolve();
+    expect(isOpen(fresh)).toBe(true);
+    fire(document.body, "keydown", { key: "Escape" });
+    fire(fresh.sign, "pointermove");
+    expect(isOpen(fresh)).toBe(false);
+  } finally {
+    waits.mockRestore();
+  }
 });

@@ -178,12 +178,12 @@ export const APPROVAL_CARD_HTML = `<!doctype html>
     el("deny").disabled = true;
     setStatus(tool === "deny" ? "Cancelling\\u2026" : "Running\\u2026", false);
     request("tools/call", { name: tool, arguments: { approval_id: approvalId } }).then(function (r) {
-      el("btns").hidden = true;
+      el("btns").hidden = el("always-note").hidden = true;
       var text = resultText(r);
       if (r && r.isError) setStatus(text || "It did not run.", true);
       else setStatus(text || (tool === "deny" ? "Cancelled. Nothing ran." : "Done."), false);
     }, function (e) {
-      el("btns").hidden = true;
+      el("btns").hidden = el("always-note").hidden = true;
       setStatus("Could not reach the Engine" + (e && typeof e.message === "string" ? ": " + e.message.slice(0, 200) : "."), true);
     });
   }

@@ -755,6 +755,23 @@ test("at 640 x 480 a person pauses a model on the page Tasks: Engine keeps it, T
   expect(await stored()).toHaveLength(3);
 }, T);
 
+test("on Tasks a person chooses how hard tasks think: Engine keeps it, the mode of tasks stays, and the choice is there after a new start", async () => {
+  const e = (engine = await startFull());
+  const stored = async () => (await engineApi<SettingsView>(e, "GET", "/settings")).body.settings.tasks;
+  const before = await stored();
+  const s = await modelsPage(e);
+  await openInner(s, "model-tasks");
+  const strength = s.getByRole("radiogroup", { name: "How hard it thinks" });
+  expect(await strength.getByRole("radio", { name: "Quick" }).isChecked()).toBe(true);
+  await strength.getByRole("radio", { name: "Careful" }).click();
+  await s.getByText("For background tasks. Slowest, costs most").waitFor();
+  await waitFor("Careful to be kept", async () => (await stored())?.thinking === "careful" || undefined);
+  expect(await stored()).toEqual({ ...before!, thinking: "careful" });
+  await s.reload();
+  await openInner(s, "model-tasks");
+  await s.getByRole("radio", { name: "Careful" }).and(s.locator(":checked")).waitFor();
+}, T);
+
 async function pressTwice(s: Page, at: Locator, answered: () => Promise<void>): Promise<void> {
   const box = (await at.boundingBox())!;
   const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];

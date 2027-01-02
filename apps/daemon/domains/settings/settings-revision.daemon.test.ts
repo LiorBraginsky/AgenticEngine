@@ -232,3 +232,11 @@ test("a general save does not change how tasks work", async () => {
   expect(saved.status).toBe(200);
   expect(new SettingsStore(dataDir).get().tasks.mode).toBe("auto");
 });
+
+test("a settings save sets how hard tasks think and leaves their mode; a save without tasks leaves both", async () => {
+  const { settings } = await get();
+  expect((await put({ ...settings, tasks: { mode: "manual", thinking: "careful" } })).status).toBe(200);
+  expect(new SettingsStore(dataDir).get().tasks).toStrictEqual({ mode: "auto", thinking: "careful" });
+  expect((await put({ ...(await get()).settings, tasks: undefined })).status).toBe(200);
+  expect(new SettingsStore(dataDir).get().tasks).toStrictEqual({ mode: "auto", thinking: "careful" });
+});

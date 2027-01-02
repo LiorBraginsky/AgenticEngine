@@ -17,6 +17,7 @@ const MARK = 20;
 export interface TaskModelsDeps {
   api: SettingsApiDeps;
   tasks(): readonly TaskRow[];
+  thinkSame?(): readonly string[];
   onSaved(): void;
   onAdd(): void;
   tell: Tell;
@@ -32,7 +33,7 @@ export interface TaskModelsPanel {
   left(): void;
 }
 
-export function mountTaskModels({ api, tasks, onSaved, onAdd, tell, schedule }: TaskModelsDeps): TaskModelsPanel {
+export function mountTaskModels({ api, tasks, thinkSame, onSaved, onAdd, tell, schedule }: TaskModelsDeps): TaskModelsPanel {
   let view: SettingsView | undefined;
   let busy = false;
   const queue = pressQueue("settings/task-models");
@@ -103,7 +104,7 @@ export function mountTaskModels({ api, tasks, onSaved, onAdd, tell, schedule }: 
   const modelField = (m: ModelRow, state: string, controls: HTMLElement[]): HTMLElement =>
     h("div", { className: `field tm-row${m.paused === true ? " is-paused" : ""}`, attrs: { "data-model": m.ref, "data-item": m.ref } }, [
       h("span", { className: "ml-logo" }, [serviceMark(m.service, MARK)]),
-      h("span", { className: "field-text" }, [h("span", { className: "field-label", text: m.name }), h("span", { className: "hint", text: brandOf(m.service.name) })]),
+      h("span", { className: "field-text" }, [h("span", { className: "field-label", text: m.name }), h("span", { className: "hint", text: thinkSame?.().includes(m.ref) === true ? "Always thinks the same" : brandOf(m.service.name) })]),
       m.problem !== undefined ? h("span", { className: "mm-problem", text: m.problem }) : state === "" ? null : h("span", { className: "mm-now", text: state }),
       ...controls,
     ]);
@@ -138,7 +139,7 @@ export function mountTaskModels({ api, tasks, onSaved, onAdd, tell, schedule }: 
     }
     const rows = modelRows(v);
     const now = tasks().filter(isWorking);
-    const next = JSON.stringify([rows, now, v.settings.models]);
+    const next = JSON.stringify([rows, now, v.settings.models, thinkSame?.()]);
     if (next === shown) return;
     shown = next;
     const mine = rows.filter((m) => m.tasks !== false);

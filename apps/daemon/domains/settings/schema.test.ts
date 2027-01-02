@@ -314,3 +314,11 @@ test("my models: both marks are kept as saved, and a file without them stays wit
   expect(kept.ok && kept.value.myModels).toStrictEqual(list);
   expect(parseSettings({ myModels: [{ ref: "anthropic:claude-haiku-5-5", name: "Haiku", paused: "yes" }] }).ok).toBe(false);
 });
+
+test("how hard tasks think is not set by default, and an unknown level is dropped without losing the mode", () => {
+  expect("thinking" in defaultSettings().tasks).toBe(false);
+  const kept = parseSettings({ tasks: { mode: "bypass", thinking: "balanced" } });
+  expect(kept.ok && kept.value.tasks).toEqual({ mode: "bypass", thinking: "balanced" });
+  const odd = parseSettings({ tasks: { mode: "bypass", thinking: "max" } });
+  expect(odd.ok && odd.value.tasks).toEqual({ mode: "bypass" });
+});

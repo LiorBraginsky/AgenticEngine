@@ -52,7 +52,7 @@ async function modelsPage(e: Engine): Promise<Page> {
   const s = await e.open("settings", "settings.html");
   await s.getByText("Engine connected").waitFor();
   await s.locator("#settings-sidebar").getByText("Models", { exact: true }).click();
-  await s.locator('[data-service="On this Mac"]').waitFor();
+  await s.locator('[data-service="Local"]').waitFor();
   return s;
 }
 

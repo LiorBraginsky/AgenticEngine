@@ -112,7 +112,7 @@ test("money is about, tiny money is less than a cent, and a plan or this Mac has
   const said = (...rows: UsageDayRow[]) => costOf(sumUsage(rows));
   expect(said(row({ cost: cost(1234.5) }))).toBe("About $1,234.50");
   expect(said(row({ cost: cost(0.004) }))).toBe("Less than $0.01");
-  expect([said(LOCAL), said(PLAN), said(LOCAL, PLAN), said(LOCAL, PLAN, row())]).toStrictEqual(["Free, on this Mac", "In your plan", "In your plan or free", "About $1.50"]);
+  expect([said(LOCAL), said(PLAN), said(LOCAL, PLAN), said(LOCAL, PLAN, row())]).toStrictEqual(["Free, local", "In your plan", "In your plan or free", "About $1.50"]);
 });
 
 test("the dearest comes first, one model from two places has two lines, and what is free keeps its own line", async () => {
@@ -121,9 +121,9 @@ test("the dearest comes first, one model from two places has two lines, and what
   await p.panel.refresh();
   expect(p.legend()).toStrictEqual([["Tasks", "32%", "$1.50"], ["Conversation", "63%", "$3.00"], ["Memory", "5%", "$0.25"], ["All", "$4.75"]]);
   p.pick("model");
-  expect(p.legend()).toStrictEqual([["big, mine", "63%", "$3.00"], ["big, Claude", "37%", "$1.75"], ["small", "Free, on this Mac"], ["planned", "In your plan"], ["All", "$4.75"]]);
+  expect(p.legend()).toStrictEqual([["big, mine", "63%", "$3.00"], ["big, Claude", "37%", "$1.75"], ["small", "Free, local"], ["planned", "In your plan"], ["All", "$4.75"]]);
   p.pick("service");
-  expect(p.legend().map(([name]) => name)).toStrictEqual(["mine", "Claude", "On this Mac", sourceName(PLAN, sampleView().catalog), "All"]);
+  expect(p.legend().map(([name]) => name)).toStrictEqual(["mine", "Claude", "Local", sourceName(PLAN, sampleView().catalog), "All"]);
 });
 
 test("a server Engine offers is called by its name, another by the person's own", () => {
@@ -216,7 +216,7 @@ test("a time in which nothing cost money says that instead of an empty chart", a
   const p = page(reply(LOCAL));
   await p.panel.refresh();
   p.pick("service");
-  expect([p.words(".us-note"), p.legend()[0]]).toStrictEqual([["Nothing cost money in this time."], ["On this Mac", "Free, on this Mac"]]);
+  expect([p.words(".us-note"), p.legend()[0]]).toStrictEqual([["Nothing cost money in this time."], ["Local", "Free, local"]]);
 });
 
 test("before the first call there is one line and nothing to choose", async () => {

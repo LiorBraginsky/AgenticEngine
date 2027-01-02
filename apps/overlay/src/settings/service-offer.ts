@@ -62,7 +62,7 @@ export function named(view: SettingsView, services: readonly VoiceServiceView[])
 }
 
 export function speechService(view: SettingsView, services: readonly VoiceServiceView[], { via }: SpeechModel): Service {
-  if (via === undefined) return { name: "On this Mac", local: true };
+  if (via === undefined) return { name: "Local", local: true };
   const provider = services.find((s) => s.label === via)?.keyProvider;
   return provider !== undefined && view.catalog.providers.some((p) => p.keyProvider === provider) ? serviceAt(view, provider) : { name: via };
 }

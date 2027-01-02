@@ -43,10 +43,10 @@ const warned = (): (string | undefined)[] => doors().filter((d) => d.querySelect
 
 test("one list: every connected service once, with what it does now, and this Mac last; a press opens its own page", () => {
   show();
-  expect(said()).toEqual([["Claude", "Connected, not used now"], ["Router", "Thinks"], ["On this Mac", "Free and private. No key needed"]]);
+  expect(said()).toEqual([["Claude", "Connected, not used now"], ["Router", "Thinks"], ["Local", "Free and private. No key needed"]]);
   expect(host.querySelectorAll("input, code").length).toBe(0);
   for (const door of doors()) door.click();
-  expect(went).toEqual(["service anthropic Claude", "service compat:router Router", "service local On this Mac"]);
+  expect(went).toEqual(["service anthropic Claude", "service compat:router Router", "service local Local"]);
 });
 
 test("a service with something wrong says what in its row, as a warning; the others do not", () => {
@@ -68,10 +68,10 @@ test("this Mac says what its models take, also after they changed", () => {
   const list = show();
   mac = { ...NOTHING_HERE, bytes: 3.2e9 };
   list.refresh();
-  expect(said().at(-1)).toEqual(["On this Mac", "Downloaded models take 3.2 GB"]);
+  expect(said().at(-1)).toEqual(["Local", "Downloaded models take 3.2 GB"]);
   mac = { ...NOTHING_HERE, downloading: true };
   list.refresh();
-  expect(said().at(-1)).toEqual(["On this Mac", "Downloading a model"]);
+  expect(said().at(-1)).toEqual(["Local", "Downloading a model"]);
 });
 
 test("a repaint with nothing new leaves the rows as they are", () => {
@@ -161,8 +161,8 @@ test("each service to connect opens its page; the ones only for voice too", () =
   expect(went).toEqual(["service openai ChatGPT", "service compat:router Router", "service speech:lark Larkspur", "service custom Your own server"]);
 });
 
-test("a service only for voice stands in the same lists: to connect until it is, then with what it does and its data badge", () => {
-  const badge = (id: string): string | undefined => host.querySelector(`[data-item="${id}"] .ds-badge`)?.textContent;
+test("a service only for voice stands in the same lists: to connect until it is, then with what it does; no list carries a data badge", () => {
+  const badges = (): number => host.querySelectorAll(".ds-badge").length;
   const brief = { badge: "Not private", line: "People may read it", points: [] };
   const own = { ...LARK, id: "custom", label: "My voices", custom: true as const };
   const known = (view: SettingsView): Known => ({ view, services: [{ ...LARK, terms: { ...LARK.terms!, brief } }, own], models: null });
@@ -172,13 +172,13 @@ test("a service only for voice stands in the same lists: to connect until it is,
     return doors().map((d) => d.dataset["item"] ?? "");
   };
   show(view);
-  expect([toConnect(), badge("speech:lark"), badge("speech:custom")]).toStrictEqual([["openai", "speech:lark", "speech:custom", "custom"], "Not private", undefined]);
+  expect([toConnect(), badges()]).toEqual([["openai", "speech:lark", "speech:custom", "custom"], 0]);
   view.settings.voice = { ...view.settings.voice, enabled: true, mode: "cloud", cloud: { services: ["lark", "gone"], hear: { service: "lark" } } };
   expect(toConnect()).not.toContain("speech:lark");
   const list = createServicesList({ ...deps, known, mac: () => NOTHING_HERE, troubleOf: () => undefined });
   host.replaceChildren(list.draw(view));
-  expect(said().slice(2)).toEqual([["Larkspur", "Listens"], ["gone", "Not in this Engine version"], ["On this Mac", "Free and private. No key needed"]]);
-  expect([badge("speech:lark"), host.querySelectorAll("button button, .card-body button:not(.ds-press)").length]).toEqual(["Not private", 0]);
+  expect(said().slice(2)).toEqual([["Larkspur", "Listens"], ["gone", "Not in this Engine version"], ["Local", "Free and private. No key needed"]]);
+  expect([badges(), host.querySelectorAll("button button, .card-body button:not(.ds-press)").length]).toEqual([0, 0]);
   for (const door of doors().slice(2, 4)) door.click();
   expect(went).toEqual(["service speech:lark Larkspur", "service speech:gone gone"]);
 });

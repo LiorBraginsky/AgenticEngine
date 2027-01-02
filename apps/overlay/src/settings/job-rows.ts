@@ -4,7 +4,7 @@ import { rankFor } from "../onboarding/model-rank.js";
 import type { DropdownOption } from "../ui/index.js";
 import { downloadsFor, movesOf, type JobPress } from "./job-switch.js";
 import { BRAIN_VAR, pausedText } from "./my-models.js";
-import { DOES, doerOf, followsThinking, isForced, labelOf, MEMORY_VAR, PARTS, serviceNow, speechGoesTo, type Fact, type Known, type Offer, type Part, type VoicePart } from "./one-key.js";
+import { DOES, doerOf, followsThinking, isForced, labelOf, MEMORY_VAR, PARTS, rememberingNow, serviceNow, speechGoesTo, thinkingNow, type Fact, type Known, type Offer, type Part, type VoicePart } from "./one-key.js";
 import { offerOf, partsOnPlan } from "./service-offer.js";
 import type { EngineSettings, VoiceLanguage } from "./types.js";
 import { listed, speaksWith, tableLanguages } from "./voice/choices.js";
@@ -65,6 +65,7 @@ export function downloadText(part: Part, { size, isGoing }: ReturnType<typeof do
 }
 
 export const memoryToo = (label: string): string => `Thinks turns Remembers on too, so talks and facts go to ${label}.`;
+const memoryLeaves = (doer: string): string => `If off, ${doer} remembers too, so talks and facts go to it.`;
 
 function ifOff(part: Part, doer: string): string {
   const text = `If off, ${doer} ${doer.includes(" and ") ? part.slice(0, -1) : part}`;
@@ -83,9 +84,11 @@ function switchRow(k: Known, offer: Offer, part: Part, simulate: Simulate): JobR
   const load = downloadsFor(k, k.view.settings.voice, next.voice, part);
   const { label, keyProvider = "" } = offer.service;
   const isMemoryToo = part === "thinks" && !isOn && !offer.uses.has("remembers") && offerOf(after, keyProvider)?.uses.has("remembers") === true;
+  const isMemoryLeaving = part === "thinks" && isOn && next.models.memory === null && doerOf(k, "remembers") !== doerOf(after, "remembers");
   const notes = [
     dropped === undefined ? "" : `${TITLES[part]} drops your ${dropped}.`,
     isMemoryToo ? memoryToo(label) : "",
+    isMemoryLeaving ? memoryLeaves(bare(then) ?? "nothing") : "",
     !isOn && partsOnPlan(k.view, keyProvider).includes(part) ? `${TITLES[part]} moves from your plan to your key.` : "",
   ].filter((t) => t !== "");
   const what = `${capital(then ?? "nothing")}${now === undefined ? "" : ` instead of ${now}`}.`;
@@ -174,5 +177,6 @@ export function saidAfter(k: Known, offer: Offer, part: Part, on: boolean): stri
   const when = isLater ? "when Voice is on" : "now";
   const isMemoryToo = part === "thinks" && offer.uses.has("remembers");
   if (on) return `${label} ${part}${isMemoryToo && followsThinking(k.view, offer) ? " and remembers" : ""} ${when}.`;
-  return `${bare(doerOf(k, part)) ?? "Nothing"} ${part} ${when}.${isMemoryToo ? ` ${label} still remembers.` : ""}`;
+  const isFollowed = part === "thinks" && k.view.settings.models.memory === null && thinkingNow(k.view) !== null && rememberingNow(k.view) === thinkingNow(k.view);
+  return `${bare(doerOf(k, part)) ?? "Nothing"} ${part}${isFollowed ? " and remembers" : ""} ${when}.${isMemoryToo ? ` ${label} still remembers.` : ""}`;
 }

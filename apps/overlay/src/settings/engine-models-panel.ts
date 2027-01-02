@@ -98,8 +98,8 @@ export function mountEngineModelsPanel(deps: EngineModelsPanelDeps): EngineModel
   function row(m: EngineModelEntry, st: EngineModelState | undefined): HTMLElement {
     const isInstalled = st?.state === "installed";
     const about = shows === "here" && isInstalled
-      ? [isUsed(m) ? "In use. Choose another model before you delete it" : "", m.licence].filter((f) => f !== "").join(". ")
-      : `${m.note} ${[gb(m.bytes), m.licence].filter((f) => f !== "").join(" · ")}.`;
+      ? (isUsed(m) ? "In use. Choose another model before you delete it" : "")
+      : `${m.note} ${gb(m.bytes)}.`;
     const status: (Node | null)[] = [];
     if (st?.state === "downloading") {
       const bar = h("progress", { attrs: { max: String(m.bytes) } });
@@ -119,7 +119,7 @@ export function mountEngineModelsPanel(deps: EngineModelsPanelDeps): EngineModel
     return h("div", { className: "em-row", attrs: { "data-model": m.id, "data-item": `mac ${m.id}`, "data-state": st?.state ?? "missing" } }, [
       h("span", { className: "em-name", text: m.name }),
       m.recommended && shows !== "here" ? badge("Recommended", { tone: "accent", className: "em-badge" }) : null,
-      h("span", { className: "hint", text: about }),
+      about === "" ? null : h("span", { className: "hint", text: about }),
       h("div", { className: "row" }, status),
     ]);
   }

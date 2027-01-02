@@ -32,6 +32,7 @@ export interface ServerCardDeps {
 export function takeOut(s: EngineSettings, name: string): void {
   delete s.endpoints[name];
   forgetTools(s, name);
+  if (parseRef(s.models.fast)?.endpoint === name) s.models.fast = null;
 }
 
 interface Card {

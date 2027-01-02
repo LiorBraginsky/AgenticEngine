@@ -92,6 +92,13 @@ test("with no model to pick there is no row for it", async () => {
   expect([...page!.querySelectorAll('.st-page[data-tab="memory"] [data-setting]')].map((n) => n.getAttribute("data-setting"))).toEqual(["memory-facts", "memory-summaries"]);
 });
 
+test("a model memory was given stays in sight with no other model to pick, and can go back to Same as talking", async () => {
+  const view = routerView({ models: { brain: null, fast: null, memory: "openai-compat:old@ollama" }, myModels: [] }, "missing");
+  view.status.keys = view.status.keys.map((k) => ({ ...k, state: "missing" as const }));
+  await open(view);
+  expect(page!.querySelector('[data-setting="memory-model"]')?.textContent).toContain("old");
+});
+
 test("a paused model is in the list for memory, says so and can't be picked", async () => {
   const view = routerView(models(null));
   view.settings.myModels![1]!.paused = true;

@@ -50,7 +50,7 @@ test("a rename keeps the tools of the model in use", async () => {
   expect(tools(e, "mine")).toBe(true);
 });
 
-test("Undo after another brain in Advanced brings the first model back with its tools", async () => {
+test("Undo after another brain brings the first model back with its tools", async () => {
   const e = await open(allowed, true);
   await change("model-brain", "maker/b", "input");
   expect([e.view.settings.models.brain, tools(e)]).toEqual([B, false]);

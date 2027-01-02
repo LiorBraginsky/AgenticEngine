@@ -59,6 +59,7 @@ export async function resolveSpokenApproval(
   understand: Understand,
   deadlineMs: number = CONNECTOR_TURN_BUDGET_MS,
   spokenFrom?: number,
+  running?: (on: boolean) => void,
 ): Promise<AnsweredApproval | OpenApproval | undefined> {
   const shown = threadId === undefined ? undefined : gate.pending.openToWords(threadId, spokenFrom);
   if (!shown) return undefined;
@@ -84,10 +85,13 @@ export async function resolveSpokenApproval(
   }
   const ms = Math.min(CALL_TIMEOUT_MS, deadlineMs);
   if (ms <= 0) return answerOf(approval, { ok: false, error: "call_failed", message: "this turn's time for connectors is used up" });
+  running?.(true);
   try {
     return answerOf(approval, await withTimeout(gate.run(approval, ms), ms, "approved connector call"));
   } catch (err: unknown) {
     return answerOf(approval, { ok: false, error: "call_failed", message: shortReason(err) });
+  } finally {
+    running?.(false);
   }
 }
 
@@ -110,9 +114,10 @@ export async function answerNow(
   understand: Understand,
   deadlineMs: number,
   spokenFrom?: number,
+  running?: (on: boolean) => void,
 ): Promise<AnsweredApproval | OpenApproval | undefined> {
   if (words === "card") return gate.takeAnswered(threadId);
-  if (words !== "none") return resolveSpokenApproval(gate, threadId, words.said, understand, deadlineMs, spokenFrom);
-  const answer = await resolveSpokenApproval(gate, threadId, "", understand, deadlineMs, spokenFrom);
+  if (words !== "none") return resolveSpokenApproval(gate, threadId, words.said, understand, deadlineMs, spokenFrom, running);
+  const answer = await resolveSpokenApproval(gate, threadId, "", understand, deadlineMs, spokenFrom, running);
   return answer?.kind === "open" ? undefined : answer;
 }

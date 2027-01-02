@@ -104,6 +104,7 @@ export const Activity = z.object({
   turn_id: z.string(),
   label: z.string().check(maxUnits(200)),
 });
+export const Working = z.object({ type: z.literal("working"), turn_id: z.string(), on: z.boolean() });
 
 export const BridgeTurn = z.object({ type: z.literal("bridge_turn"), turn_id: z.string(), text: z.string().check(maxUnits(4_000)) });
 export const BridgeStatus = z.object({
@@ -132,6 +133,7 @@ export const ServerMessage = z.discriminatedUnion("type", [
   UserPartial,
   SpeakText,
   Activity,
+  Working,
   VoiceFallback,
 ]);
 export type ServerMessage = z.infer<typeof ServerMessage>;

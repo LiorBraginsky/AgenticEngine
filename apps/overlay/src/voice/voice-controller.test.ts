@@ -454,6 +454,91 @@ test("captions: partial, final turn and activity pass through; start resets", ()
   ]);
 });
 
+test("work that takes over a second shows as working, until it ends or Engine speaks; shorter work does not blink", () => {
+  const t = setup();
+  const shown = (): string | undefined => t.states.at(-1)?.state;
+  const working = (on: boolean, turn_id = "t1") => t.server({ type: "working", turn_id, on });
+  t.ctl.start("auto");
+  t.server({ type: "voice_state", state: "thinking" });
+  working(true);
+  t.fire(900);
+  working(false);
+  t.fire(5_000);
+  expect(t.states.map((s) => s.state)).not.toContain("working");
+
+  working(true);
+  t.fire(1_000);
+  expect(shown()).toBe("working");
+  working(false);
+  expect(shown()).toBe("thinking");
+
+  working(true);
+  t.fire(1_000);
+  t.server({ type: "voice_state", state: "listening" });
+  expect(shown()).toBe("working");
+  t.server({ type: "voice_state", state: "hearing" });
+  expect(shown()).toBe("hearing");
+  t.server({ type: "voice_state", state: "thinking" });
+  working(false, "older");
+  expect(shown()).toBe("working");
+  t.server({ type: "turn_retracted", turn_id: "t1" });
+  expect(shown()).toBe("thinking");
+});
+
+test("words before the work: Speaking while they sound, then Working although the turn still counts as speaking", () => {
+  const t = setup();
+  const shown = (): string | undefined => t.states.at(-1)?.state;
+  const sounds = (ms: number): void => {
+    t.players[0]!.pending = ms;
+    t.fake.fire("message", { data: Int16Array.from([1, 2]).buffer });
+  };
+  t.ctl.start("auto");
+  t.server({ type: "speak_started", turn_id: "t1" });
+  t.server({ type: "voice_state", state: "speaking" });
+  sounds(1_500);
+  t.server({ type: "working", turn_id: "t1", on: true });
+  t.fire(1_000);
+  t.players[0]!.pending = 0;
+  t.fire(1_500);
+  expect(shown()).toBe("speaking");
+  t.fire(1_000);
+  expect(shown()).toBe("working");
+
+  const before = t.states.length;
+  for (let i = 0; i < 10; i++) {
+    sounds(400);
+    t.fire(400);
+    t.players[0]!.pending = 0;
+    t.fire(300);
+  }
+  expect(t.states.slice(before).map((s) => s.state)).toEqual(["speaking"]);
+  t.fire(1_000);
+  expect(shown()).toBe("working");
+
+  t.server({ type: "working", turn_id: "t1", on: false });
+  expect(shown()).toBe("thinking");
+  sounds(400);
+  expect(shown()).toBe("speaking");
+  t.ctl.stop();
+  expect(t.pendingTimers()).toBe(0);
+});
+
+test("with the mic off, and after the talk is over, work does not change what shows", () => {
+  const t = setup();
+  t.ctl.start("auto");
+  t.server({ type: "voice_state", state: "thinking" });
+  t.ctl.setMuted(true);
+  t.server({ type: "working", turn_id: "t1", on: true });
+  t.fire(1_000);
+  expect(t.states.at(-1)).toEqual({ state: "muted" });
+  t.ctl.setMuted(false);
+  expect(t.states.at(-1)).toEqual({ state: "working" });
+  t.ctl.stop();
+  t.fire(5_000);
+  expect(t.states.at(-1)).toEqual({ state: "idle" });
+  expect(t.pendingTimers()).toBe(0);
+});
+
 test("captions: a spoken sentence shows when its audio starts, after what is already queued", () => {
   const t = setup();
   t.ctl.start("auto");

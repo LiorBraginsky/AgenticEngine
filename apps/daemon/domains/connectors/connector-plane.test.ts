@@ -438,6 +438,18 @@ test("spoken: a short yes runs the ONE pending approval of that thread; the note
   expect(runs).toHaveLength(1);
 });
 
+test("spoken: the work is told only around the run itself, not for a no", async () => {
+  const { port, gate, runs } = gatedPort();
+  const told: [boolean, number][] = [];
+  const running = (on: boolean) => told.push([on, runs.length]);
+  await askAndShow(port, "t1");
+  await resolveSpokenApproval(gate, "t1", "ні", understand, undefined, undefined, running);
+  expect(told).toEqual([]);
+  await askAndShow(port, "t1");
+  await resolveSpokenApproval(gate, "t1", "так", understand, undefined, undefined, running);
+  expect(told).toEqual([[true, 0], [false, 1]]);
+});
+
 test("spoken: a no drops it without running; a failed run is reported (its error wrapped as untrusted), not thrown", async () => {
   const g = gatedPort();
   await askAndShow(g.port, "t1");

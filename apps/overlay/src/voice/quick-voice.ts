@@ -77,6 +77,7 @@ const LABELS: Record<Exclude<VoiceIndicatorState, "error" | "loading">, string> 
   listening: "Listening…",
   hearing: "Listening…",
   thinking: "Thinking…",
+  working: "Working…",
   speaking: "Speaking…",
   muted: "Muted",
 };

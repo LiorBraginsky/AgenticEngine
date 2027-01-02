@@ -145,6 +145,8 @@ export function orbStateFor(state: VoiceIndicatorState, active: boolean): Presen
     case "thinking":
     case "loading":
       return "thinking";
+    case "working":
+      return "working";
     case "speaking":
       return "speaking";
     case "error":
@@ -173,7 +175,7 @@ export function bubbleText(
   if (state === "idle") return "";
   if (state === "listening") return last.kind === "user" && last.live ? last.text : "";
   if (state === "hearing") return last.kind === "user" ? last.text : "";
-  if (state === "thinking") return last.kind === "engine" ? "" : last.text;
+  if (state === "thinking" || state === "working") return last.kind === "engine" ? "" : last.text;
   return last.text;
 }
 

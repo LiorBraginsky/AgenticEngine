@@ -7,6 +7,7 @@ import {
   SpokenLang,
   type VoiceState,
 } from "@agentic/voice-wire";
+import { WorkSign } from "./work-sign.js";
 import type { ReplyTextEvent } from "./reply-tap.js";
 import { CueTimeline } from "./speech-cues.js";
 import { activityLabel, awaitsLang, captionText, memoryWriteRound, identifyLang, loadLangStats, MAX_SPOKEN_SENTENCES, notYetSpoken, SentenceStream, speakableSentences } from "./text.js";
@@ -47,6 +48,7 @@ type ReplyLink = { turnId: string; clientSessionId: string; splitter: SentenceSt
 export class VoiceSession {
   private readonly deps: VoiceSessionDeps;
   private readonly now: () => number;
+  private readonly work = new WorkSign((msg) => this.deps.send(msg));
   private phase: Phase = "off";
   private gen = 0;
   private muted = false;
@@ -438,9 +440,7 @@ export class VoiceSession {
   private onReplyText(link: ReplyLink, ev: ReplyTextEvent): void {
     if (link.dead || this.link !== link) return;
     const goesOn = link.turnId.startsWith(GO_ON_PREFIX);
-    if (ev.type === "round_end" && ev.toolUse && ev.tools && ev.tools.length > 0 && (goesOn || this.speech?.turnId !== link.turnId)) {
-      this.deps.send({ type: "activity", turn_id: link.turnId, label: activityLabel(ev.tools) });
-    }
+    this.work.hear(link.turnId, ev, goesOn || this.speech?.turnId !== link.turnId);
     let sentences: string[] = [];
     if (ev.type === "delta") sentences = link.splitter.push(ev.text);
     else if (ev.type === "round_end" && ev.toolUse && (ev.unsaved === true || memoryWriteRound(ev.tools ?? []))) link.splitter.dropRound();
@@ -465,6 +465,7 @@ export class VoiceSession {
     if (!link) return;
     link.dead = true;
     link.unsubscribe();
+    this.work.over();
     this.link = undefined;
   }
 

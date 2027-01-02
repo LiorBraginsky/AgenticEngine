@@ -111,7 +111,7 @@ const STRAY = `(() => {
 const ON_PAGE = `[...new Set([...document.querySelectorAll("#settings-main [data-setting]")].filter((n) => n.checkVisibility() && n.getBoundingClientRect().height > 0).map((n) => n.dataset.setting))]`;
 
 async function loaded(s: Page): Promise<void> {
-  for (const at of ["[data-model]", ".cx-tools", "#task-mode-root .tasks-choice", ".us-legend li", "[data-who-log]", "[data-item]", "[data-silenced]"]) await s.locator(at).first().waitFor({ state: "attached" });
+  for (const at of ["[data-model]", ".cx-tools", "#task-mode-root .tasks-choice", ".us-legend li", "#who-root .al-rows, #who-root .hint", "[data-item]", "[data-silenced]"]) await s.locator(at).first().waitFor({ state: "attached" });
 }
 
 const MEMORY = { now: "[data-line-id]", history: ".feed-row", facts: ".fact-row", rules: "textarea" } as const;

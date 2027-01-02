@@ -1,5 +1,5 @@
 import { button } from "../ui/index.js";
-import { h, row, section } from "./dom.js";
+import { field, h, section } from "./dom.js";
 import type { EngineSettings, SettingsView } from "./types.js";
 import type { Callbacks } from "./ui-types.js";
 
@@ -13,5 +13,5 @@ export function envSection(view: SettingsView): HTMLElement | null {
 export function testAgentSection(draft: EngineSettings, cb: Callbacks): HTMLElement | null {
   if (draft.agent !== "mock") return null;
   const off = button("Use the real model", { onClick: () => cb.edit((d) => { d.agent = "default"; }), attrs: { name: "agent-real" } });
-  return section("assistant", "Developer", [row("test-agent", off, "On now, no model answers")]);
+  return section("assistant", "Developer", [field("Test agent", off, "On now, no model answers")]);
 }

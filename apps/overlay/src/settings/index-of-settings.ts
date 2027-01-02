@@ -105,7 +105,6 @@ export const SETTINGS = [
   { id: "limit-reached", name: "When a limit is reached", page: "limits", words: "stop pause ask tell money budget over" },
 
   { id: "servers", name: "Your own model servers", page: "connect", words: "custom add your own endpoint name base url address type tools local" },
-  { id: "test-agent", name: "Test agent", page: "activity-log", words: "developer who answers mock offline real model default" },
 ] as const satisfies readonly Setting[];
 
 export type SettingId = (typeof SETTINGS)[number]["id"];

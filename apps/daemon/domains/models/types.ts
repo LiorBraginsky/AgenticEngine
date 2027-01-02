@@ -1,4 +1,4 @@
-import type { DataRetention, KeyProblem, RemoteModelEntry } from "@agentic/contracts";
+import type { DataRetention, KeyProblem, RemoteModelEntry, ThinkingLevel } from "@agentic/contracts";
 export type ModelRole = "brain" | "fast" | "memory";
 
 export interface ModelRef {
@@ -45,6 +45,7 @@ export interface ModelRequest {
   toolChoice?: "auto" | "none";
   maxTokens: number;
   webSearch?: true;
+  thinking?: ThinkingLevel;
 }
 
 export interface ModelSource {
@@ -78,12 +79,15 @@ export interface TaskPlan {
   signInId(): string | undefined;
 }
 
+export type ThinkingChoice = "levels" | "always_same" | "unknown";
+
 export interface ModelClient {
   readonly ref: ModelRef;
   readonly capabilities: ModelCapabilities;
   readonly webSearch?: true;
   readonly taskRefusal?: string;
   readonly taskPlan?: TaskPlan;
+  readonly thinkingChoice?: (signal?: AbortSignal) => Promise<ThinkingChoice>;
   stream(req: ModelRequest, signal?: AbortSignal): AsyncIterable<ModelEvent>;
 }
 

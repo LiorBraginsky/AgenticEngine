@@ -7,7 +7,10 @@ import { STATUS_DETAIL, createAiSdkClient, errorStatus, isConnectionFailure, kin
 import { stripTaggedBlocks } from "./strip-tagged-blocks.js";
 import { withHttpStatusLog } from "./http-status-log.js";
 import { limitError, type LimitRules } from "./limit-errors.js";
+import { effortsFromList } from "./listed-efforts.js";
+import { readItems } from "./read-list.js";
 import { LOCAL_STALL, withStallWatch, type StallWatchOptions } from "./stall-watch.js";
+import { deeperEfforts, EFFORTS, type DeeperEfforts } from "./thinking.js";
 import type { VendorSearch } from "./web-search.js";
 
 export interface OpenAICompatClientOptions {
@@ -111,6 +114,31 @@ function openRouterSearch(optionsKey: string): VendorSearch {
   };
 }
 
+const Effort = z.enum(EFFORTS);
+const Thinks = z.object({
+  id: z.string(),
+  top_provider: z.object({ max_completion_tokens: z.number().positive().optional().catch(undefined) }).nullish().catch(undefined),
+  reasoning: z
+    .object({
+      supported_efforts: z.array(z.string()).catch([]),
+      default_effort: Effort.optional().catch(undefined),
+      default_enabled: z.boolean().optional().catch(undefined),
+    })
+    .nullish()
+    .catch(undefined),
+});
+
+// https://openrouter.ai/docs/guides/best-practices/reasoning-tokens
+const openRouterEfforts = effortsFromList((body, model): DeeperEfforts | "always_same" | undefined => {
+  const listed = readItems((body as { data?: unknown } | null)?.data, Thinks);
+  const entry = listed?.find((m) => m.id === model) ?? listed?.find((m) => m.id === model.replace(/:[^:/]*$/, ""));
+  if (entry === undefined) return undefined;
+  const { supported_efforts: offered = [], default_effort: usual = "medium", default_enabled: thinks } = entry.reasoning ?? {};
+  const efforts = deeperEfforts(offered, thinks === false ? "none" : usual);
+  const most = entry.top_provider?.max_completion_tokens;
+  return efforts === "always_same" || most === undefined ? efforts : { ...efforts, maxOutputTokens: most };
+});
+
 export function classifyOpenAICompatError(err: unknown, endpoint: EndpointConfig): { kind: ModelErrorKind; detail: string } {
   const limit = limitError(err, LIMITS);
   if (limit) return limit;
@@ -139,7 +167,7 @@ export function createOpenAICompatModelClient(opts: OpenAICompatClientOptions): 
   const providerName = `compat-${endpoint.name}`;
   const optionsKey = providerName.replace(/[_-]([a-z])/g, (_m, c: string) => c.toUpperCase());
   const openRouter = OPENROUTER_HOST.test(new URL(endpoint.baseUrl).hostname);
-  let cached: { key: string | undefined; provider: ReturnType<typeof createOpenAICompatible> } | null = null;
+  let cached: { key: string | undefined; patience: number; provider: ReturnType<typeof createOpenAICompatible> } | null = null;
 
   function resolveKey(): { ok: true; key: string | undefined } | { ok: false; detail: string } {
     if (opts.apiKey) return { ok: true, key: opts.apiKey };
@@ -154,6 +182,9 @@ export function createOpenAICompatModelClient(opts: OpenAICompatClientOptions): 
     forcedFinal: profile.forcedFinal,
     ...(profile.reasoningEffort ? { providerOptions: { [optionsKey]: { reasoningEffort: profile.reasoningEffort } } } : {}),
     classifyError: (err) => classifyOpenAICompatError(err, endpoint),
+    ...(openRouter
+      ? { deeper: (stop) => openRouterEfforts({ model: opts.ref.model, url: `${endpoint.baseUrl}/models`, fetch: opts.fetch ?? globalThis.fetch, stop }) }
+      : {}),
     ...(openRouter ? { chargedUsd: chargedByOpenRouter } : {}),
     ...(openRouter && SEARCH_TERMS_ALLOW.test(opts.ref.model) ? { search: openRouterSearch(optionsKey) } : {}),
     ...(openRouter && ALWAYS_SEARCHES.test(opts.ref.model) ? { taskRefusal: ONLINE_REFUSED } : {}),
@@ -162,22 +193,23 @@ export function createOpenAICompatModelClient(opts: OpenAICompatClientOptions): 
     },
     ...(opts.maxRetries !== undefined ? { maxRetries: opts.maxRetries } : {}),
     ...(opts.timeoutMs !== undefined ? { timeoutMs: opts.timeoutMs } : {}),
-    model() {
+    model(patience) {
       const key = resolveKey();
       if (!key.ok) {
         console.error(`[openai-compat-adapter] ${key.detail}`);
         return { ok: false, kind: "auth", detail: key.detail };
       }
-      if (!cached || cached.key !== key.key) {
+      if (!cached || cached.key !== key.key || cached.patience !== patience) {
         cached = {
           key: key.key,
+          patience,
           provider: createOpenAICompatible({
             name: providerName,
             baseURL: endpoint.baseUrl,
             includeUsage: true,
             ...(openRouter ? { metadataExtractor: openRouterSources } : {}),
             ...(key.key ? { apiKey: key.key } : {}),
-            fetch: withHttpStatusLog(providerName, withStallWatch(opts.fetch, stallLimitsFor(endpoint, opts.stall))),
+            fetch: withHttpStatusLog(providerName, withStallWatch(opts.fetch, stallLimitsFor(endpoint, opts.stall), patience)),
           }),
         };
       }

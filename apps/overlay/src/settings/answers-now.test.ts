@@ -45,7 +45,7 @@ test("what Engine itself reports wins: an invalid model, a restart, the test age
   expect(say(forced)).toEqual({ ok: false, title: DEFAULT.slice(DEFAULT.indexOf(":") + 1), problem: "AGENTIC_MODEL_BRAIN is set on this Mac, so it decides which model answers." });
 });
 
-function band(serviceOf = ({ via }: SpeechModel) => (via === undefined ? { name: "On this Mac", local: true as const } : { name: via })) {
+function band(serviceOf = ({ via }: SpeechModel) => (via === undefined ? { name: "Local", local: true as const } : { name: via })) {
   const el = document.createElement("section");
   document.body.replaceChildren(el);
   const pressed: unknown[] = [];
@@ -93,14 +93,14 @@ test("the band names what listens and what speaks, and says so when the voice is
   expect(spoken()).toEqual([["Listens", "Checking…"], ["Speaks", "Checking…"]]);
   expect(spoken("off")).toEqual([["Listens", "Voice is off"], ["Speaks", "Voice is off"]]);
   expect(spoken("failed")).toEqual([["Listens", "Not working now", "Voice did not start"], ["Speaks", "Not working now", "Voice did not start"]]);
-  expect(spoken({ hears: { name: "Ears" }, hearsAgain: [], speaks: [{ langs: ["en", "uk"], model: { name: "Mouth (one voice, 21 languages)" } }] })).toEqual([["Listens", "Ears", "On this Mac"], ["Speaks", "Mouth", "On this Mac"]]);
+  expect(spoken({ hears: { name: "Ears" }, hearsAgain: [], speaks: [{ langs: ["en", "uk"], model: { name: "Mouth (one voice, 21 languages)" } }] })).toEqual([["Listens", "Ears", "Local"], ["Speaks", "Mouth", "Local"]]);
   expect(spoken({ hearsAgain: [], speaks: [{ langs: ["en"] }] })).toEqual([["Listens", "No model right now", "Engine can't hear you"], ["Speaks", "No model right now", "Engine can't speak"]]);
 });
 
 test("several models per language are all named, once each; a mix of cloud and Mac says which is where", () => {
   const cloud = { name: "scribe", via: "Service" };
   expect(spoken({ hears: { name: "Ears" }, hearsAgain: [{ lang: "uk", model: { name: "Second" } }, { lang: "pl", model: { name: "Ears" } }], speaks: [{ langs: ["en"], model: cloud }, { langs: ["uk"], model: { name: "Mouth" } }] })).toEqual([
-    ["Listens", "Ears, Second", "On this Mac"],
+    ["Listens", "Ears, Second", "Local"],
     ["Speaks", "scribe with Service, Mouth on this Mac"],
   ]);
   expect(spoken({ hears: cloud, hearsAgain: [], speaks: [{ langs: ["en"], model: cloud }] })).toEqual([["Listens", "scribe", "Service"], ["Speaks", "scribe", "Service"]]);
@@ -109,8 +109,8 @@ test("several models per language are all named, once each; a mix of cloud and M
 test("two models whose names differ only in the brackets keep the brackets; one alone goes without", () => {
   const [a, b] = [{ name: "Ears (many)" }, { name: "Ears (tuned)" }];
   const speaks = [{ langs: ["en"], model: { name: "Mouth" } }];
-  expect(spoken({ hears: a, hearsAgain: [{ lang: "uk", model: b! }], speaks })[0]).toEqual(["Listens", "Ears (many), Ears (tuned)", "On this Mac"]);
-  expect(spoken({ hears: a, hearsAgain: [], speaks })[0]).toEqual(["Listens", "Ears", "On this Mac"]);
+  expect(spoken({ hears: a, hearsAgain: [{ lang: "uk", model: b! }], speaks })[0]).toEqual(["Listens", "Ears (many), Ears (tuned)", "Local"]);
+  expect(spoken({ hears: a, hearsAgain: [], speaks })[0]).toEqual(["Listens", "Ears", "Local"]);
 });
 
 test("the row Tasks says which models take tasks and what works now, and opens its page", () => {

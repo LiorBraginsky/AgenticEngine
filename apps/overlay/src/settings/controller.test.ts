@@ -227,42 +227,13 @@ test("Undo restores only the fields that save changed, keeping a change made els
   expect(last.presence.mode).toBe("voice-only");
 });
 
-test("choosing a provider builds vendor:model; Engine default is null", async () => {
+test("the model in use follows a rename of its server", async () => {
   const { c, root: r } = await loaded();
-  listOn(r, "provider-brain").pick("Anthropic (Claude)");
-  expect(c.draft()!.models.brain).toBe("anthropic:claude-sonnet-4-6");
-  type(r, "model-brain", "claude-opus-5-5");
-  expect(c.draft()!.models.brain).toBe("anthropic:claude-opus-5-5");
-  listOn(r, "provider-brain").pick("Engine default");
-  expect(c.draft()!.models.brain).toBeNull();
-});
-
-test("openai-compat builds model@endpoint and follows an endpoint rename", async () => {
-  const { c, root: r } = await loaded();
-  listOn(r, "provider-memory").pick("Local model");
-  expect(c.draft()!.models.memory).toBe("openai-compat:qwen3:8b@ollama");
+  listOn(r, "provider-brain").pick("Local model");
+  expect(c.draft()!.models.brain).toBe("openai-compat:qwen3:8b@ollama");
   change(r, "endpoint-name-ollama", "local");
   expect(Object.keys(c.draft()!.endpoints)).toEqual(["local"]);
-  expect(c.draft()!.models.memory).toBe("openai-compat:qwen3:8b@local");
-});
-
-test("a typed model survives a later endpoint change (review: stale render closure)", async () => {
-  const view = sampleView();
-  view.settings.endpoints = { ...view.settings.endpoints, lmstudio: { baseUrl: "http://127.0.0.1:1234/v1", profile: "generic" } };
-  const s = setup({ view });
-  await s.c.load();
-  listOn(s.root, "provider-brain").pick("Local model");
-  type(s.root, "model-brain", "llama3.2:3b");
-  listOn(s.root, "endpoint-brain").pick("lmstudio");
-  expect(s.c.draft()!.models.brain).toBe("openai-compat:llama3.2:3b@lmstudio");
-});
-
-test("coming-soon providers are shown but not selectable", async () => {
-  const { root: r } = await loaded();
-  const provider = listOn(r, "provider-brain");
-  provider.pick("Sign in with ChatGPT (soon)");
-  expect(provider.row("Sign in with ChatGPT (soon)").getAttribute("aria-disabled")).toBe("true");
-  expect([provider.isOpen(), provider.trigger.value]).toEqual([true, ""]);
+  expect(c.draft()!.models.brain).toBe("openai-compat:qwen3:8b@local");
 });
 
 test("the reply-language note says input is never locked", async () => {

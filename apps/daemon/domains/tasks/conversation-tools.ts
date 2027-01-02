@@ -4,6 +4,7 @@ import type { ModelToolDef } from "../models/index.js";
 import type { EngineToolPort, EngineToolResult, EngineToolTurn } from "../providers/index.js";
 import { addressesIn } from "./addresses.js";
 import { visibleText } from "./card.js";
+import { foldersDenied } from "./decide.js";
 import { comparable, type TaskLookUp } from "./look-up.js";
 import { aiText, namedModel, notReady, restingModels, saysModel, tasksMayUse, type NamedModelDeps, type UsualModel } from "./named-model.js";
 import { NOT_ALLOWED_STATE } from "./news.js";
@@ -266,6 +267,8 @@ export class ConversationTools implements EngineToolPort {
     const outside = afterOutsideText(turn);
     if (outside && (task.status === "stopped" || task.status === "failed")) return fail("Only the user can continue this task now, with Continue in the Tasks window.");
     if (outside && first?.status !== "done") return fail("This task waits for the user's answer on its card, and the card shows its whole text. Nothing can be added to it now.");
+    const isPersons = !turn.untrustedSeen && (turn.said ?? "").trim() !== "";
+    if (!isPersons && foldersDenied(this.deps.store.steps(task.id)).length > 0) return fail("Not sent. The user denied this task a folder, so only their own words go to it now. Ask what the task should do; they can also write to it in the Tasks window.");
     const needsCard = this.deps.mode() === "bypass" && outside;
     this.deps.runner.message(task.id, { text: asked.data.text, urls: addressesIn(turn.said ?? "") }, needsCard);
     return reply({ ok: true, task: shortId(task), ...(needsCard ? { note: "The message waits for the user's answer on a card." } : {}) }, "Wrote to a task");

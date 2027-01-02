@@ -274,7 +274,7 @@ test.each([[640, 480], [840, 560], [960, 640]])("at %i x %i nothing under the po
       return [...w.seen];
     });
   };
-  const press = async (part: string, said: string): Promise<void> => {
+  const press = async (part: string, said: string | RegExp): Promise<void> => {
     const { x, y, width: w, height: h } = (await s.locator(`[name="one-key ${part}"]`).boundingBox())!;
     await s.mouse.click(x + w / 2, y + h / 2);
     await s.locator("[data-one-key], [data-toast]").getByText(said).first().waitFor();
@@ -283,7 +283,7 @@ test.each([[640, 480], [840, 560], [960, 640]])("at %i x %i nothing under the po
   await s.locator('[name="one-key listens"]').waitFor();
   for (const part of ["thinks", "listens", "speaks", "listens", "speaks"]) {
     await s.locator(`[name="one-key ${part}"]`).evaluate((n) => { n.closest(".sp-row")!.scrollIntoView({ block: "end" }); });
-    const [, ...moved] = await places(() => press(part, ` ${part} now.`));
+    const [, ...moved] = await places(() => press(part, new RegExp(` ${part}( and remembers)? now\\.`)));
     expect([part, ...moved]).toEqual([part]);
   }
   await s.locator('[name="toast-undo"]').focus();
@@ -291,7 +291,7 @@ test.each([[640, 480], [840, 560], [960, 640]])("at %i x %i nothing under the po
   expect(afterUndo).toEqual([]);
   for (const part of ["listens", "speaks", "listens"]) {
     await s.locator(`[name="one-key ${part}"]`).evaluate((n) => { n.closest(".sp-row")!.scrollIntoView({ block: "start" }); });
-    const [, ...moved] = await places(() => press(part, ` ${part} now.`));
+    const [, ...moved] = await places(() => press(part, new RegExp(` ${part}( and remembers)? now\\.`)));
     expect(["at the top of the window", part, ...moved]).toEqual(["at the top of the window", part]);
   }
   isRefusing = true;
@@ -457,7 +457,7 @@ test("right after a key was added, the line that says so gets shorter with Think
   const before = await thinks.boundingBox();
   await thinks.click();
   await connected.getByText("answers you now").waitFor();
-  await s.getByText(/thinks now\.$/).waitFor();
+  await s.getByText(/thinks and remembers now\.$/).waitFor();
   expect(await thinks.boundingBox()).toEqual(before);
 }, T);
 

@@ -13,6 +13,7 @@ export const TABS = [
 export type TabId = (typeof TABS)[number]["id"];
 
 const INNER = [
+  { id: "presence", label: "How Engine appears", inside: "look" },
   { id: "languages", label: "Languages", inside: "voice" },
   { id: "speaks-first", label: "When Engine speaks first", inside: "voice" },
   { id: "advanced", label: "Advanced", inside: "general" },

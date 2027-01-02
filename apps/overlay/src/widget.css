@@ -392,15 +392,15 @@ html, body {
 .ob-look-said { display: flex; align-items: flex-end; height: 40px; font: 400 13.5px/20px var(--ds-font); color: var(--ds-text-2); }
 .ob-look-stage[data-state="idle"] .ob-look-said { color: var(--ds-text); }
 .ob-choices {
-  position: relative; align-self: center; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
-  width: 248px; height: 34px; box-sizing: border-box; margin-top: 6px; padding: 3px; border-radius: 17px; background: rgba(0, 0, 0, 0.14);
+  position: relative; align-self: center; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr);
+  width: 430px; max-width: 100%; height: 34px; box-sizing: border-box; margin-top: 6px; padding: 3px; border-radius: 17px; background: rgba(0, 0, 0, 0.14);
 }
 .ob-choices::before {
-  content: ""; position: absolute; left: 3px; top: 3px; width: 121px; height: 28px; border-radius: 14px;
+  content: ""; position: absolute; left: 3px; top: 3px; width: calc((100% - 6px) / var(--ob-count, 1)); height: 28px; border-radius: 14px;
   background: var(--ds-ctl); box-shadow: 0 0 0 0.5px var(--ds-ctl-line), 0 1px 3px rgba(0, 0, 0, 0.2);
   transition: transform var(--ds-med) var(--ds-ease);
 }
-.ob-look-stage[data-look="voice-only"] ~ .ob-choices::before { transform: translateX(100%); }
+.ob-choices::before { transform: translateX(calc(100% * var(--ob-at, 0))); }
 .ob-choice {
   position: relative; margin: 0; padding: 0; border: 0; border-radius: 14px; background: none; cursor: default;
   color: var(--ds-text-2); font: 500 var(--ds-text-body)/1 var(--ds-font);

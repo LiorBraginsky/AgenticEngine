@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, setSystemTime, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -31,6 +31,7 @@ beforeEach(() => {
   process.env.EMBEDDING_PROVIDER = "none";
 });
 afterEach(() => {
+  setSystemTime();
   for (const [k, v] of Object.entries(prev)) {
     if (v === undefined) delete process.env[k];
     else process.env[k] = v;
@@ -116,6 +117,7 @@ test("facts on: only what is said from then on is read; off again stops it", asy
 });
 
 test("a day is summarised only with summaries on, the day after, on the daemon's own ticks", async () => {
+  setSystemTime(new Date("2027-01-13T12:00:00Z"));
   const asked: string[] = [];
   const model: ModelClient = {
     ref: { provider: "fake", model: "m" },
@@ -137,6 +139,7 @@ test("a day is summarised only with summaries on, the day after, on the daemon's
     await d.set({ facts: "on" });
     tick();
     ahead = 0;
+    setSystemTime(new Date("2027-01-13T12:00:01Z"));
     await d.set({ summaries: "on" });
     await d.say("my dog is Rex");
     tick();
@@ -147,7 +150,7 @@ test("a day is summarised only with summaries on, the day after, on the daemon's
       db.query("INSERT INTO tasks (id, thread_id, title, status, created_at, updated_at, ended_at) VALUES ('t', 'th', 'Compare note apps', 'done', ?1, ?1, ?1)").run(now);
       ahead = 2 * 86_400_000;
       const lines = (): unknown[] => db.query("SELECT text FROM period_lines").all();
-      for (const end = Date.now() + 4000; lines().length === 0; await Bun.sleep(5), tick()) if (Date.now() > end) throw new Error("no day was summarised");
+      for (const end = performance.now() + 4000; lines().length === 0; await Bun.sleep(5), tick()) if (performance.now() > end) throw new Error("no day was summarised");
       expect(lines()).toEqual([{ text: "Got a dog called Rex" }]);
       expect(db.query("SELECT state, provider, model FROM model_calls WHERE activity = 'memory'").all()).toEqual([{ state: "done", provider: "fake", model: "m" }]);
     } finally {

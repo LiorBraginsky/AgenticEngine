@@ -74,7 +74,9 @@ test("the preview shows every choice of the page before anything is saved, and n
 
   const [orb, asked] = [pill.locator(".presence-visual"), pill.getByText("What’s tomorrow?")];
   expect([await orb.isVisible(), await asked.isVisible()]).toEqual([true, true]);
+  await s.getByRole("button", { name: "How Engine appears" }).click();
   await pick("Voice only");
+  await s.locator("#settings-back").click();
   await pick("One line");
   expect([await orb.isVisible(), await asked.isVisible(), await pill.getByText("Two meetings").isVisible()]).toEqual([false, false, true]);
   expect([saved(engine!), await below()]).toEqual([LOOK, distance]);
@@ -147,4 +149,43 @@ test("the orb of the preview draws only while the page is on screen, and stays t
   expect([await s.locator("#voice-pill .presence-orb.has-gl canvas").isVisible(), await s.locator("#voice-pill .presence-orb-still").isVisible()]).toEqual([true, false]);
   await s.locator('.ds-side-item[data-id="general"]').click();
   await waitFor("no orb drawing off screen under reduced motion", async () => (await still()) === 0 || undefined);
+}, T);
+
+test("a character picked on its page is saved and comes alive there and in the floating window, one at a time", async () => {
+  const s = await openLook(LOOK);
+  const orb = await engine!.open("orb", "orb.html");
+  const look = (): unknown => (JSON.parse(engine!.readData("settings.json") ?? "{}") as { presence?: unknown }).presence;
+  await s.getByRole("button", { name: "How Engine appears" }).click();
+  const pictures = new Set<string>();
+  for (const [name, character] of [["Forest spirit", "spirit"], ["Chibi", "chibi"], ["Pixel mage", "mage"]] as const) {
+    await s.locator("label", { has: s.getByRole("radio", { name, exact: true }) }).click();
+    await s.locator(".lk-stage .has-gl canvas").waitFor();
+    expect(await s.locator(".lk-stage canvas").count()).toBe(1);
+    await waitFor(`${character} saved`, () => Bun.deepEquals(look(), { mode: "orb", character }) || undefined);
+    await orb.evaluate((c) => (globalThis as unknown as { __e2eDeliver(e: string, p: unknown): void }).__e2eDeliver("presence-pref", { mode: "orb", character: c }), character);
+    await orb.locator(".has-gl canvas").waitFor();
+    await waitFor(`${character} in the floating window`, async () => {
+      const src = await orb.locator(".presence-character-still").getAttribute("src");
+      const isNew = src !== null && !pictures.has(src);
+      if (isNew) pictures.add(src);
+      return isNew || undefined;
+    });
+  }
+  await s.locator("#settings-back").click();
+  await s.locator(".ds-press-sub", { hasText: "Pixel mage" }).waitFor();
+  await waitFor("the row to take the focus back", async () => (await s.evaluate("document.activeElement?.closest('[data-setting]')?.dataset.setting")) === "presence" || undefined);
+  expect(await s.locator(".lk-stage canvas").count()).toBe(0);
+}, T);
+
+test("the page of looks fits every width of the window", async () => {
+  const s = await openLook(LOOK);
+  await s.getByRole("button", { name: "How Engine appears" }).click();
+  await s.locator(".lk-stage .has-gl canvas").waitFor();
+  for (const font of ["", "DejaVu Sans, Verdana, sans-serif"]) for (const width of [640, 761, 840, 921, 960]) {
+    await s.evaluate(`document.documentElement.style.setProperty("--ds-font", ${JSON.stringify(font)})`);
+    await s.setViewportSize({ width, height: 720 });
+    const [list, states, room] = [await s.getByRole("radiogroup", { name: "How Engine appears" }).boundingBox(), await s.getByRole("radiogroup", { name: "Show it" }).boundingBox(), await s.locator(".lk-show").boundingBox()];
+    expect({ font, width, fits: states!.x >= room!.x && states!.x + states!.width <= room!.x + room!.width }).toEqual({ font, width, fits: true });
+    expect({ font, width, apart: states!.x >= list!.x + list!.width || states!.y + states!.height <= list!.y }).toEqual({ font, width, apart: true });
+  }
 }, T);

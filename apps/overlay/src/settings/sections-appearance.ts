@@ -1,8 +1,11 @@
 import { segments } from "../ui/ds.js";
-import { choice, row, section } from "./dom.js";
+import { portrait } from "../presence/portrait.js";
+import { parsePresencePref } from "../presence/prefs.js";
+import { lookOf, nameOfLook } from "../presence/presets.js";
+import { pressRow } from "../ui/index.js";
+import { choice, row, section, setting } from "./dom.js";
 import { nameOf } from "./index-of-settings.js";
 import { DEFAULT_APPEARANCE, PILL_STYLES, THEMES, parseAppearance, type AppearancePref, type PillStyle, type Theme } from "../appearance/prefs.js";
-import { presenceRow } from "./sections-voice.js";
 import type { EngineSettings, SettingsView } from "./types.js";
 import type { Callbacks } from "./ui-types.js";
 
@@ -23,6 +26,17 @@ export function themeRow(cb: Pick<Callbacks, "edit">): { el: HTMLElement; show(t
   return { el: row("theme", picks.el), show: picks.show };
 }
 
+function presenceRow(draft: EngineSettings, cb: Pick<Callbacks, "open">): HTMLElement {
+  const look = lookOf(parsePresencePref(draft.presence));
+  return setting("presence", pressRow({
+    look: "door",
+    title: nameOf("presence"),
+    sub: nameOfLook(look),
+    lead: portrait(look),
+    onClick: () => cb.open?.("presence"),
+  }));
+}
+
 export function pillSection(view: SettingsView, draft: EngineSettings, cb: Callbacks): HTMLElement {
   const { pill } = parseAppearance(draft.appearance);
   const styles = view.catalog.pillStyles ?? [...PILL_STYLES];
@@ -30,7 +44,7 @@ export function pillSection(view: SettingsView, draft: EngineSettings, cb: Callb
     editAppearance(cb, (a) => { a.pill.style = v; }),
   );
   return section("pill", "Orb and voice pill", [
-    presenceRow(view, draft, cb),
+    presenceRow(draft, cb),
     row("pill-text", style, "What you say and what Engine answers.", "Pill text"),
   ]);
 }

@@ -364,7 +364,7 @@
     "apps/overlay/src/settings/sections-appearance.ts element": 1,
     "apps/overlay/src/settings/sections-models.ts element": 5,
     "apps/overlay/src/settings/sections-shortcuts.ts element": 1,
-    "apps/overlay/src/settings/sections-voice.ts element": 2,
+    "apps/overlay/src/settings/sections-voice.ts element": 1,
     "apps/overlay/src/settings/settings.css control": 8,
     "apps/overlay/src/settings/settings.css part of ui": 2,
     "apps/overlay/src/settings/settings.css token": 1,

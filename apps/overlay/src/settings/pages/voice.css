@@ -68,7 +68,7 @@
 .v-before > p { max-width: 72ch; margin: 0; }
 .v-picks > .sv-data { padding-left: 32px; }
 .v-picks > .hint { padding: 0 0 9px 32px; }
-.v-in-use { max-width: none; margin-right: -27px; white-space: nowrap; }
+.v-in-use { max-width: none; margin-right: calc(-1 * min(27px, var(--ds-bleed, 32px))); white-space: nowrap; }
 .v-more { padding-top: 16px; }
 
 @media (max-width: 820px) {

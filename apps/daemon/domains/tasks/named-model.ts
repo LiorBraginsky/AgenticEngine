@@ -29,6 +29,12 @@ export function saysModel(said: string, { name }: Pick<TaskModel, "name">): bool
 
 export const tasksMayUse = (deps: Pick<NamedModelDeps, "models" | "whyNot">): TaskModel[] => deps.models().filter((m) => deps.whyNot(m.ref) === undefined);
 
+export const restingModels = (deps: Pick<NamedModelDeps, "models" | "whyNot">): { ai: string; why: string }[] =>
+  deps.models().flatMap((m) => {
+    const not = deps.whyNot(m.ref);
+    return not === undefined ? [] : [{ ai: aiText(m), why: NO_TASKS[not] }];
+  });
+
 export type UsualModel = { client: ModelClient; ref: string; isMain: boolean } | "connection" | "none_allowed";
 
 export function usualModel(deps: Omit<NamedModelDeps, "toolSupport">, main: ModelClient | undefined): UsualModel {

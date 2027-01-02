@@ -473,9 +473,7 @@ test("work that takes over a second shows as working, until it ends or Engine sp
   expect(shown()).toBe("thinking");
 
   working(true);
-  t.server({ type: "voice_state", state: "speaking" });
   t.fire(1_000);
-  expect(shown()).toBe("speaking");
   t.server({ type: "voice_state", state: "listening" });
   expect(shown()).toBe("working");
   t.server({ type: "voice_state", state: "hearing" });
@@ -485,6 +483,37 @@ test("work that takes over a second shows as working, until it ends or Engine sp
   expect(shown()).toBe("working");
   t.server({ type: "turn_retracted", turn_id: "t1" });
   expect(shown()).toBe("thinking");
+});
+
+test("words before the work: Speaking while they sound, then Working although the turn still counts as speaking", () => {
+  const t = setup();
+  const shown = (): string | undefined => t.states.at(-1)?.state;
+  const sounds = (ms: number): void => {
+    t.players[0]!.pending = ms;
+    t.fake.fire("message", { data: Int16Array.from([1, 2]).buffer });
+  };
+  t.ctl.start("auto");
+  t.server({ type: "speak_started", turn_id: "t1" });
+  t.server({ type: "voice_state", state: "speaking" });
+  sounds(1_500);
+  t.server({ type: "working", turn_id: "t1", on: true });
+  t.fire(1_000);
+  expect(shown()).toBe("speaking");
+  t.players[0]!.pending = 0;
+  t.fire(1_500);
+  expect(shown()).toBe("working");
+
+  sounds(400);
+  expect(shown()).toBe("speaking");
+  t.fire(50);
+  expect(shown()).toBe("speaking");
+  t.players[0]!.pending = 0;
+  t.fire(400);
+  expect(shown()).toBe("working");
+  t.server({ type: "working", turn_id: "t1", on: false });
+  expect(shown()).toBe("speaking");
+  t.ctl.stop();
+  expect(t.pendingTimers()).toBe(0);
 });
 
 test("with the mic off, and after the talk is over, work does not change what shows", () => {

@@ -75,7 +75,7 @@ export const VOICE_STATE_LABELS: Record<VoiceIndicatorState, string> = {
 const QUIET: ReadonlySet<VoiceState> = new Set(["listening", "idle"]);
 const ASKED_LIVES_MS = 60_000;
 
-const FREE_TO_WORK: ReadonlySet<VoiceState> = new Set(["listening", "thinking"]);
+const FREE_TO_WORK: ReadonlySet<VoiceState> = new Set(["listening", "thinking", "speaking"]);
 
 interface Session {
   gen: number;
@@ -174,7 +174,7 @@ export class VoiceController {
       ),
       work: new WorkSign(this.deps.timers ?? realTimers, () => {
         if (this.isLive(s) && FREE_TO_WORK.has(s.lastState.state)) this.showState(s);
-      }),
+      }, () => player.pendingMs?.() ?? 0),
     };
     this.session = s;
     this.deps.onCaption?.({ type: "reset" });
@@ -335,6 +335,7 @@ export class VoiceController {
     const s = this.session;
     if (s === undefined || s.gen !== gen || s.dropAudio) return;
     s.player.enqueue(pcm);
+    s.work.soundCame();
   }
 
   private onServerMessage(gen: number, msg: ServerMessage): void {

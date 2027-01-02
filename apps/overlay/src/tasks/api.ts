@@ -1,4 +1,4 @@
-import type { TaskAnswerRequest, TaskRow, TasksReply, TaskViewReply } from "@agentic/contracts";
+import type { TaskAnswerRequest, TaskRow, TasksReply, TaskViewReply, ThinkingLevel } from "@agentic/contracts";
 import { parseReply } from "@agentic/daemon-client";
 import { clientOf, reached, refusalBody, timeoutOf, type SettingsApiDeps } from "../settings/api.js";
 
@@ -16,6 +16,7 @@ export interface TasksApi {
   message(taskId: string, text: string): Promise<boolean>;
   openFile(taskId: string): Promise<boolean>;
   resume(taskId: string, model?: string): Promise<boolean>;
+  think(taskId: string, thinking: ThinkingLevel): Promise<boolean>;
 }
 
 export async function jsonOf(res: Response): Promise<unknown> {
@@ -67,6 +68,9 @@ export function createTasksApi(deps: TasksApiDeps): TasksApi {
     },
     async resume(taskId, model) {
       return reached(await client.send("tasks.continue", { params: { id: taskId }, body: model === undefined ? {} : { model } }, timeoutOf(deps)))?.ok === true;
+    },
+    async think(taskId, thinking) {
+      return reached(await client.send("tasks.thinking", { params: { id: taskId }, body: { thinking } }, timeoutOf(deps)))?.ok === true;
     },
   };
 }

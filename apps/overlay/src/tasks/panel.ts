@@ -9,6 +9,7 @@ import { asks, GROUPS, isActive, type FoldedGroups } from "./list.js";
 import type { AiChoice } from "./other-ais.js";
 import { createPanelList, keepEqual } from "./panel-list.js";
 import { renderThread } from "./thread.js";
+import { thinkingChip, type ThinkingChip } from "./thinking-chip.js";
 import { lineText, stateText } from "./words.js";
 
 export const PANEL_POLL_MS = 2_000;
@@ -89,7 +90,7 @@ export function createTasksPanel(deps: TasksPanelDeps): TasksPanel {
   let cardShown: DeskCard | undefined;
   const sending = new Set<string>();
   let revealed: string | undefined;
-  let aiMenu: { list: Dropdown; service: HTMLElement; box: HTMLElement; painted: string } | undefined;
+  let aiMenu: { list: Dropdown; thinking: ThinkingChip; service: HTMLElement; box: HTMLElement; painted: string } | undefined;
   let added = "";
   let events: PanelEvents = { moved: () => {}, gone: () => {}, focusLost: () => {}, say: () => {}, escape: () => {}, chose: () => {} };
   const list = createPanelList({
@@ -223,18 +224,21 @@ export function createTasksPanel(deps: TasksPanelDeps): TasksPanel {
     return [other, act("Continue", () => api.resume(task.id), true, () => whyRests(view, "Not started."))];
   }
 
-  async function useAi(id: string, ref: string): Promise<string | undefined> {
-    const worked = await api.resume(id, ref);
+  const closed = (inside: HTMLElement): void => { if (inside.contains(document.activeElement)) events.focusLost(); };
+
+  async function saved(id: string, saving: Promise<boolean>): Promise<string | undefined> {
+    const worked = await saving;
     if (taskId === id) await refresh();
     return worked ? undefined : NOT_DONE;
   }
 
-  function aiBox({ id, model }: TaskRow): HTMLElement | undefined {
+  function aiBox({ id, model, thinking }: TaskRow): HTMLElement | undefined {
     if (model === undefined) return undefined;
     if (aiMenu === undefined) {
-      const list = dropdown<string>({ label: "Model", name: "task-model", value: "", groups: [], look: "chip", foot: GETS_ALL, save: (ref) => useAi(id, ref), onClose: () => { if (list.el.contains(document.activeElement)) events.focusLost(); } });
+      const list = dropdown<string>({ label: "Model", name: "task-model", value: "", groups: [], look: "chip", foot: GETS_ALL, save: (ref) => saved(id, api.resume(id, ref)), onClose: () => closed(list.el) });
+      const chip = thinkingChip((level) => saved(id, api.think(id, level)), closed);
       const service = el("span", "tk-note");
-      aiMenu = { list, service, box: el("div", "tk-ai", [list.el, service]), painted: "" };
+      aiMenu = { list, thinking: chip, service, box: el("div", "tk-ai", [list.el, service, chip.el]), painted: "" };
     }
     const options = deps.ais.options(model, reply?.tasks ?? []);
     const next = JSON.stringify([model, options.map(({ lead, ...shown }) => [shown, lead.outerHTML])]);
@@ -243,6 +247,7 @@ export function createTasksPanel(deps: TasksPanelDeps): TasksPanel {
       aiMenu.service.textContent = model.local ? "Local" : lineText(model.service ?? "");
       aiMenu.painted = next;
     }
+    aiMenu.thinking.show(thinking);
     return aiMenu.box;
   }
 
@@ -337,6 +342,7 @@ export function createTasksPanel(deps: TasksPanelDeps): TasksPanel {
     added = "";
     article = el("article", "tk-thread");
     aiMenu?.list.close();
+    aiMenu?.thinking.close();
     aiMenu = undefined;
     latest += 1;
     desk.clear();

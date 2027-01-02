@@ -1,4 +1,4 @@
-import { TaskContinueRequest, TaskMessageRequest, type TaskRefusal, type TaskReply, type TaskRow } from "@agentic/contracts";
+import { TaskContinueRequest, TaskMessageRequest, TaskThinkingRequest, type TaskRefusal, type TaskReply, type TaskRow } from "@agentic/contracts";
 import { readJsonBody, type Handler } from "@agentic/kernel";
 import { addressesIn } from "./addresses.js";
 import type { TaskRunner } from "./runner.js";
@@ -44,6 +44,9 @@ export const continueRoute = (deps: ControlRoutesDeps): Handler =>
     if (!deps.mayGoOn(id, model)) return "unknown_model";
     return (model ? deps.runner.useModel(id, model) : deps.runner.resume(id, model)) ? undefined : "wrong_status";
   });
+
+export const thinkingRoute = (deps: ControlRoutesDeps): Handler =>
+  change(deps, TaskThinkingRequest, (id, { thinking }) => (deps.runner.think(id, thinking) ? undefined : "wrong_status"));
 
 export const messageRoute = (deps: ControlRoutesDeps): Handler =>
   change(deps, TaskMessageRequest, (id, { text }) => {

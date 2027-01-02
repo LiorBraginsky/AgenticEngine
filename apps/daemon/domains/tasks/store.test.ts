@@ -188,3 +188,15 @@ test("what a person said is always kept in the envelope, so a brief that looks l
   ]);
   expect([null, "plain", "[]", '{"urls":[]}'].map(readStepText)).toStrictEqual([undefined, undefined, undefined, undefined]);
 });
+
+test("a database from before the strength of a task opens, keeps its tasks, and a level this build does not know counts as none", () => {
+  const { id } = open().create({ threadId: "th", title: "Old" }, { text: "brief" }, NOW);
+  db.exec("ALTER TABLE tasks DROP COLUMN thinking");
+  const store = open();
+  expect(store.task(id)).toMatchObject({ title: "Old", status: "working", thinking: null });
+  const made = store.create({ threadId: "th", title: "New", thinking: "careful" }, { text: "brief" }, NOW);
+  expect(open().task(made.id)!.thinking).toBe("careful");
+  db.query("UPDATE tasks SET thinking = 'deepest' WHERE id = ?").run(made.id);
+  expect(store.task(made.id)!.thinking).toBeNull();
+  expect(databaseFormat(db)).toBeLessThanOrEqual(DATABASE_FORMAT);
+});

@@ -3,6 +3,8 @@ mod calls;
 #[cfg(any(target_os = "macos", test))]
 mod drafts;
 #[cfg(any(target_os = "macos", test))]
+mod edits;
+#[cfg(any(target_os = "macos", test))]
 mod listing;
 #[cfg(any(target_os = "macos", test))]
 mod page;

@@ -112,7 +112,7 @@ export function mountMonthLimit(host: HTMLElement, kinds: HTMLElement, { edit, n
   const total = el("div", "lm-total");
   const who = el("div", "lm-when", ["Paid by your keys"]);
   const part = limitPart("total", edit);
-  const text = el("div", "lm-band-text", [tooltip(total, { about: "this month", points: [{ title: "On this Mac", text: "Models on this Mac are free." }] }), who]);
+  const text = el("div", "lm-band-text", [tooltip(total, { about: "this month", points: [{ title: "Local models", text: "Models on this Mac are free." }] }), who]);
   text.dataset["tipRow"] = "";
   host.replaceChildren(setting("limit-total", el("div", "lm-band", [
     el("div", "lm-band-row", [text, el("div", "lm-band-pick", [el("span", undefined, [nameOf("limit-total")]), part.pick.el])]),

@@ -48,10 +48,10 @@ test("the page is empty at first and counts a turn the engine really took", asyn
       if (await model.isVisible()) await model.click();
       return (await line.count()) === 1 || undefined;
     });
-    expect(await line.innerText()).toContain("Free, on this Mac");
+    expect(await line.innerText()).toContain("Free, local");
     await s.getByText("Nothing cost money in this time.").waitFor();
     await s.getByRole("radio", { name: "List", exact: true }).click();
-    expect(await line.locator("small").innerText()).toMatch(/^On this Mac · 1 call · /);
+    expect(await line.locator("small").innerText()).toMatch(/^Local · 1 call · /);
     expect(await s.getByRole("radio", { name: "Month", exact: true }).isChecked()).toBe(true);
     await s.locator("#settings-sidebar").getByText("General", { exact: true }).click();
     expect([await s.getByLabel("Period").isVisible(), await s.getByText("Where it went").isVisible()]).toStrictEqual([false, false]);

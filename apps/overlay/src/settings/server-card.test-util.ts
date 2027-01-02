@@ -1,3 +1,4 @@
+import { brainFields } from "./brain-fields.test-util.js";
 import { createServerCard, takeOut } from "./server-card.js";
 import type { EngineSettings } from "./types.js";
 import type { Callbacks, ModelsPages } from "./ui-types.js";
@@ -10,6 +11,6 @@ export function drawServers(draft: EngineSettings, edit: Callbacks["edit"]): HTM
 
 export const serverPages = (draft: () => EngineSettings | null): ModelsPages => ({
   show(part, view, cb) {
-    return part === "service" ? [drawServers(draft() ?? view.settings, cb.edit)] : [];
+    return part === "service" ? [drawServers(draft() ?? view.settings, cb.edit), brainFields(view, draft() ?? view.settings, cb.edit)] : [];
   },
 });

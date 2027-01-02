@@ -45,8 +45,9 @@ test("a row says who made the model, how much it reads, whether it sees images, 
 test("a long list has search and filters, suggested first; a pick hidden by a filter is kept and named", () => {
   const { list, at, rows, groups } = show({ models: long, suggested: ["m/2", "m/gone"] });
   expect(list.value()).toBe("m/2");
-  expect(groups()).toEqual(["Suggested", "All models · 11"]);
+  expect(groups()).toEqual([]);
   expect(rows()[0]).toBe("m/2");
+  expect([...host!.querySelectorAll<HTMLElement>(".ml-row")].filter((r) => r.textContent?.includes("Good first choice")).map((r) => r.dataset["model"])).toEqual(["m/2"]);
   at('.ml-row[data-model="m/7"]').click();
   const maker = listOn(host!, "model-maker");
   expect(maker.labels()).toEqual(["All makers", "Many (9)", "Few (3)"]);
@@ -67,9 +68,14 @@ test("nothing fits: the list says how to get out of it", () => {
 
 test("the model in use comes first when it is none of the suggested ones", () => {
   const { groups, rows } = show({ models: long, suggested: ["m/2"], selected: "m/5", inUse: "m/0" });
-  expect(groups()).toEqual(["In use now", "Suggested", "All models · 10"]);
+  expect(groups()).toEqual(["In use now", "Other models"]);
   expect(rows().slice(0, 2)).toEqual(["m/0", "m/2"]);
   expect(host!.querySelector<HTMLElement>('.ml-row[aria-checked="true"]')!.dataset["model"]).toBe("m/5");
+});
+
+test("the good first choice is the same model when it is the one in use", () => {
+  show({ models: long, suggested: ["m/2", "m/3"], selected: "m/2", inUse: "m/2" });
+  expect([...host!.querySelectorAll<HTMLElement>(".ml-row")].filter((r) => r.textContent?.includes("Good first choice")).map((r) => r.dataset["model"])).toEqual(["m/2"]);
 });
 
 test("a short list is only its rows; arrows move the pick, with one tab stop", () => {

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { axisStep, barChart, seriesKey, SERIES_TONES, type BarChartOptions } from "./bar-chart.js";
+import { axisStep, barChart, SHADES, seriesKey, SERIES_TONES, type BarChartOptions } from "./bar-chart.js";
 
 const CHART: BarChartOptions = {
   label: "By day",
@@ -117,8 +117,18 @@ describe("the colours", () => {
   test("a legend mark takes the colour of its bar", () => {
     const css = readFileSync(join(import.meta.dir, "bar-chart.css"), "utf8");
     for (const tone of SERIES_TONES) {
-      expect(seriesKey(tone).dataset["tone"]).toBe(tone);
-      expect(css).toContain(`:is(.ds-series-key, .ds-bars-stack b)[data-tone="${tone}"] { background: var(--ds-series-${tone}); }`);
+      expect(seriesKey({ tone }).dataset["tone"]).toBe(tone);
+      expect(css).toContain(`:is(.ds-series-key, .ds-bars-stack b)[data-tone="${tone}"] { --_tone: var(--ds-series-${tone}); }`);
     }
+    expect(css).toContain("background: color-mix(in oklab, var(--_tone) var(--_shade, 100%), var(--ds-win))");
+  });
+
+  test("a shade is lighter and keeps an edge in the full colour, so it stands out from the panel too; no more than there are", () => {
+    const css = readFileSync(join(import.meta.dir, "bar-chart.css"), "utf8");
+    expect(css).toContain(":is(.ds-series-key, .ds-bars-stack b)[data-shade] { box-shadow: inset 0 0 0 1px var(--_tone); }");
+    const shades = Array.from({ length: SHADES - 1 }, (_, i) => Number(new RegExp(`\\[data-shade="${i + 1}"\\] \\{ --_shade: (\\d+)%; \\}`).exec(css)?.[1]));
+    expect(shades).toEqual(shades.toSorted((a, b) => b - a));
+    expect(shades.every((n) => n > 0 && n < 100)).toBe(true);
+    expect([seriesKey({ tone: "1" }).dataset["shade"], seriesKey({ tone: "1", shade: 99 }).dataset["shade"], seriesKey(null).dataset["tone"]]).toStrictEqual([undefined, String(SHADES - 1), undefined]);
   });
 });

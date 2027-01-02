@@ -12,13 +12,19 @@
 .ds-bars-col em { position: absolute; top: 100%; margin-top: 5px; color: var(--ds-text-2); font-style: normal; white-space: nowrap; }
 
 .ds-series-key { display: inline-block; flex: none; width: 10px; height: 10px; border-radius: var(--ds-radius-mark); }
-:is(.ds-series-key, .ds-bars-stack b) { forced-color-adjust: none; }
-:is(.ds-series-key, .ds-bars-stack b)[data-tone="1"] { background: var(--ds-series-1); }
-:is(.ds-series-key, .ds-bars-stack b)[data-tone="2"] { background: var(--ds-series-2); }
-:is(.ds-series-key, .ds-bars-stack b)[data-tone="3"] { background: var(--ds-series-3); }
-:is(.ds-series-key, .ds-bars-stack b)[data-tone="4"] { background: var(--ds-series-4); }
-:is(.ds-series-key, .ds-bars-stack b)[data-tone="5"] { background: var(--ds-series-5); }
-:is(.ds-series-key, .ds-bars-stack b)[data-tone="other"] { background: var(--ds-series-other); }
+:is(.ds-series-key, .ds-bars-stack b) { forced-color-adjust: none; background: color-mix(in oklab, var(--_tone) var(--_shade, 100%), var(--ds-win)); }
+.ds-series-key:not([data-tone]) { background: none; box-shadow: inset 0 0 0 1.5px var(--ds-text-3); }
+:is(.ds-series-key, .ds-bars-stack b)[data-shade] { box-shadow: inset 0 0 0 1px var(--_tone); }
+:is(.ds-series-key, .ds-bars-stack b)[data-shade="1"] { --_shade: 55%; }
+:is(.ds-series-key, .ds-bars-stack b)[data-shade="2"] { --_shade: 34%; }
+:is(.ds-series-key, .ds-bars-stack b)[data-shade="3"] { --_shade: 18%; }
+:is(.ds-series-key, .ds-bars-stack b)[data-shade="4"] { --_shade: 6%; }
+:is(.ds-series-key, .ds-bars-stack b)[data-tone="1"] { --_tone: var(--ds-series-1); }
+:is(.ds-series-key, .ds-bars-stack b)[data-tone="2"] { --_tone: var(--ds-series-2); }
+:is(.ds-series-key, .ds-bars-stack b)[data-tone="3"] { --_tone: var(--ds-series-3); }
+:is(.ds-series-key, .ds-bars-stack b)[data-tone="4"] { --_tone: var(--ds-series-4); }
+:is(.ds-series-key, .ds-bars-stack b)[data-tone="5"] { --_tone: var(--ds-series-5); }
+:is(.ds-series-key, .ds-bars-stack b)[data-tone="other"] { --_tone: var(--ds-series-other); }
 
 .ds-bars-tip {
   position: absolute; top: 0; z-index: 3; min-width: 180px; max-width: 260px; padding: 10px 12px;

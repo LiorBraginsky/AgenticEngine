@@ -18,7 +18,8 @@
 .us-list tbody tr { border-top: 1px solid var(--ds-line); }
 .us-legend { margin: 0; padding: 0; list-style: none; }
 .us-line { display: flex; align-items: baseline; gap: 10px; min-height: 38px; padding: 8px 0; }
-.us-mark { flex: none; width: 10px; }
+.us-mark { flex: none; display: flex; align-items: center; align-self: center; gap: 10px; }
+.us-blank { width: 18px; }
 .us-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .us-name small { display: block; margin-top: 2px; font-size: var(--ds-text-caption); line-height: 1.4; color: var(--ds-text-2); }
 .us-share { color: var(--ds-text-2); }

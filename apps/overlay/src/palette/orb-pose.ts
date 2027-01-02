@@ -7,7 +7,7 @@ const EV_POSE_ASK = "orb-pose-ask";
 const EV_POSE = "orb-pose";
 const MAIN_LABEL = "main";
 const REPLY_MS = 200;
-const MAX_NUMBERS = 128;
+const MAX_NUMBERS = 256;
 
 export function parseOrbPose(raw: unknown): OrbPose | undefined {
   if (raw === null || typeof raw !== "object") return undefined;

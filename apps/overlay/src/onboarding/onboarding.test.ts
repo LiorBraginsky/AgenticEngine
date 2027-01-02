@@ -230,7 +230,7 @@ test("look step: pick a presence, preview follows, Start saves it", () => {
   const previews: PresencePref[] = [];
   renderOnboarding(host, init, { onDone: (r) => { done = r; }, onPrefChange: (p) => previews.push(p) });
   walk(host, 2);
-  expect([...host.querySelectorAll<HTMLElement>(".ob-choice")].map((c) => c.dataset["choice"])).toEqual(["orb", "voice-only"]);
+  expect([...host.querySelectorAll<HTMLElement>(".ob-choice")].map((c) => c.dataset["choice"])).toEqual(["orb", "spirit", "mage", "chibi", "voice-only"]);
   click(host, '.ob-choice[data-choice="voice-only"]');
   expect(previews).toEqual([{ mode: "voice-only", character: "ember" }]);
   expect(host.querySelector('.ob-choice[data-choice="voice-only"]')!.getAttribute("aria-checked")).toBe("true");

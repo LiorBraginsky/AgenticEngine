@@ -1,11 +1,13 @@
 import type { PresenceView } from "./state.js";
 import type { PresencePref } from "./prefs.js";
+import { characterOf } from "./characters.js";
 import { mountAvatar, type AvatarHandle, type MountAvatar } from "./avatar/index.js";
 import type { OrbPose } from "./avatar/pose.js";
 
 export interface PresenceDeps {
   readonly mountAvatar?: MountAvatar;
   readonly gentle?: boolean;
+  readonly tiny?: boolean;
 }
 
 function themeNow(): "dark" | "light" {
@@ -18,11 +20,11 @@ function themeNow(): "dark" | "light" {
   }
 }
 
-function buildOrb(): HTMLElement {
+function buildOrb(hasPictures: boolean): HTMLElement {
   const orb = document.createElement("div");
   orb.className = "presence-orb";
-  const still = document.createElement("div");
-  still.className = "presence-orb-still";
+  const still = document.createElement(hasPictures ? "img" : "div");
+  still.className = hasPictures ? "presence-character-still" : "presence-orb-still";
   orb.appendChild(still);
   return orb;
 }
@@ -109,6 +111,11 @@ export function mountPresence(
   let retryWait = GL_RETRY_MIN_MS;
   let glFails = 0;
   let noGl = false;
+  let character = characterOf(pref.character);
+  const showStill = (): void => {
+    const still = visual.querySelector<HTMLImageElement>(".presence-character-still");
+    if (still !== null && character !== undefined) still.src = character.stills[lastState];
+  };
   let nextLevelRetry = 0;
   let retryTimer: ReturnType<typeof setTimeout> | undefined;
   const backOff = (): void => {
@@ -122,12 +129,12 @@ export function mountPresence(
     backOff();
   };
   const tryGl = (orb: HTMLElement): void => {
-    if (noGl) return;
+    if (noGl || (character !== undefined && deps.tiny === true)) return;
     let drawnAt: number | undefined;
     orbGl = drawOrb(
       orb,
       lastState,
-      deps.mountAvatar ?? mountAvatar,
+      deps.mountAvatar ?? character?.mount ?? mountAvatar,
       deps.gentle ?? false,
       () => { drawnAt = clock(); },
       () => {
@@ -147,8 +154,9 @@ export function mountPresence(
 
   const mountOrb = (): void => {
     if (destroyed) return;
-    const orb = buildOrb();
+    const orb = buildOrb(character !== undefined);
     visual.replaceChildren(orb);
+    showStill();
     tryGl(orb);
   };
 
@@ -172,8 +180,10 @@ export function mountPresence(
 
   const setPref = (p: PresencePref): void => {
     if (destroyed) return;
-    const sameOrb = p.mode === "orb" && el.dataset.mode === "orb" && visual.querySelector(".presence-orb") !== null;
+    const next = characterOf(p.character);
+    const sameOrb = next === character && p.mode === "orb" && el.dataset.mode === "orb" && visual.querySelector(".presence-orb") !== null;
     el.dataset.mode = p.mode;
+    character = next;
     if (sameOrb) return;
     orbGl?.destroy();
     orbGl = null;
@@ -189,6 +199,7 @@ export function mountPresence(
     if (destroyed) return;
     el.dataset.state = view.state;
     lastState = view.state;
+    showStill();
     orbGl?.setReducedMotion(prefersReducedMotion());
     retryGl();
     orbGl?.setTheme(themeNow());

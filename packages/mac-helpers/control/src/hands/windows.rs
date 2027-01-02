@@ -8,7 +8,7 @@ use objc2_foundation::{NSBundle, NSString};
 
 use super::*;
 use crate::forward::{goes_to_its_space, is_ready, running};
-use crate::listing::{best_match, titled, Match};
+use crate::listing::{app_line, best_match, titled, Match};
 
 const COME_FORWARD: Duration = Duration::from_millis(1500);
 const OPEN_FOR: Duration = Duration::from_secs(5);
@@ -55,11 +55,13 @@ fn title(window: &Element) -> String {
 impl Hands {
     pub(super) fn list(&self) -> String {
         let mut out = String::new();
+        let shown = front(&self.ignored).map(|f| f.pid);
+        let untitled = [UNTITLED.to_string()];
         for pid in owners(&self.ignored) {
             let Some((_, name, _)) = app_of(pid) else { continue };
             let windows = Element::app(pid).get("AXWindows").map(|v| as_elements(&v)).unwrap_or_default();
             let titles: Vec<String> = windows.iter().map(title).map(|t| if t.is_empty() { UNTITLED.into() } else { format!("{t:?}") }).collect();
-            out.push_str(&format!("{name:?}: {}\n", if titles.is_empty() { UNTITLED.into() } else { titles.join(", ") }));
+            out.push_str(&app_line(&name, if titles.is_empty() { &untitled } else { &titles }, shown == Some(pid)));
         }
         if out.is_empty() { "No other app has a window open.".into() } else { out }
     }

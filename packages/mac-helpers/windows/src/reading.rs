@@ -131,6 +131,14 @@ impl Front {
     pub fn rect(&self) -> Rect {
         self.rect
     }
+
+    pub fn number(&self) -> i64 {
+        self.number
+    }
+
+    pub fn is_same_window(&self, other: &Front) -> bool {
+        self.number == other.number
+    }
 }
 
 fn windows(options: CGWindowListOption) -> Vec<Front> {

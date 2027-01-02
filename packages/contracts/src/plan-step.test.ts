@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { InPlan, StepDone } from "./plan-step.js";
+import { InPlan, StepDone, WentToWindow } from "./plan-step.js";
 
 const fixture = (name: string): unknown => JSON.parse(readFileSync(join(import.meta.dir, "../../mac-helpers/control/fixtures", name), "utf8"));
 
@@ -12,4 +12,8 @@ test("what the program answers to a step of a plan fits the contract", () => {
   expect(StepDone.safeParse({ ...(told as object), isError: true }).success).toBe(false);
   expect(StepDone.safeParse(fixture("look-final.json")).success).toBe(false);
   expect([true, "last", false, "first"].map((mark) => InPlan.safeParse(mark).success)).toEqual([true, true, false, false]);
+});
+
+test("a move to another window is read in the words of the Mac helper", () => {
+  expect(WentToWindow.parse(fixture("moved.json"))._meta.engine.moved).toEqual({ from: { app: "TextEdit", window: 41 }, to: { app: "Notes", window: 52 } });
 });

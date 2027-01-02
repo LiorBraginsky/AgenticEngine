@@ -1,6 +1,6 @@
 import { WORK_INTERRUPTED_TEXT } from "./unsaid.js";
 import { afterEach, expect, spyOn, test } from "bun:test";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseEnvelope } from "@agentic/protocol";
@@ -340,17 +340,19 @@ test("a spoken 'yes' to a shown approval card, then the user goes on: nothing ru
   expect(runs).toBe(1);
 });
 
+const MOVED: unknown = JSON.parse(readFileSync(new URL("../../../../packages/mac-helpers/control/fixtures/moved.json", import.meta.url), "utf8"));
 type Answered = NonNullable<ReturnType<ApprovalGatePort["takeAnswered"]>>;
-function atWork(rounds: ModelEvent[][], answered?: Answered["kind"], wentOut = false) {
+function atWork(rounds: ModelEvent[][], answered?: Answered["kind"], wentOut = false, allowed = false) {
   const plan = { name: "do_steps", inputSchema: { type: "object" }, readOnly: false, modelVisible: true, runsSteps: true as const, policy: "ask" as const };
   const final = { name: "press_final", step: "last" as const, inputSchema: { type: "object" }, readOnly: false, destructive: true as const, modelVisible: true, policy: "ask" as const };
   const tool = { step: "any" as const, name: "press", inputSchema: { type: "object" }, readOnly: false, modelVisible: true, policy: "ask" as const };
-  const sets: ConnectorToolSet[] = [{ connectorId: "mac", connectorName: "Control this Mac", wholeWork: { ask: "Let Engine control this Mac?", note: "" }, tools: [tool, final, plan] }];
+  const sets: ConnectorToolSet[] = [{ connectorId: "mac", connectorName: "Control this Mac", wholeWork: { ask: "Let Engine control this Mac?", note: "" }, tools: [tool, { ...tool, name: "switch_to" }, final, plan] }];
   const work = new Work();
   work.allow("th", "mac", undefined);
   const approval = new PendingApprovals().create({ threadId: "th", connectorId: "mac", connectorName: "Control this Mac", toolName: "press_final", arguments: {} });
+  if (allowed) work.askedIn("th").after(MOVED);
   const done: Answered | undefined = answered && { kind: answered, approval, note: "{}" };
-  const gate: ApprovalGatePort = { pending: new PendingApprovals(), work, takeAnswered: () => done, judge: async () => ({ does: "sends", place: undefined, seen: "" }), run: async () => ({ ok: true, result: { content: [{ type: "text", text: "Pressed." }], isError: false, _meta: { engine: { same_page: false, went_out: wentOut } } } }) };
+  const gate: ApprovalGatePort = { pending: new PendingApprovals(), work, takeAnswered: () => done, judge: async () => ({ does: "sends", place: undefined, seen: "" }), run: async ({ toolName }) => toolName === "switch_to" ? { ok: true, result: MOVED, wasInFront: work.askedIn("th").after(MOVED)! } : ({ ok: true, result: { content: [{ type: "text", text: "Pressed." }], isError: false, _meta: { engine: { same_page: false, went_out: wentOut } } } }) };
   const { client, requests } = scriptedModel(rounds);
   const said: string[] = [];
   const answer = createLlmAgentProvider({ id: "llm", model: client, connectorToolPort: { ...fakePort(sets).port, approvals: gate } })
@@ -372,6 +374,44 @@ test("while Engine works in the user's apps only the words before the first step
   expect(JSON.stringify(requests[1]!.messages.at(-1))).toContain("call the next tool without a word");
   expect(JSON.stringify(requests[1]!.messages.at(-1))).toContain("tell in a few words the result");
   expect(requests[0]!.tools!.find((t) => t.name === "mac__press")!.description).toStartWith("[Control this Mac] Call it at once, without a word before it.");
+});
+
+test("after Engine went to another window than the person had in front, it may say where it will work before it acts there, once", async () => {
+  const { said, requests, answer } = atWork([
+    [CALL("1", "mac__switch_to", { app: "Notes" }), DONE("tool_use")],
+    [TEXT("I will write in Notes."), PRESS("2"), DONE("tool_use")],
+    [TEXT("Now the next one."), PRESS("3"), DONE("tool_use")],
+    [TEXT("Added in Notes."), DONE("end")],
+  ]);
+  expect(await answer).toMatchObject({ ok: true, finalText: "Added in Notes." });
+  expect(said).toEqual(["round_end", "I will write in Notes.", "round_end", "round_end", "Added in Notes.", "round_end", "done"]);
+  expect(JSON.stringify(requests[1]!.messages.at(-1))).toContain("In front when the user asked: ");
+  expect(JSON.stringify(requests[2]!.messages.at(-1))).not.toContain("In front when the user asked");
+});
+
+test("a second call beside the move, and a move allowed on a card, leave the chance to say where", async () => {
+  const beside = atWork([
+    [CALL("1", "mac__switch_to", { app: "Notes" }), PRESS("2"), DONE("tool_use")],
+    [TEXT("I will write in Notes."), PRESS("3"), DONE("tool_use")],
+    [TEXT("Added."), DONE("end")],
+  ]);
+  await beside.answer;
+  expect(beside.said).toContain("I will write in Notes.");
+  const onCard = atWork([[TEXT("I will write in Notes."), PRESS("1"), DONE("tool_use")], [TEXT("Added."), DONE("end")]], "ran", false, true);
+  await onCard.answer;
+  expect(onCard.said).toContain("I will write in Notes.");
+});
+
+test("when nothing more is said after a move, the words kept from before it are said aloud", async () => {
+  const { said, answer } = atWork([[PRESS("1"), DONE("tool_use")], [TEXT("Now I switch."), CALL("2", "mac__switch_to", { app: "Notes" }), DONE("tool_use")], [DONE("end")], [DONE("end")]]);
+  expect(await answer).toMatchObject({ ok: true, finalText: "Now I switch." });
+  expect(said).toContain("Now I switch.");
+});
+
+test("when nothing is said after a move to another window, the model is still asked once more for the result", async () => {
+  const { said, answer } = atWork([[CALL("1", "mac__switch_to", { app: "Notes" }), DONE("tool_use")], [DONE("end")], [TEXT("Notes is open."), DONE("end")]]);
+  expect(await answer).toMatchObject({ ok: true, finalText: "Notes is open." });
+  expect(said).toEqual(["round_end", "Notes is open.", "round_end", "done"]);
 });
 
 test("when a plan's message is seen sent, the words given for the end are said and the model is not asked again", async () => {

@@ -2,7 +2,7 @@
   {
     "name": "list_windows",
     "title": "List open windows",
-    "description": "Lists the apps that have windows open on this Mac, with the titles of their windows. Engine's own window is never listed.",
+    "description": "Lists the apps that have windows open on this Mac, with the titles of their windows, and tells which app is in front. Engine's own window is never listed.",
     "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false },
     "annotations": { "readOnlyHint": true },
     "_meta": { "engine": { "conversationOnly": true } }
@@ -10,7 +10,7 @@
   {
     "name": "read_window",
     "title": "Read the window in front",
-    "description": "Reads the window in front so that you can act in it: every part gets an element id and a name. It shows one window only, the one on top: if the user means another one, find it with list_windows and bring it up with switch_to. Engine's own windows are never read. Call it first whenever the user asks you to do something in an app or on the screen (\"send this\", \"attach a file here\", \"open the second tab\"): look at what they have in front of them, do not ask back what they mean. Call it before press, press_final, type_text or scroll, and again when you have not seen the window for a while. The actions below answer with the window as it is after them, with new element ids: go on from that answer, do not call read_window after each of them. Call it without a word before it: never say that you will look. To only explain what is on the screen, use another tool if you have one.",
+    "description": "Reads the window in front so that you can act in it: every part gets an element id and a name. It shows one window only, the one on top. A text, note, file or field that the user speaks of without saying where it is, is the one in this window, if the window has one: work here. If the user means another window, find it with list_windows and bring it up with switch_to. Engine's own windows are never read. Call it first whenever the user asks you to do something in an app or on the screen (\"send this\", \"attach a file here\", \"open the second tab\"): look at what they have in front of them, do not ask back what they mean. Call it before press, press_final, type_text or scroll, and again when you have not seen the window for a while. The actions below answer with the window as it is after them, with new element ids: go on from that answer, do not call read_window after each of them. Call it without a word before it: never say that you will look. To only explain what is on the screen, use another tool if you have one.",
     "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false },
     "annotations": { "readOnlyHint": true },
     "_meta": { "engine": { "conversationOnly": true } }
@@ -18,7 +18,7 @@
   {
     "name": "switch_to",
     "title": "Switch to a window",
-    "description": "Brings an open app, or one of its windows, to the front and answers with the window, also from another desktop. If you know the app's name, call it without list_windows first. If the window you need is already the one you see, do not call it: go on in that window.",
+    "description": "Brings an open app, or one of its windows, to the front and answers with the window, also from another desktop. Call it only if the user named the app or the window, or if what they want is not in the window in front; the word note, text or file alone names no app. If you know the app's name, call it without list_windows first. If the window you need is already the one you see, do not call it: go on in that window.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -50,7 +50,7 @@
   {
     "name": "open_app",
     "title": "Open an app",
-    "description": "Opens an installed app by its name and answers with its window.",
+    "description": "Opens an installed app by its name and answers with its window. Call it only if the user named the app, or if what they want is not in the window in front.",
     "inputSchema": {
       "type": "object",
       "properties": { "app": { "type": "string", "maxLength": 200, "description": "The app's name." } },

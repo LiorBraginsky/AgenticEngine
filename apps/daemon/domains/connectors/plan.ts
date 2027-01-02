@@ -25,7 +25,7 @@ export function withPlanTool(tools: Known[]): Known[] {
 }
 
 const THEN_SAY =
-  "Only when the last step sends a message and that finishes everything the user asked for: the few words you would say once it is sent, in the language of your reply. " +
+  "Only when the last step sends a message and that finishes everything the user asked for: the few words you would say once it is sent, in the language of your reply; if the user did not name the app, name it. " +
   "Engine says them itself when the window shows the message sent, and your turn ends there. If anything is left to do or to tell, leave this out.";
 
 function planTool(steps: Known[]): Known {

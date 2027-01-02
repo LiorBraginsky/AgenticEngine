@@ -1,6 +1,7 @@
 import { needsButton, type PendingApproval } from "./approvals.js";
 import { CONNECTOR_TURN_BUDGET_MS, type ApprovalGatePort, type ApprovedCallOutcome } from "./connector-plane.js";
 import { capUtf8, resultText, wrapConnectorResult, wrapResultText } from "./results.js";
+import { wrapAfterMove } from "./asked-in.js";
 import { CALL_TIMEOUT_MS, shortReason, withTimeout } from "./manager.js";
 
 export type YesOrNo = "yes" | "no" | "unclear";
@@ -46,7 +47,7 @@ export function answerOf(approval: PendingApproval, outcome: ApprovedCallOutcome
       ...(approval.kind === "turn_on" ? {} : { arguments: approval.arguments }),
       outcome: "ran",
       note: `The user approved it and the Engine ran it. Do not repeat it. ${GO_ON} When everything is done, say so in a few words.`,
-      result: JSON.parse(wrapConnectorResult(approval.connectorName, outcome.result)) as unknown,
+      result: JSON.parse(outcome.wasInFront === undefined ? wrapConnectorResult(approval.connectorName, outcome.result) : wrapAfterMove(approval.connectorName, resultText(outcome.result), outcome.wasInFront)) as unknown,
     }),
   };
 }

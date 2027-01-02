@@ -72,9 +72,19 @@ function onThisMac(s: Screen, stage: Stage): HTMLElement {
   );
 }
 
+function lost(s: Screen, stage: Stage): HTMLElement {
+  const needed = neededModels(s.voice, voiceMode(s.voice))[stage === "stt" ? "hear" : "speak"];
+  const text = (): string => needed.filter((id) => isGone(s, id)).map((id) => `${labelOf(s, id)} is chosen, but Engine no longer offers it. Pick another voice.`).join(" ");
+  return s.island(text, () => {
+    const p = h("p", { className: "hint", attrs: { "data-note": "lost", role: "status" }, text: text() });
+    p.hidden = text() === "";
+    return p;
+  });
+}
+
 function missing(s: Screen, stage: Stage): HTMLElement {
   const needed = neededModels(s.voice, voiceMode(s.voice))[stage === "stt" ? "hear" : "speak"];
-  const ids = (): string[] => needed.filter((id) => !["here", "builtin", "unknown"].includes(loadFor(s, { ids: [id] }).at));
+  const ids = (): string[] => needed.filter((id) => !["here", "builtin", "gone", "unknown"].includes(loadFor(s, { ids: [id] }).at));
   const helpers = stage === "stt" ? helperIds(s) : [];
   const isDeaf = (): boolean => !isReady(loadFor(s, { ids: [], helpers }));
   return s.island(
@@ -82,11 +92,9 @@ function missing(s: Screen, stage: Stage): HTMLElement {
     () => {
       const now = ids();
       const what = listed(now.map((id) => labelOf(s, id)));
-      const isOver = now.length > 0 && loadFor(s, { ids: now, helpers }).at === "gone";
-      const why = isOver ? "Engine no longer offers it. Pick another voice." : "it is not on this Mac yet.";
       const row = h("div", { className: "v-note", attrs: { "data-note": "missing" } }, [
-        h("p", { className: "hint", text: now.length === 0 ? "Engine needs one more download to hear when you talk." : `${what} ${now.length === 1 ? `is chosen, but ${why}` : "are chosen, but they are not on this Mac yet."}` }),
-        isOver ? null : loadControl(s, { key: `missing ${stage}`, look: "row", what: what || "what Engine needs to hear when you talk", ids: now, helpers }),
+        h("p", { className: "hint", text: now.length === 0 ? "Engine needs one more download to hear when you talk." : `${what} ${now.length === 1 ? "is chosen, but it is" : "are chosen, but they are"} not on this Mac yet.` }),
+        loadControl(s, { key: `missing ${stage}`, look: "row", what: what || "what Engine needs to hear when you talk", ids: now, helpers }),
       ]);
       row.hidden = now.length === 0 && !isDeaf();
       return row;
@@ -368,7 +376,7 @@ export function pickPage(stage: Stage): (s: Screen) => (Node | null)[] {
       setting(SIDES[stage].setting, h("div", { className: "v-page" }, [
         voiceOff(s),
         modelsProblem(s, () => modelsHere(s, stage).map((m) => m.id)),
-        block("On this Mac", [onThisMac(s, stage), missing(s, stage), h("div", { className: "v-more" }, [getMore(s, stage)])]),
+        block("On this Mac", [onThisMac(s, stage), missing(s, stage), lost(s, stage), h("div", { className: "v-more" }, [getMore(s, stage)])]),
         ...(stage === "tts" ? [voiceSound(s), findVoice(s)] : []),
         ...services,
       ])),

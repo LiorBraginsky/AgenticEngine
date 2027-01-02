@@ -66,6 +66,8 @@ export const cutShortIn = (states: VoiceModelsView["states"]): string[] => Objec
 
 export const isReady = (load: Load): boolean => load.at === "here" || load.at === "builtin" || load.at === "gone" || load.at === "unknown";
 
+export const isGone = (view: VoiceModelsView, id: string): boolean => loadOf(view, { ids: [id] }).at === "gone";
+
 export const isOffered = (view: VoiceModelsView | null, id: string): boolean => !isRetired(id) || loadOf(view, { ids: [id] }).at === "here";
 
 export function isBusy(view: VoiceModelsView): boolean {

@@ -89,6 +89,12 @@ test("leaving Easy keeps every older pick of Manual but the pressed one, and say
   expect(p.voice()).toMatchObject({ mode: "manual", stt: EAR, tts: { languages: { en: "kokoro-en", uk: "holos-uk" } } });
 });
 
+test("chosen voices that are not here: Download names only what can come, and one no longer offered is told apart", async () => {
+  const p = await open({ voice: { mode: "manual", tts: { default: "macos-say", languages: { en: "kokoro-en", uk: "holos-uk" } } }, states: { "kokoro-en": { state: "missing", bytes: 0 } } });
+  expect(p.speaks().querySelector('[data-note="missing"]')?.textContent).toStartWith("Kokoro (English) is chosen, but it is not on this Mac yet.");
+  expect(p.speaks().querySelector('[data-note="lost"]')?.textContent).toBe("HolosTTS (Ukrainian) is chosen, but Engine no longer offers it. Pick another voice.");
+});
+
 test("a language with no older pick keeps the voice Easy used", async () => {
   const p = await open({ voice: { mode: "easy", tts: { default: "macos-say", languages: {} } } });
   expect(note(p.listens(), "moves")).toEndWith("Voice moves to Manual.");

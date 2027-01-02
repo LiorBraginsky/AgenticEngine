@@ -382,7 +382,7 @@ export class VoiceModelLibrary {
 
   dropForgottenParts(needed: readonly string[]): void {
     const cache = hfCacheRoot(this.deps.env);
-    const wanted = new Set(needed.map((id) => this.sources.get(id)?.repo));
+    const wanted = new Set(needed.filter((id) => this.isOffered(id)).map((id) => this.sources.get(id)?.repo));
     for (const source of this.sources.values()) {
       if (!source || wanted.has(source.repo)) continue;
       const dir = repoDir(cache, source.repo);

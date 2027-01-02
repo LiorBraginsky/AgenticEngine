@@ -95,11 +95,12 @@ export function mountAddOwnPage(host: HTMLElement, { store, onAdded, onBrought }
     return [h("div", {}, rows), h("p", { className: "cx-none", text: "They come turned off. You turn on the ones you want." }), h("div", {}, [press])];
   }
 
-  async function look(): Promise<void> {
+  async function look(isAgain = false): Promise<void> {
     body.replaceChildren(h("p", { className: "cx-none", text: `Looking in ${DESKTOP_APP}…`, attrs: { role: "status" } }));
     const candidates = await store.preview();
     if (shown !== "desktop") return;
-    body.replaceChildren(...(candidates === undefined ? [h("div", {}, [button("Look again", { attrs: { name: "look-again" }, onClick: () => { store.hush(); background(look(), PLACE); } })])] : found(candidates)));
+    body.replaceChildren(...(candidates === undefined ? [h("div", {}, [button("Look again", { attrs: { name: "look-again" }, onClick: () => { store.hush(); background(look(true), PLACE); } })])] : found(candidates)));
+    if (isAgain && document.activeElement === document.body) body.querySelector("button")?.focus({ preventScroll: true });
   }
 
   const view = drawn(store, host, said.show);

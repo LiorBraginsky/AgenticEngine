@@ -382,12 +382,18 @@ test("what could not be copied is named; when nothing was copied the page stays"
 });
 
 test("looking into Claude Desktop says so, and a failed look can be tried again", async () => {
-  const replies = [json({ error: "unreadable_config", message: "the file is broken" }, 400), json({ candidates: [] })];
+  const broken = (): Response => json({ error: "unreadable_config", message: "the file is broken" }, 400);
+  const replies = [broken(), broken(), json({ candidates: [] })];
   const w = await start({ routes: { "POST /connectors/import/claude-desktop": () => replies.shift() ?? gone() } });
   w.showOwn("desktop");
   expect(w.addOwn.textContent).toContain("Looking in Claude Desktop…");
   await until(() => w.addOwn.querySelector('[name="look-again"]') !== null);
   expect(w.said()).toBe("the file is broken");
+  const first = q(w.addOwn, '[name="look-again"]');
+  first.focus();
+  first.click();
+  await until(() => w.addOwn.querySelector('[name="look-again"]') !== null);
+  expect(document.activeElement === q(w.addOwn, '[name="look-again"]')).toBe(true);
   press(w.addOwn, "look-again");
   await until(() => w.addOwn.textContent?.includes("No connectors were found") === true);
   expect(w.said()).toBe("");
@@ -400,6 +406,7 @@ test("an answer that comes after the person left the page opens nothing", async 
     "DELETE /connectors/weather": slow(gone),
     "POST /connectors/catalog/notes/add": slow(() => json({ connector: connector("notes", "ask", { status: "needs_auth" }) }, 201)),
     "POST /connectors": slow(() => json({ connector: connector("mine") }, 201)),
+    "POST /connectors/import/claude-desktop": ({ body }) => ((body as { confirm: boolean }).confirm ? slow(() => json({ imported: ["one"], skipped: [] }))() : json({ candidates: [{ id: "one", name: "one", transport: { type: "stdio", command: "npx", args: [] }, secret_keys: [], exists: false }] })),
   } });
   press(w.page("weather"), "remove-connector");
   press(document, "ask-yes");
@@ -412,12 +419,16 @@ test("an answer that comes after the person left the page opens nothing", async 
   type(w.addOwn, "own-address", "https://mine.example.com/mcp");
   submit(w.addOwn);
   w.leaveOwn();
-  await until(() => late.length === 3);
+  w.showOwn("desktop");
+  await until(() => w.addOwn.querySelector('[name="copy-connectors"]') !== null);
+  press(w.addOwn, "copy-connectors");
+  w.leaveOwn();
+  await until(() => late.length === 4);
   const lists = w.sent("GET").length;
   for (const answer of late) answer();
-  await until(() => w.sent("GET").length >= lists + 3);
+  await until(() => w.sent("GET").length >= lists + 4);
   await afterClick();
-  expect([w.opened, w.sent("POST").map((r) => r.path)]).toStrictEqual([[], ["/connectors/catalog/notes/add", "/connectors"]]);
+  expect([w.opened, w.sent("POST").map((r) => r.path)]).toStrictEqual([[], ["/connectors/catalog/notes/add", "/connectors", "/connectors/import/claude-desktop", "/connectors/import/claude-desktop"]]);
 });
 
 test("while a removal is on its way the page stays; the words that it is gone are for one removed elsewhere", async () => {

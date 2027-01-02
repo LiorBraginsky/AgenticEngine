@@ -1,0 +1,2 @@
+.ds-says { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.ds-says > li { padding: 10px 15px; border-radius: var(--ds-radius-tile); background: var(--ds-tile-fill); color: var(--ds-text); font-size: var(--ds-text-body); line-height: 1.35; overflow-wrap: anywhere; }

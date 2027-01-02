@@ -1,4 +1,6 @@
-import { applyTheme, button, dsRoot, el, group, keycaps, row, sidebar, status, textField, toggle, type Theme } from "./ds.js";
+import { applyTheme, button, dsRoot, el, group, keycaps, row, segments, sidebar, status, textField, toggle, type Theme } from "./ds.js";
+import { appMark } from "./app-mark/app-mark.js";
+import { appGrid, appTile } from "./app-tile/app-tile.js";
 import { ask } from "./ask/ask.js";
 import { barChart } from "./bar-chart/bar-chart.js";
 import { dimLine } from "./dim-line/dim-line.js";
@@ -9,10 +11,12 @@ import { chip } from "./chip/chip.js";
 import { icon } from "./icon/icon.js";
 import { jobBand, jobRow } from "./job-band/job-band.js";
 import { letterMark } from "./letter-mark/letter-mark.js";
+import { boxLine, lineGroup } from "./line-group/line-group.js";
 import { longText } from "./long-text/long-text.js";
 import { notification } from "./notification/notification.js";
 import { showPageTitle } from "./page-title/page-title.js";
 import { pressRow, pressWith } from "./press-row/press-row.js";
+import { sayList } from "./say-list/say-list.js";
 import { tooltip } from "./tooltip/tooltip.js";
 
 const SECTIONS = [
@@ -126,6 +130,29 @@ function servicePage(): HTMLElement {
   return page;
 }
 
+function appPage(): HTMLElement {
+  const page = pictured({ width: "820px", padding: "20px 32px", boxSizing: "border-box", display: "flex", flexDirection: "column", gap: "20px" });
+  page.dataset["density"] = "roomy";
+  const nothing = (): void => undefined;
+  const title = el("h2", "ds-title");
+  showPageTitle(title, "Studio", appMark({ name: "Studio", size: "page" }), "Notes and pictures of one project");
+  const may = (label: string, value: "yes" | "ask"): HTMLElement => {
+    const pick = segments(label, [{ value: "yes", label: "Always" }, { value: "ask", label: "Ask" }], nothing);
+    pick.show(value);
+    return pick.el;
+  };
+  page.append(
+    title,
+    lineGroup({ title: "Can read", sub: "Changes nothing", control: may("All", "yes") }, [boxLine("Open a page", may("Open a page", "yes")), boxLine("Find a page", may("Find a page", "ask"))]),
+    appGrid([
+      appTile({ mark: appMark({ name: "Studio" }), title: "Studio", sub: "Asks before changes", onClick: nothing }),
+      appTile({ mark: appMark({ name: "Folder", icon: "file" }), title: "Folder", sub: "Needs your sign-in", end: button("Sign in", { kind: "connect" }), onClick: nothing }),
+    ]),
+    sayList(["Find my notes about the trip"]),
+  );
+  return page;
+}
+
 export function mountDsGallery(root: HTMLElement, theme: Theme): void {
   applyTheme(theme);
   const dark = theme === "dark" || (theme === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
@@ -184,7 +211,7 @@ export function mountDsGallery(root: HTMLElement, theme: Theme): void {
   longTextWindow.append(longTexts());
 
   const windows = h("div", "", { display: "flex", flexDirection: "column", gap: "24px" });
-  windows.append(win, servicePage(), findModels(), longTextWindow);
+  windows.append(win, servicePage(), appPage(), findModels(), longTextWindow);
   stage.append(windows, h("div", "", { display: "flex", flexDirection: "column", gap: "24px" }));
   stage.lastElementChild?.append(compact, glass);
 }

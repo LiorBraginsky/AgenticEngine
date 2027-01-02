@@ -17,6 +17,7 @@ import { Foreseen, FORESEEN, type InPlan, type NextPress, WorkPlace, WORKING_AT 
 import { background, CUT_MARK, hostEnv, KEY_BLOCK_BEGIN, KEY_BLOCK_END, MAX_LINE_CHARS, readAhead, redact } from "@agentic/kernel";
 import type { PendingApproval } from "./approvals.js";
 import { CATALOG, entryOf, type CatalogEntry } from "./catalog.js";
+import { originOf } from "./origin.js";
 import { ConnectorGate } from "./gate.js";
 import { withPlanTool } from "./plan.js";
 import { effectivePolicy, parseTools, type ConnectorTool } from "./tools.js";
@@ -279,6 +280,7 @@ export class ConnectorManager implements ConnectorToolPort {
       has_app: t.appUri !== undefined,
     }));
     const t = rec.transport;
+    const origin = originOf(rec, this.catalog);
     return {
       id: rec.id,
       name: rec.name,
@@ -288,6 +290,7 @@ export class ConnectorManager implements ConnectorToolPort {
       transport: t.type === "stdio" ? { type: "stdio", command: t.command, args: t.args } : { type: "http", url: t.url },
       tools,
       default_tools: tools.filter((t) => chosenPolicy(rec, t.name) === undefined).map((t) => t.name),
+      ...(origin !== undefined ? { origin } : {}),
     };
   }
 

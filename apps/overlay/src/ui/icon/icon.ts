@@ -28,6 +28,9 @@ const ICONS = {
   book: [p("M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"), p("M5 17a3 3 0 0 1 3-3h11")],
   down: [p("M6 9l6 6 6-6")],
   send: [p("M5 12h14M13 6l6 6-6 6")],
+  file: [p("M6 3h8l4 4v14H6zM14 3v4h4")],
+  link: [p("M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1")],
+  code: [p("M8 8l-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14")],
   laptop: [["rect", { x: "5", y: "5", width: "14", height: "10", rx: "1.5" }], p("M2.5 18.5h19")],
 } as const satisfies Record<string, readonly Shape[]>;
 export type IconName = keyof typeof ICONS;

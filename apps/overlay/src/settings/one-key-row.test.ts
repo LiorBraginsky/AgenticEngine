@@ -116,9 +116,9 @@ test("before a press each row says what goes out, who does it now and all that w
   expect(["thinks", "listens", "speaks", "remembers"].map((id) => [p.short(id), p.aside(id)])).toEqual([
     ["Sends messages, rules and memory", now], ["Sends your voice", "Whisper large-v3-turbo"], ["Sends answers. Ukrainian not listed", "Pokka"], ["Sends talks and facts", now],
   ]);
-  expect(p.points("thinks")).toEqual([`North Big instead of ${now}.`, `Memory stays with ${now}. Its setting changes from Same as talking to ${now}.`, "North Big joins My models."]);
+  expect(p.points("thinks")).toEqual([`North Big instead of ${now}.`, "Memory follows the model that thinks, so North Big remembers too.", "North Big joins My models."]);
   expect(p.points("listens")).toContain("Voice setup moves from Easy to Cloud.");
-  expect(p.sight()).toEqual(["Listens and Speaks turn Easy off", "Any cost goes to your key"]);
+  expect(p.sight()).toEqual(["Listens and Speaks turn Easy off", "Thinks turns Remembers on too, so talks and facts go to Northwind.", "Any cost goes to your key"]);
   expect(p.gets().some((x) => x.startsWith("With your messages go your rules, what Engine remembers about you"))).toBe(true);
   expect(p.gets().at(-1)).toBe("Northwind keeps recordings for 9 days. Northwind data terms");
   p.m.card("service").querySelector<HTMLElement>(`[name="sent ${NORTH}"]`)!.click();
@@ -174,10 +174,10 @@ test("the same switch takes a job back as well, to what did it before", async ()
   const p = await openRow();
   const before = structuredClone(p.engine.get());
   await p.press("one-key thinks");
-  expect(p.engine.get().models).toEqual({ brain: "north:big", fast: "north:big", memory: TALKING });
+  expect(p.engine.get().models).toEqual({ brain: "north:big", fast: "north:big", memory: null });
   await p.press("one-key thinks");
   expect(plain(p.engine.get())).toEqual(plain(before));
-  expect(p.said()).toBe("claude-sonnet-4-6 thinks now.");
+  expect(p.said()).toBe("claude-sonnet-4-6 thinks and remembers now.");
   await p.press("toast-undo");
   expect(p.engine.get().models.brain).toBe("north:big");
 });
@@ -338,7 +338,7 @@ test("the line that says what changed stays the same node, so a screen reader he
   watch.observe(p.m.root, { childList: true, subtree: true });
   closers.push(() => { watch.disconnect(); });
   await p.press("one-key thinks");
-  expect([said.textContent, said.isConnected]).toEqual(["Northwind thinks now.Undo", true]);
+  expect([said.textContent, said.isConnected]).toEqual(["Northwind thinks and remembers now.Undo", true]);
   expect(removed.length).toBeGreaterThan(0);
   expect(removed.some((n) => n.contains(said))).toBe(false);
 });
@@ -439,7 +439,7 @@ test("when the first save is refused after on and quickly off, the switch is fre
   await p.press("one-key listens");
   refuse();
   await tick();
-  expect([p.isOn("listens"), p.find("one-key listens")?.hasAttribute("aria-busy"), p.said(), p.find("toast-undo")?.textContent]).toEqual([false, false, "Northwind thinks now.", "Undo"]);
+  expect([p.isOn("listens"), p.find("one-key listens")?.hasAttribute("aria-busy"), p.said(), p.find("toast-undo")?.textContent]).toEqual([false, false, "Northwind thinks and remembers now.", "Undo"]);
   expect(document.activeElement).toBe(p.find("one-key listens")!);
 });
 
@@ -497,13 +497,14 @@ test("Thinks opens its page when every other model belongs to a service that was
   expect([p.engine.get().models.brain, p.m.went.at(-1)]).toEqual(["south:big", "thinks"]);
 });
 
-test("with no model chosen, Thinks says before the press that Remembers goes on with it", async () => {
-  const p = await openRow({ view: viewWith({}, { agent: "mock" }) });
+test.each([{}, { agent: "mock" as const }])("Thinks says before the press that Remembers goes on with it", async (more) => {
+  const p = await openRow({ view: viewWith({}, more) });
   expect(p.sight()).toContain("Thinks turns Remembers on too, so talks and facts go to Northwind.");
   await p.press("one-key thinks");
   expect(p.said()).toBe("Northwind thinks and remembers now.");
   closers.splice(0).forEach((close) => close());
-  expect((await openRow()).sight().join()).not.toContain("Remembers");
+  const picked = await openRow({ view: viewWith({}, { models: { brain: null, fast: null, memory: TALKING } }) });
+  expect(picked.sight().join()).not.toContain("Remembers");
 });
 
 test.each(["easy", "manual"] as const)("a job taken back never takes another one given since: %s with an older choice, by the switch and by Undo", async (mode) => {
@@ -569,7 +570,7 @@ test("a press on Undo while something is saving, twice on one Undo too, is no fa
   await p.press("toast-undo");
   await answer();
   await tick();
-  expect([p.isOn("listens"), p.isOn("thinks"), p.said(), p.why()]).toStrictEqual([true, true, "Northwind thinks now.", undefined]);
+  expect([p.isOn("listens"), p.isOn("thinks"), p.said(), p.why()]).toStrictEqual([true, true, "Northwind thinks and remembers now.", undefined]);
   const undo = p.find("toast-undo")!;
   undo.click();
   undo.click();

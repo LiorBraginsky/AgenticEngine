@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import type { VoiceServiceView } from "@agentic/contracts";
 import { easyNote, jobRows, saidAfter, type JobRow } from "./job-rows.js";
-import { movesOf, pressJob, sawOff, seeView, takenBack, thinksInstead, type Change, type Context, type JobPress } from "./job-switch.js";
+import { giveBack, movesOf, pressJob, sawOff, seeView, takenBack, thinksInstead, type Change, type Context, type JobPress } from "./job-switch.js";
 import { consentFor, doerOf, followsThinking, isAsApplied, missingNow, offerFor, PARTS, putBack, touchedBy, type Known, type Offer, type Part } from "./one-key.js";
 import { BIG, EARS_ONLY, LARK, modelsView, NORTH, service, TALKING, uses, viewWith } from "./one-key.test-util.js";
 import type { EngineSettings, SettingsView } from "./types.js";
@@ -74,32 +74,46 @@ test("an offer names the further parts the key can do, and none of them once it 
   expect(further(known(viewWith(), [EARS_ONLY]))).toStrictEqual(["thinks", "listens"]);
   const after = turnOn(k, "thinks", "listens", "speaks");
   expect(further(after)).toStrictEqual([]);
-  expect(uses(offerOf(after))).toEqual(["thinks", "listens", "speaks"]);
+  expect(uses(offerOf(after))).toEqual(["thinks", "listens", "speaks", "remembers"]);
 });
 
 test("switching on thinking, hearing and speaking leaves the voice switch, tasks and the rest alone", () => {
   const k = known(viewWith({ enabled: false, speed: "fast", speakers: { pokka: "uk" } }, { limits: undefined }));
   const next = turnOn(k, "thinks", "listens", "speaks").view.settings;
   const { models, voice, myModels } = next;
-  expect(models).toEqual({ brain: BIG, fast: BIG, memory: TALKING });
+  expect(models).toEqual({ brain: BIG, fast: BIG, memory: null });
   expect(myModels?.map((m) => m.ref)).toEqual([TALKING, BIG]);
   expect(voice).toEqual({ ...k.view.settings.voice, mode: "cloud", cloud: { services: ["north"], hear: { service: "north" }, speak: { service: "north", voice: "v1", name: "Ada" } } });
   const { settings } = k.view;
   for (const key of ["memory", "proactivity", "presence", "hotkeys", "endpoints"] as const) expect(next[key]).toEqual(settings[key]);
 });
 
-test("memory never moves with Thinks, on or off; only its own switch moves it", () => {
+test("memory follows the model that thinks, on and off, unless the person picked a model for it", () => {
   const k = known(viewWith());
-  expect(pressed(k, { part: "thinks", on: true }).models.memory).toBe(TALKING);
+  expect(pressed(k, { part: "thinks", on: true }).models.memory).toBeNull();
   expect(pressed(k, { part: "remembers", on: true }).models).toMatchObject({ brain: null, memory: BIG });
   expect(pressed(k, { part: "listens", on: true }).models).toEqual({ brain: null, fast: null, memory: null });
   const own = viewWith({}, { models: { brain: null, fast: null, memory: `${OTHER}:small` } });
   expect(pressed(known(own), { part: "thinks", on: true }).models.memory).toBe(`${OTHER}:small`);
   const ours = known(viewWith({}, { models: { brain: BIG, fast: BIG, memory: null }, myModels: [{ ref: TALKING, name: "Sonnet" }, { ref: BIG, name: "North Big" }] }));
   const off = pressed(ours, { part: "thinks", on: false });
-  expect(off.models).toEqual({ brain: null, fast: null, memory: BIG });
-  const after = { ...ours, view: { ...ours.view, settings: off } };
-  expect(saidAfter(after, offerOf(after), "thinks", false)).toBe("Sonnet thinks now. Northwind still remembers.");
+  expect(off.models).toEqual({ brain: null, fast: null, memory: null });
+  const saidOff = (settings: EngineSettings): string => {
+    const after = { ...ours, view: { ...ours.view, settings } };
+    return saidAfter(after, offerOf(after), "thinks", false);
+  };
+  expect(saidOff(off)).toBe("Sonnet thinks and remembers now.");
+  expect(saidOff({ ...off, models: { ...off.models, memory: BIG } })).toBe("Sonnet thinks now. Northwind still remembers.");
+});
+
+test("a service that is left takes memory along with Thinks, not back to a model that remembered long ago", () => {
+  const mine = [{ ref: TALKING, name: "Sonnet" }, { ref: `${OTHER}:small`, name: "Small" }, { ref: BIG, name: "North Big" }];
+  const k = known(viewWith({}, { models: { brain: BIG, fast: BIG, memory: null }, myModels: mine }));
+  const longAgo = structuredClone(k.view.settings);
+  longAgo.models.memory = `${OTHER}:small`;
+  const next = structuredClone(k.view.settings);
+  giveBack(next, k, NORTH, ["thinks", "remembers"], { ...NEW, earlier: { remembers: [longAgo] } });
+  expect(next.models).toEqual({ brain: null, fast: null, memory: null });
 });
 
 test("with no model that talked before, memory follows the first one, and the row has no switch then", () => {
@@ -219,7 +233,7 @@ test("Thinks goes back to the model before, else to another of My models that ca
   w.press("thinks", true);
   w.press("listens", true);
   expect(row(w.k(), "thinks", w.context)?.aside).toBe("If off, Small thinks");
-  expect(w.press("thinks", false).models).toMatchObject({ brain: `${OTHER}:small`, memory: `${OTHER}:small` });
+  expect(w.press("thinks", false).models).toMatchObject({ brain: `${OTHER}:small`, memory: null });
   const k = known(viewWith({}, { models: { brain: BIG, fast: BIG, memory: null }, myModels: mine }));
   expect(thinksInstead(k.view, NORTH, NEW)?.ref).toBe(TALKING);
   for (const spoil of [{ troubleOf: () => "key_refused" as const }, { troubleOf: () => "no_credit" as const }]) expect(thinksInstead(k.view, NORTH, { ...NEW, ...spoil })).toBeUndefined();
@@ -292,9 +306,9 @@ test("before the first key the page names what goes out, and that nothing change
 
 test("the notice after a press says what does the job, and that it waits while Voice is off", () => {
   const after = turnOn(known(viewWith({ enabled: false })), "thinks", "listens");
-  expect([saidAfter(after, offerOf(after), "thinks", true), saidAfter(after, offerOf(after), "listens", true)]).toEqual(["Northwind thinks now.", "Northwind listens when Voice is on."]);
+  expect([saidAfter(after, offerOf(after), "thinks", true), saidAfter(after, offerOf(after), "listens", true)]).toEqual(["Northwind thinks and remembers now.", "Northwind listens when Voice is on."]);
   after.view.settings.voice.mode = "easy";
-  expect(uses(offerOf(after))).toEqual(["thinks"]);
+  expect(uses(offerOf(after))).toEqual(["thinks", "remembers"]);
 });
 
 test("a model that is forced from outside has no switch, and the row says why", () => {
@@ -316,7 +330,7 @@ test("a voice that is not on this Mac is named with the macOS voice that speaks 
 
 test("a press names every other setting it changes", () => {
   const k = known(viewWith());
-  expect(movesOf(k, pressed(k, { part: "thinks", on: true })).facts.map((f) => f.text)).toEqual(["Memory stays with claude-sonnet-4-6. Its setting changes from Same as talking to claude-sonnet-4-6.", "North Big joins My models."]);
+  expect(movesOf(k, pressed(k, { part: "thinks", on: true })).facts.map((f) => f.text)).toEqual(["Memory follows the model that thinks, so North Big remembers too.", "North Big joins My models."]);
 });
 
 test("put back restores exactly what was there, and is offered only while nothing it touched has changed", () => {
@@ -333,7 +347,7 @@ test("put back restores exactly what was there, and is offered only while nothin
   expect(JSON.parse(JSON.stringify(after))).toEqual(JSON.parse(JSON.stringify(before)));
 });
 
-test.each(["easy", "manual"] as const)("whatever is pressed and taken back from %s with older choices, only the named job changes", (mode) => {
+test.each(["easy", "manual"] as const)("whatever is pressed and taken back from %s with older choices, only the named job changes, and memory with the model it follows", (mode) => {
   const SOUTH = "model:south";
   const OF = [[NORTH, "north"], [SOUTH, "south"]] as const;
   const start = (older: NonNullable<EngineSettings["voice"]["cloud"]>): Known => {
@@ -364,7 +378,7 @@ test.each(["easy", "manual"] as const)("whatever is pressed and taken back from 
       const after = { ...k, view: { ...k.view, settings: next } };
       const at = [...path, `${id} ${what}`];
       const [was, is] = [doers(k), doers(after)];
-      expect([at, PARTS.filter((p, i) => was[i] !== is[i] && p !== part)]).toEqual([at, []]);
+      expect([at, PARTS.filter((p, i) => was[i] !== is[i] && p !== part && !(p === "remembers" && part === "thinks" && k.view.settings.models.memory === null))]).toEqual([at, []]);
       if (part !== "remembers") expect([at, offerFor(after, provider)!.uses.has(part)]).toEqual([at, press.on]);
       const earlier = structuredClone(context.earlier);
       seeView(earlier, k.view, after.view);

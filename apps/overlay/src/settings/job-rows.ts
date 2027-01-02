@@ -4,7 +4,7 @@ import { rankFor } from "../onboarding/model-rank.js";
 import type { DropdownOption } from "../ui/index.js";
 import { downloadsFor, movesOf, type JobPress } from "./job-switch.js";
 import { BRAIN_VAR, pausedText } from "./my-models.js";
-import { DOES, doerOf, followsThinking, isForced, labelOf, MEMORY_VAR, PARTS, serviceNow, speechGoesTo, type Fact, type Known, type Offer, type Part, type VoicePart } from "./one-key.js";
+import { DOES, doerOf, followsThinking, isForced, labelOf, MEMORY_VAR, PARTS, rememberingNow, serviceNow, speechGoesTo, thinkingNow, type Fact, type Known, type Offer, type Part, type VoicePart } from "./one-key.js";
 import { offerOf, partsOnPlan } from "./service-offer.js";
 import type { EngineSettings, VoiceLanguage } from "./types.js";
 import { listed, speaksWith, tableLanguages } from "./voice/choices.js";
@@ -174,5 +174,6 @@ export function saidAfter(k: Known, offer: Offer, part: Part, on: boolean): stri
   const when = isLater ? "when Voice is on" : "now";
   const isMemoryToo = part === "thinks" && offer.uses.has("remembers");
   if (on) return `${label} ${part}${isMemoryToo && followsThinking(k.view, offer) ? " and remembers" : ""} ${when}.`;
-  return `${bare(doerOf(k, part)) ?? "Nothing"} ${part} ${when}.${isMemoryToo ? ` ${label} still remembers.` : ""}`;
+  const isFollowed = part === "thinks" && k.view.settings.models.memory === null && thinkingNow(k.view) !== null && rememberingNow(k.view) === thinkingNow(k.view);
+  return `${bare(doerOf(k, part)) ?? "Nothing"} ${part}${isFollowed ? " and remembers" : ""} ${when}.${isMemoryToo ? ` ${label} still remembers.` : ""}`;
 }

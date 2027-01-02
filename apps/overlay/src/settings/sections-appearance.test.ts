@@ -21,7 +21,7 @@ afterEach(() => {
   document.getElementById("window-look")?.remove();
 });
 
-function mount(settings: EngineSettings) {
+function mount(settings: EngineSettings, open?: Callbacks["open"]) {
   const view = sampleView();
   const saved = structuredClone(settings);
   let draft = settings;
@@ -30,7 +30,7 @@ function mount(settings: EngineSettings) {
     m(draft);
     paint();
   };
-  const cb: Callbacks = { edit, undo: () => undefined, discard: () => undefined, copy: () => undefined };
+  const cb: Callbacks = { edit, undo: () => undefined, discard: () => undefined, copy: () => undefined, ...(open ? { open } : {}) };
   const page = host = document.createElement("div");
   const cards = document.createElement("div");
   page.append(cards);
@@ -94,4 +94,15 @@ test("changing the theme keeps the chosen colour and shows before it is saved", 
   m.pick("theme", "dark");
   expect(m.draft().appearance).toEqual({ ...DEFAULT_APPEARANCE, theme: "dark", color: CHOSEN_COLOR });
   expect(document.documentElement.dataset["theme"]).toBe("dark");
+});
+
+test("the row says who Engine is now, opens the page of looks, and the small preview wears the same", () => {
+  const s = sampleView().settings;
+  s.presence = { mode: "orb", character: "mage" };
+  const opened: string[] = [];
+  const m = mount(s, (page) => opened.push(page));
+  const row = document.querySelector<HTMLButtonElement>('[data-setting="presence"]')!;
+  expect([row.querySelector(".ds-press-sub")!.textContent, m.pill().querySelector("img")!.src.includes("/mage/")]).toEqual(["Pixel mage", true]);
+  row.click();
+  expect(opened).toEqual(["presence"]);
 });

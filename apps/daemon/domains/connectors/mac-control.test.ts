@@ -242,7 +242,7 @@ test("steps the model asked for at once run one after another, and Stop ends the
   const second = call("type_text", { ...NEXT, text: "hi" });
   expect(await first).toContain("Pressed");
   await stopped;
-  expect(await second).toContain("said something new");
+  expect(await second).toContain("The work was stopped");
   expect(calls()).toEqual(["press"]);
   expect(manager.status(id).status).not.toBe("ready");
   expect(await (await open()).call("press", NEXT)).toContain("needs_approval");
@@ -392,7 +392,7 @@ test.each(["turned off", "removed"])("control that is %s in Settings loses its p
   expect(work.active).toBe(false);
   expect(lights).toEqual(["on", "off"]);
   expect(pending.take(asked.turn.pendingApproval!.id)).toBeUndefined();
-  expect(await midway.call("press", NEXT)).toContain("said something new");
+  expect(await midway.call("press", NEXT)).toContain("The work was stopped");
 
   if (how === "turned off") {
     expect(await settings("connectors.update", { enabled: true })).toBe(200);

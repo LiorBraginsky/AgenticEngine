@@ -6,7 +6,7 @@ import type { AppearancePref, PillPosition, PillStyle, Theme } from "./appearanc
 
 export type Permission = "never" | "once" | "armed";
 export type PresenceMode = "character" | "orb" | "voice-only";
-export type Character = "ember" | "bit";
+export type Character = "ember" | "bit" | "spirit" | "mage" | "chibi";
 export type AgentChoice = "default" | "llm" | "mock";
 export type Role = "brain" | "fast" | "memory";
 export type EndpointProfile = "ollama" | "generic";

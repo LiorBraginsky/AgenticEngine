@@ -129,7 +129,7 @@ export const ENGINE_MODELS: readonly EngineModel[] = [
 ];
 
 export const PRESENCE_MODES = ["character", "orb", "voice-only"] as const;
-export const CHARACTERS = ["ember", "bit"] as const;
+export const CHARACTERS = ["ember", "bit", "spirit", "mage", "chibi"] as const;
 export const THEMES = ["system", "light", "dark"] as const;
 export const PILL_POSITIONS = ["top-right", "top-center", "top-left", "bottom-right", "bottom-center", "bottom-left", "custom"] as const;
 export const PILL_STYLES = ["captions", "compact"] as const;

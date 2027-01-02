@@ -200,7 +200,7 @@ test("a press in the middle that needs a second look gets it, and the plan goes 
 test("Stop, new words and the beginning of speech stop a plan between two steps", async () => {
   const { work } = manager.approvals;
   for (const [interrupt, told] of [
-    [() => work.end(), "said something new"],
+    [() => work.end(), "The work was stopped"],
     [() => work.userSpoke(), "said something new"],
     [() => work.speechBegan(), "begun to say something"],
   ] as const) {

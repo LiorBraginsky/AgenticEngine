@@ -1,19 +1,16 @@
+import { demoVoice } from "../presence/demo-voice.js";
 import { mountPresence, type PresenceDeps } from "../presence/render.js";
 import type { PresencePref } from "../presence/prefs.js";
-import { MODE_LABELS, PRESENCE_MODES, type PresenceMode } from "../presence/presets.js";
+import { LOOKS, lookOf, withLook, type LookId } from "../presence/presets.js";
 import { cycleOrb, type CycleState } from "./orb-cycle.js";
 
 export const LOOK_TITLE = "How should I look?";
-const CAPTIONS: Readonly<Record<PresenceMode, string>> = {
-  orb: "I float on your screen. Drag me anywhere.",
-  "voice-only": "A small panel with your words and my answers.",
-};
 
 export interface LookItem {
-  readonly value: PresenceMode;
+  readonly value: LookId;
   readonly node: HTMLButtonElement;
 }
-type MakeRadios = (items: readonly LookItem[], current: PresenceMode, onPick: (item: LookItem) => void) => HTMLElement;
+type MakeRadios = (items: readonly LookItem[], current: LookId, onPick: (item: LookItem) => void) => HTMLElement;
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: string): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
@@ -31,12 +28,7 @@ const SCENES: Readonly<Record<CycleState, Scene>> = {
   listening: { orbWords: "What do I have today?", panelWords: "What do I have today?" },
   working: { orbWords: "Using Calendar…", panelWords: "Using Calendar…" },
 };
-const LEVEL_MS = 60;
-const VOICE_FADE = 0.12;
 const BARS = 24;
-
-const speechLevel = (sec: number): number =>
-  Math.max(0, 0.42 + 0.3 * Math.sin(sec * 7.1) * Math.sin(sec * 2.3) + 0.18 * Math.sin(sec * 13));
 
 export function voicePanel(): { node: HTMLElement; words: HTMLElement } {
   const node = el("div", "ob-look-panel");
@@ -81,41 +73,41 @@ export function renderLookStep(body: HTMLElement, initial: PresencePref, makeRad
 
   const caption = el("p", "ob-text ob-center");
   caption.setAttribute("aria-live", "polite");
-  const items = PRESENCE_MODES.map((mode) => {
-    const node = el("button", "ob-choice", MODE_LABELS[mode].name);
+  const items = LOOKS.map(({ id, name }) => {
+    const node = el("button", "ob-choice", name);
     node.type = "button";
-    node.dataset["choice"] = mode;
-    return { value: mode, node };
+    node.dataset["choice"] = id;
+    return { value: id, node };
   });
-  const select = (mode: PresenceMode): void => {
-    stage.dataset["look"] = mode;
-    caption.textContent = CAPTIONS[mode];
-    for (const { value, node } of items) {
-      node.setAttribute("aria-checked", String(value === mode));
-      node.tabIndex = value === mode ? 0 : -1;
-    }
-  };
-  const choices = makeRadios(items, initial.mode, ({ value, node }) => {
-    select(value);
+  let pref = initial;
+  const choices = makeRadios(items, lookOf(initial), ({ value, node }) => {
+    pref = withLook(pref, value);
+    select();
     node.focus();
-    onPick({ ...initial, mode: value });
+    onPick(pref);
   });
-  select(initial.mode);
+  choices.style.setProperty("--ob-count", String(items.length));
+  const select = (): void => {
+    const look = lookOf(pref);
+    stage.dataset["look"] = pref.mode;
+    if (pref.mode === "orb") orb.setPref(pref);
+    caption.textContent = LOOKS.find(({ id }) => id === look)?.says ?? "";
+    items.forEach(({ value, node }, i) => {
+      node.setAttribute("aria-checked", String(value === look));
+      node.tabIndex = value === look ? 0 : -1;
+      if (value === look) choices.style.setProperty("--ob-at", String(i));
+    });
+  };
+  select();
   body.append(stage, el("h1", "ob-title ob-center", LOOK_TITLE), caption, choices, el("p", "ob-hint ob-center", "You can change this later in Settings."));
 
   if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return orb;
   const stopCycle = cycleOrb(show);
-  let voice = 0;
-  const levels = setInterval(() => {
-    const goal = stage.dataset["state"] === "listening" ? 1 : 0;
-    voice += (goal - voice) * VOICE_FADE;
-    if (goal === 0 && voice < 0.001) voice = 0;
-    orb.setLevel(voice * speechLevel(performance.now() / 1000));
-  }, LEVEL_MS);
+  const stopVoice = demoVoice(() => stage.dataset["state"] === "listening", orb.setLevel);
   return {
     destroy: () => {
       stopCycle();
-      clearInterval(levels);
+      stopVoice();
       orb.destroy();
     },
   };

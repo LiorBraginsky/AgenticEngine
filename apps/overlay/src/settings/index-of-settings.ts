@@ -20,7 +20,8 @@ export const SETTINGS = [
   { id: "reset", name: "Reset Engine", page: "general", words: "delete erase clear remove start over data" },
 
   { id: "theme", name: "Theme", page: "look", words: "appearance dark light mode night" },
-  { id: "presence", name: "How Engine appears", page: "look", words: "appearance presence orb voice only character animation" },
+  { id: "presence", name: "How Engine appears", page: "look", words: "appearance presence orb voice only character avatar forest spirit pixel mage wizard chibi anime cat animation" },
+  { id: "look-choice", name: "Orb, a character or voice only", page: "presence", words: "avatar forest spirit pixel mage wizard chibi anime cat animation states idle listening thinking working speaking" },
   { id: "pill-position", name: "Voice pill position", page: "look", words: "place corner move drag screen" },
   { id: "pill-text", name: "Voice pill text", page: "look", words: "captions subtitles lines compact" },
   { id: "same-colour", name: "Same colour everywhere", page: "look", words: "color window windows palette cards" },

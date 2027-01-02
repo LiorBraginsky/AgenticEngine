@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import type { ConnectorView, ImportCandidate } from "./connectors-api.js";
-import { connector, entry, fire, gone, json, pickOf, q, until, world, type World, type WorldOptions } from "./connectors.test-util.js";
+import { afterClick, connector, entry, fire, gone, json, pickOf, q, until, world, type World, type WorldOptions } from "./connectors.test-util.js";
 import { checkedText, ERROR_HINTS, mayText, parseArgLines, toolText } from "./words.js";
 
 let here: World | undefined;
@@ -195,9 +195,9 @@ test("an address shows only for a person's own server; an app from the list show
 
 test("when a connector last answered is said in plain words", () => {
   const t = 1_800_000_000_000;
-  const said = (ago: number, status: ConnectorView["status"] = "ready"): string => checkedText(connector("a", "ask", { checked_at: t - ago, status }), t);
-  expect([said(20_000), said(60_000), said(5 * 60_000), said(3 * 3_600_000), said(4 * 86_400_000), said(-5_000), said(0, "error"), checkedText(connector("a"), t)]).toStrictEqual([
-    "Last answered just now", "Last answered 1 minute ago", "Last answered 5 minutes ago", "Last answered 3 hours ago", "Last answered 4 days ago", "Last answered just now", "Last checked just now", "",
+  const said = (ago: number): string => checkedText(connector("a", "ask", { checked_at: t - ago }), t);
+  expect([said(20_000), said(60_000), said(5 * 60_000), said(3 * 3_600_000), said(4 * 86_400_000), said(-5_000), checkedText(connector("a"), t)]).toStrictEqual([
+    "Last answered just now", "Last answered 1 minute ago", "Last answered 5 minutes ago", "Last answered 3 hours ago", "Last answered 4 days ago", "Last answered just now", "",
   ]);
 });
 
@@ -365,4 +365,107 @@ test("no Claude Desktop on this Mac is said in plain words", async () => {
   w.showOwn("desktop");
   await until(() => w.addOwn.textContent?.includes("No connectors were found in Claude Desktop.") === true);
   expect(w.said()).toBe("");
+});
+
+test("what could not be copied is named; when nothing was copied the page stays", async () => {
+  const replies = [{ imported: [], skipped: ["one"] }, { imported: ["one"], skipped: ["two"] }];
+  const candidates = ["one", "two"].map((name) => ({ id: name, name, transport: { type: "stdio", command: "npx", args: [name] }, secret_keys: [], exists: false }));
+  const w = await start({ routes: { "POST /connectors/import/claude-desktop": ({ body }) => json((body as { confirm: boolean }).confirm ? replies.shift() : { candidates }) } });
+  w.showOwn("desktop");
+  await until(() => w.addOwn.querySelectorAll("[role=checkbox]").length === 2);
+  press(w.addOwn, "copy-connectors");
+  await until(() => w.said().startsWith("Not copied: one."));
+  expect(w.opened).toStrictEqual([]);
+  press(w.addOwn, "copy-connectors");
+  await until(() => w.opened.length === 1);
+  expect(w.opened).toStrictEqual(["brought 1 Not copied: two."]);
+});
+
+test("looking into Claude Desktop says so, and a failed look can be tried again", async () => {
+  const replies = [json({ error: "unreadable_config", message: "the file is broken" }, 400), json({ candidates: [] })];
+  const w = await start({ routes: { "POST /connectors/import/claude-desktop": () => replies.shift() ?? gone() } });
+  w.showOwn("desktop");
+  expect(w.addOwn.textContent).toContain("Looking in Claude Desktop…");
+  await until(() => w.addOwn.querySelector('[name="look-again"]') !== null);
+  expect(w.said()).toBe("the file is broken");
+  press(w.addOwn, "look-again");
+  await until(() => w.addOwn.textContent?.includes("No connectors were found") === true);
+  expect(w.said()).toBe("");
+});
+
+test("an answer that comes after the person left the page opens nothing", async () => {
+  const late: (() => void)[] = [];
+  const slow = (r: () => Response) => (): Promise<Response> => new Promise((done) => late.push(() => done(r())));
+  const w = await openAdd({ connectors: [weather], routes: {
+    "DELETE /connectors/weather": slow(gone),
+    "POST /connectors/catalog/notes/add": slow(() => json({ connector: connector("notes", "ask", { status: "needs_auth" }) }, 201)),
+    "POST /connectors": slow(() => json({ connector: connector("mine") }, 201)),
+  } });
+  press(w.page("weather"), "remove-connector");
+  press(document, "ask-yes");
+  w.view("weather").leave();
+  w.showEntry("notes");
+  submit(w.addOne);
+  w.leaveEntry();
+  w.showOwn("address");
+  type(w.addOwn, "own-name", "Mine");
+  type(w.addOwn, "own-address", "https://mine.example.com/mcp");
+  submit(w.addOwn);
+  w.leaveOwn();
+  await until(() => late.length === 3);
+  const lists = w.sent("GET").length;
+  for (const answer of late) answer();
+  await until(() => w.sent("GET").length >= lists + 3);
+  await afterClick();
+  expect([w.opened, w.sent("POST").map((r) => r.path)]).toStrictEqual([[], ["/connectors/catalog/notes/add", "/connectors"]]);
+});
+
+test("while a removal is on its way the page stays; the words that it is gone are for one removed elsewhere", async () => {
+  const lists: ((r: Response) => void)[] = [];
+  const engine = { isSlow: false };
+  const w = await start({ connectors: [weather], routes: { "DELETE /connectors/weather": () => { engine.isSlow = true; return gone(); }, "GET /connectors": () => (engine.isSlow ? new Promise((done) => lists.push(done)) : json({ connectors: [weather] })) } });
+  const page = w.page("weather");
+  press(page, "remove-connector");
+  press(document, "ask-yes");
+  await until(() => lists.length === 1);
+  expect(page.textContent).not.toContain("no longer here");
+  lists[0]?.(json({ connectors: [] }));
+  await until(() => w.opened.length === 1);
+  w.store.say("");
+  expect(page.textContent).toContain("no longer here");
+});
+
+test("the keyboard goes to the switch when the pressed button has no reason to stay, and the switch keeps it when the page is read again", async () => {
+  const w = await start({ connectors: [{ ...weather, default_tools: [] }], routes: { PATCH: () => json({ connector: weather }) } });
+  const back = q(w.page("weather"), '[name="usual-permissions"]');
+  back.focus();
+  back.click();
+  expect([back.isConnected, document.activeElement === switchOf(w)]).toStrictEqual([false, true]);
+  w.view("weather").show("weather");
+  expect(document.activeElement === switchOf(w)).toBe(true);
+  await until(() => w.sent("PATCH").length === 1);
+});
+
+test("a tile whose Sign in button goes away leaves the keyboard on Add a connector", async () => {
+  const w = await start({ connectors: [connector("mail", "ask", { status: "needs_auth" })] });
+  q(w.list, '[name="sign-in mail"]').focus();
+  w.engine.connectors = [connector("mail")];
+  await w.store.refresh();
+  expect(document.activeElement === q(w.list, '[name="add-connector"]')).toBe(true);
+});
+
+test("a permission that was chosen keeps the keyboard when the list of tools changes", async () => {
+  const w = await start({ connectors: [weather] });
+  const radios = [...w.page("weather").querySelectorAll<HTMLInputElement>('[data-tool="set_alert"] input')];
+  radios.find((r) => r.checked)?.focus();
+  w.engine.connectors = [{ ...weather, tools: [...weather.tools, tool("send", "ask", false)] }];
+  await w.store.refresh();
+  expect((document.activeElement as HTMLInputElement | null)?.value).toBe("ask");
+});
+
+test("a connector that is signed in already says so and opens nothing", async () => {
+  const w = await start({ connectors: [connector("mail", "ask", { status: "needs_auth" })], routes: { "POST /connectors/mail/oauth/start": () => json({ error: "already_authorized", message: "x" }, 409) } });
+  press(w.page("mail"), "sign-in");
+  await until(() => w.said() === "Already signed in to mail.");
+  expect(w.sent("POST").length).toBe(1);
 });

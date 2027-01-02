@@ -7,8 +7,9 @@ import { mountConnectorPage } from "../../connectors/one.js";
 import { connectorStore, type ConnectorStore } from "../../connectors/store.js";
 import { background } from "../../lifecycle/background.js";
 import type { InnerId } from "../page-list.js";
+import type { PageItem } from "../tabs.js";
 import { screenSection } from "../sections-screen.js";
-import { lead, panelRoot, type PageContext, type SettingsPage } from "./page.js";
+import { lead, panelRoot, type PageContext, type PageHooks, type SettingsPage } from "./page.js";
 
 const stores = new WeakMap<PageContext, ConnectorStore>();
 
@@ -18,9 +19,20 @@ function storeOf(ctx: PageContext): ConnectorStore {
   return made;
 }
 
-function leave(store: ConnectorStore, clear: () => void): void {
-  store.hush();
-  clear();
+function whileShown(store: ConnectorStore, open: (item?: PageItem) => void, clear: () => void = () => undefined): Pick<PageHooks, "onOpen" | "onLeave"> {
+  let isShown = false;
+  return {
+    onOpen(item) {
+      isShown = true;
+      open(item);
+    },
+    onLeave() {
+      if (!isShown) return;
+      isShown = false;
+      store.hush();
+      clear();
+    },
+  };
 }
 
 const openOne = (ctx: PageContext) => (c: ConnectorView): void => ctx.open("connector", itemOf(c));
@@ -28,6 +40,7 @@ const openOne = (ctx: PageContext) => (c: ConnectorView): void => ctx.open("conn
 function goBack(ctx: PageContext, text: string): void {
   ctx.open("connectors");
   storeOf(ctx).say(text);
+  if (document.getElementById("settings-sidebar")?.contains(document.activeElement) !== true) document.querySelector<HTMLElement>('#connectors-root [name="add-connector"]')?.focus({ preventScroll: true });
 }
 
 export const connectors: SettingsPage = {
@@ -40,7 +53,7 @@ export const connectors: SettingsPage = {
     mountConnectorList(root, { store, onAdd: () => ctx.open("add-connector"), onOpen: openOne(ctx) });
     const refresh = (): void => background(store.refresh(), "settings");
     refresh();
-    return { onFocus: refresh, onLeave: store.hush };
+    return { onFocus: refresh, ...whileShown(store, () => undefined) };
   },
 };
 
@@ -52,10 +65,7 @@ export const connectorPages = {
     mount(host, ctx) {
       const store = storeOf(ctx);
       const page = mountConnectorPage(host, { store, head: ctx.head, onRemoved: (name) => goBack(ctx, `Removed ${name}.`) });
-      return {
-        onOpen: (item) => { if (item !== undefined) page.show(item.id); },
-        onLeave: () => leave(storeOf(ctx), page.leave),
-      };
+      return whileShown(store, (item) => { if (item !== undefined) page.show(item.id); }, page.leave);
     },
   },
   "add-connector": {
@@ -67,31 +77,25 @@ export const connectorPages = {
         onAdded: openOne(ctx),
         onOwn: (way) => ctx.open("own-connector", { id: `own ${way}`, label: OWN_WAYS.find((w) => w.id === way)?.title ?? "" }),
       });
-      return { onOpen: () => background(store.readCatalog(), "settings"), onLeave: store.hush };
+      return whileShown(store, () => background(store.readCatalog(), "settings"));
     },
   },
   "new-connector": {
     mount(host, ctx) {
       const page = mountAddOnePage(host, { store: storeOf(ctx), onAdded: openOne(ctx) });
-      return {
-        onOpen: (item) => { if (item !== undefined) page.show(item.id.replace(ENTRY, "")); },
-        onLeave: () => leave(storeOf(ctx), page.leave),
-      };
+      return whileShown(storeOf(ctx), (item) => { if (item !== undefined) page.show(item.id.replace(ENTRY, "")); }, page.leave);
     },
   },
   "own-connector": {
     mount(host, ctx) {
       const page = mountAddOwnPage(host, {
         store: storeOf(ctx), onAdded: openOne(ctx),
-        onBrought: (count) => goBack(ctx, `Copied ${count}. ${count === 1 ? "It is" : "They are"} turned off for now.`),
+        onBrought: (count, left) => goBack(ctx, `Copied ${count}. ${count === 1 ? "It is" : "They are"} turned off for now. ${left}`.trim()),
       });
-      return {
-        onOpen: (item) => {
-          const way = OWN_WAYS.find((w) => w.id === item?.id.replace(OWN, ""));
-          if (way !== undefined) page.show(way.id);
-        },
-        onLeave: () => leave(storeOf(ctx), page.leave),
-      };
+      return whileShown(storeOf(ctx), (item) => {
+        const way = OWN_WAYS.find((w) => w.id === item?.id.replace(OWN, ""));
+        if (way !== undefined) page.show(way.id);
+      }, page.leave);
     },
   },
 } as const satisfies Partial<Record<InnerId, SettingsPage>>;

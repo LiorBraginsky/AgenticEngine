@@ -21,14 +21,13 @@ export function hintFor({ error_kind, status }: ConnectorView): string {
 
 export const reasonFor = ({ error = "", status }: ConnectorView): string => (status === "needs_auth" && error === PLAIN_SIGN_IN ? "" : error);
 
-export function checkedText({ checked_at, status }: ConnectorView, now: number): string {
+export function checkedText({ checked_at }: ConnectorView, now: number): string {
   if (checked_at === undefined) return "";
-  const verb = status === "ready" ? "Last answered" : "Last checked";
   const seconds = Math.max(0, Math.round((now - checked_at) / 1000));
   const minutes = Math.round(seconds / 60);
   const hours = Math.round(minutes / 60);
-  const ago = (count: number, unit: string): string => `${verb} ${count} ${unit}${count === 1 ? "" : "s"} ago`;
-  if (seconds < 60) return `${verb} just now`;
+  const ago = (count: number, unit: string): string => `Last answered ${count} ${unit}${count === 1 ? "" : "s"} ago`;
+  if (seconds < 60) return "Last answered just now";
   if (minutes < 60) return ago(minutes, "minute");
   return hours < 48 ? ago(hours, "hour") : ago(Math.round(hours / 24), "day");
 }

@@ -70,6 +70,7 @@ export interface World {
   showEntry(id: string): void;
   showOwn(way: OwnWay): void;
   leaveEntry(): void;
+  leaveOwn(): void;
   said(): string;
   sent(method: string): Req[];
   stop(): void;
@@ -115,7 +116,7 @@ export function world({ connectors = [], catalog, routes = {}, now, scheduleSett
     mountAddPage(add, { store, onEntry: (e) => opened.push(`entry ${e.id}`), onAdded: open, onOwn: (way) => opened.push(`own ${way}`) }),
   ];
   const one = mountAddOnePage(addOne, { store, onAdded: open });
-  const own = mountAddOwnPage(addOwn, { store, onAdded: open, onBrought: (count) => opened.push(`brought ${count}`) });
+  const own = mountAddOwnPage(addOwn, { store, onAdded: open, onBrought: (count, left) => opened.push(`brought ${count} ${left}`.trim()) });
   const pageOf = (id: string): { el: HTMLElement; view: OneView } => {
     const had = pages.get(id);
     if (had !== undefined) return had;
@@ -132,6 +133,7 @@ export function world({ connectors = [], catalog, routes = {}, now, scheduleSett
     showEntry: one.show,
     showOwn: own.show,
     leaveEntry: one.leave,
+    leaveOwn: own.leave,
     said: () => q(list, ".cx-said").textContent,
     sent: (method) => reqs.filter((r) => r.method === method),
     stop() {

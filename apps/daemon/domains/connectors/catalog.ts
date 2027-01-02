@@ -307,7 +307,7 @@ export const RAW_CATALOG: unknown[] = [
     id: "knowledge-graph",
     name: "Knowledge graph",
     description: "The reference MCP memory server: a separate local knowledge graph. It never sees the Engine's own memory.",
-    short: "Its own notes, apart from Memory",
+    short: "Notes apart from Memory",
     says: ["Write down how these people are related"],
     logo: LOGOS["knowledge-graph"],
     category: "utilities",

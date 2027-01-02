@@ -19,6 +19,11 @@ export interface Said {
   isError: boolean;
 }
 
+export interface Brought {
+  imported: readonly string[];
+  skipped: readonly string[];
+}
+
 export interface ConnectorStore {
   list(): readonly ConnectorView[] | undefined;
   find(id: string): ConnectorView | undefined;
@@ -39,7 +44,7 @@ export interface ConnectorStore {
   addListed(entry: string, values: CatalogAddRequest): Promise<ConnectorView | undefined>;
   remove(id: string): Promise<boolean>;
   preview(): Promise<readonly ImportCandidate[] | undefined>;
-  bring(names: string[]): Promise<number | undefined>;
+  bring(names: string[]): Promise<Brought | undefined>;
   visit(url: string): Promise<void>;
   stop(): void;
 }
@@ -49,13 +54,14 @@ interface Save {
   patch: ConnectorPatch;
 }
 
-function withPatch(c: ConnectorView, { enabled, tools = {} }: ConnectorPatch): ConnectorView {
+function withPatch(c: ConnectorView, { enabled, tools = {}, default_tools: usual = [] }: ConnectorPatch): ConnectorView {
   const isOn = enabled ?? c.enabled;
   return {
     ...c,
     enabled: isOn,
     status: isOn ? (c.status === "disabled" ? "connecting" : c.status) : "disabled",
-    tools: c.tools.map((t) => ({ ...t, policy: (Object.hasOwn(tools, t.name) ? tools[t.name] : undefined) ?? t.policy })),
+    tools: c.tools.map((t) => ({ ...t, policy: (Object.hasOwn(tools, t.name) ? tools[t.name] : undefined) ?? (usual.includes(t.name) ? (t.read_only ? "auto" : "ask") : t.policy) })),
+    ...(c.default_tools === undefined ? {} : { default_tools: [...c.default_tools.filter((name) => !Object.hasOwn(tools, name)), ...usual] }),
   };
 }
 
@@ -260,9 +266,7 @@ export function connectorStore({ api, scheduleSettle }: StoreDeps): ConnectorSto
       say(describeFailure(r), true);
       return undefined;
     },
-    async bring(names) {
-      return (await mutate(() => confirmDesktopImport(api, names)))?.imported.length;
-    },
+    bring: (names) => mutate(() => confirmDesktopImport(api, names)),
     async visit(url) {
       const r = await openLink(api, url);
       if (r.kind !== "ok") say(describeFailure(r), true);

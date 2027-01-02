@@ -50,7 +50,7 @@ export function mountConnectorList(host: HTMLElement, { store, onAdd, onOpen }: 
     refill(grid, (all ?? []).map(tile));
   };
   setting("connectors", host).append(heading("Connected", add), said.el, none, grid);
-  const view = drawn(store, host, draw);
+  const view = drawn(store, host, draw, () => add);
   view.now();
   return view;
 }

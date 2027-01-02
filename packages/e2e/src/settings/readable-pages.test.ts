@@ -18,7 +18,7 @@ afterEach(async () => {
 }, CLEANUP_LIMIT_MS);
 afterAll(async () => { await closeBrowser(); });
 
-const UNDER_A_NAME = ".hint, .ds-press-sub, .ds-row-sub, .mem-section-sub, .lm-name small, .us-name small";
+const UNDER_A_NAME = ".hint, .ds-press-sub, .ds-row-sub, .mem-section-sub, .lm-name small, .us-name small, .ds-app-sub, .ds-line-sub";
 
 const FILLED = ".ds-btn-primary";
 

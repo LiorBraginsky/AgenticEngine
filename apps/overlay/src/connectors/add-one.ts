@@ -65,8 +65,8 @@ export function mountAddOnePage(host: HTMLElement, { store, onAdded }: AddOneDep
     const add = async (values: CatalogAddRequest): Promise<void> => {
       press.disabled = true;
       const c = await store.addListed(e.id, values).finally(() => { press.disabled = false; });
-      if (c === undefined) return;
-      if (id === e.id) onAdded(c);
+      if (c === undefined || id !== e.id) return;
+      onAdded(c);
       if (isSignIn) await store.signIn(c.id);
     };
     form.addEventListener("submit", (ev) => {

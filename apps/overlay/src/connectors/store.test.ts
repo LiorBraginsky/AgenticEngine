@@ -285,3 +285,56 @@ test("removing a connector takes it off the list even when the list cannot be re
   await s.store.refresh();
   expect(s.said()).toBe("");
 });
+
+test("of two readings the newer one wins, whichever answers last", async () => {
+  const slow = waiting();
+  const engine = { isSlow: false };
+  const s = await open([connector("notes")], { routes: { "GET /connectors": () => (engine.isSlow ? slow.ask() : json({ connectors: [connector("notes")] })) } });
+  engine.isSlow = true;
+  const readings = [s.store.refresh(), s.store.refresh()];
+  await until(() => slow.answers.length === 2);
+  slow.answers[1]?.(json({ connectors: [connector("notes", "off")] }));
+  slow.answers[0]?.(json({ connectors: [connector("notes", "auto")] }));
+  await Promise.all(readings);
+  expect(s.value("notes")).toBe("off");
+});
+
+test("a reading that ends after the store stopped asks for no other", async () => {
+  const settle = relists();
+  const slow = waiting();
+  const engine = { isSlow: false };
+  const s = await open([connector("notes")], { scheduleSettle: settle.schedule, routes: { "GET /connectors": () => (engine.isSlow ? slow.ask() : json({ connectors: [connector("notes")] })) } });
+  engine.isSlow = true;
+  const reading = s.store.refresh();
+  await until(() => slow.answers.length === 1);
+  s.store.stop();
+  slow.answers[0]?.(json({ connectors: [connector("notes", "off", { status: "connecting" })] }));
+  await reading;
+  expect([settle.queue.length, s.store.find("notes")?.status]).toStrictEqual([0, "ready"]);
+});
+
+test("a check that answers connecting is followed until it settles, and an action of the person starts the count over", async () => {
+  const settle = relists();
+  const busy = connector("notes", "ask", { status: "connecting" });
+  const s = await open([connector("notes", "ask", { status: "error" })], { scheduleSettle: settle.schedule, routes: {
+    "POST /connectors/notes/check": () => json({ connector: busy }), "POST /connectors": () => json({ error: "bad", message: "no" }, 400),
+  } });
+  const useUp = async (): Promise<number> => {
+    let times = 0;
+    for (; settle.queue.length > 0; times++) {
+      const seen = s.sent("GET").length;
+      settle.next();
+      await until(() => s.sent("GET").length > seen);
+      await afterClick();
+    }
+    return times;
+  };
+  expect(settle.queue.length).toBe(0);
+  s.engine.connectors = [busy];
+  await s.store.check("notes");
+  expect(await useUp()).toBe(10);
+  await s.store.add({ name: "x", transport: { type: "http", url: "https://x.example.com/mcp" } });
+  expect(await useUp()).toBeGreaterThan(8);
+  await s.store.check("notes");
+  expect(await useUp()).toBe(10);
+});

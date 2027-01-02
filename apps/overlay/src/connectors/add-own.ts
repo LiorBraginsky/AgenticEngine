@@ -13,7 +13,7 @@ const PLACE = "connectors/add-own";
 export interface AddOwnDeps {
   store: ConnectorStore;
   onAdded(c: ConnectorView): void;
-  onBrought(count: number): void;
+  onBrought(count: number, left: string): void;
 }
 
 export interface AddOwnView extends View {
@@ -86,15 +86,20 @@ export function mountAddOwnPage(host: HTMLElement, { store, onAdded, onBrought }
     const bring = async (names: string[]): Promise<void> => {
       if (names.length === 0) return store.say("Choose at least one connector.", true);
       press.disabled = true;
-      const count = await store.bring(names).finally(() => { press.disabled = false; });
-      if (count !== undefined && shown === "desktop") onBrought(count);
+      const done = await store.bring(names).finally(() => { press.disabled = false; });
+      if (done === undefined || shown !== "desktop") return;
+      const left = done.skipped.length === 0 ? "" : `Not copied: ${done.skipped.join(", ")}.`;
+      if (done.imported.length > 0) onBrought(done.imported.length, left);
+      else store.say(`${left} The name is taken, or the connector could not be added.`.trim(), true);
     };
     return [h("div", {}, rows), h("p", { className: "cx-none", text: "They come turned off. You turn on the ones you want." }), h("div", {}, [press])];
   }
 
   async function look(): Promise<void> {
+    body.replaceChildren(h("p", { className: "cx-none", text: `Looking in ${DESKTOP_APP}…`, attrs: { role: "status" } }));
     const candidates = await store.preview();
-    if (shown === "desktop" && candidates !== undefined) body.replaceChildren(...found(candidates));
+    if (shown !== "desktop") return;
+    body.replaceChildren(...(candidates === undefined ? [h("div", {}, [button("Look again", { attrs: { name: "look-again" }, onClick: () => { store.hush(); background(look(), PLACE); } })])] : found(candidates)));
   }
 
   const view = drawn(store, host, said.show);

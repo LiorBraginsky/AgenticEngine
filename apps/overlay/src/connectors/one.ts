@@ -30,6 +30,7 @@ export function mountConnectorPage(host: HTMLElement, { store, head, onRemoved, 
   const body = setting("connectors", h("div", { className: "cx-one" }));
   host.append(said.el, body);
   let id: string | undefined;
+  let removing: string | undefined;
   let keep = keeper();
   let picks = new Map<string, Segments<Policy | "">>();
   const power = setting("connectors", toggle({ checked: false, onChange: (enabled) => { if (id !== undefined) store.save(id, { enabled }); } }));
@@ -95,13 +96,16 @@ export function mountConnectorPage(host: HTMLElement, { store, head, onRemoved, 
   }), FORGETS));
 
   async function removed(c: ConnectorView): Promise<void> {
-    if (await store.remove(c.id)) onRemoved(c.name);
+    removing = c.id;
+    const isGone = await store.remove(c.id).finally(() => { removing = undefined; });
+    if (isGone && id === c.id) onRemoved(c.name);
   }
 
   const draw = (): void => {
     if (id === undefined) return;
     const c = store.find(id);
     said.show();
+    if (c === undefined && removing === id) return;
     power.hidden = c === undefined;
     if (c === undefined) {
       refill(body, store.list() === undefined ? [] : [h("p", { className: "cx-none", text: "This connector is no longer here." })]);
@@ -120,7 +124,7 @@ export function mountConnectorPage(host: HTMLElement, { store, head, onRemoved, 
     if (end !== undefined && end !== null) refill(end, [usual(c), remove(c)].filter((p) => p !== null));
     refill(body, parts.filter((p) => p !== null));
   };
-  const view = drawn(store, host, draw);
+  const view = drawn(store, host, draw, () => power);
 
   return {
     show(next) {
@@ -130,10 +134,11 @@ export function mountConnectorPage(host: HTMLElement, { store, head, onRemoved, 
         body.replaceChildren();
       }
       id = next;
-      head.append(power);
+      if (power.parentElement !== head) head.append(power);
       view.now();
     },
     leave() {
+      id = undefined;
       power.remove();
     },
     stop() {

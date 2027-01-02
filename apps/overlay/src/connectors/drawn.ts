@@ -7,11 +7,13 @@ export interface Drawn {
   stop(): void;
 }
 
-export function drawn(store: ConnectorStore, host: HTMLElement, draw: () => void): Drawn {
+export function drawn(store: ConnectorStore, host: HTMLElement, draw: () => void, next: () => HTMLElement | null = () => null): Drawn {
   const held = heldDraw(host, () => false, now);
   function now(): void {
     held.done();
+    const wasHere = host.contains(document.activeElement);
     draw();
+    if (wasHere && !host.contains(document.activeElement)) next()?.focus({ preventScroll: true });
   }
   const unwatch = store.watch(() => { if (held.pressed()) held.hold(); else now(); });
   return {

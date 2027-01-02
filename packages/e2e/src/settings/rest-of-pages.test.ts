@@ -1,7 +1,7 @@
 import { afterAll, afterEach, expect, test } from "bun:test";
 import type { Page } from "playwright-core";
 import { defaultColor, type SettingsView } from "@agentic/contracts";
-import { CLEANUP_LIMIT_MS, closeBrowser, Engine, waitFor } from "../harness.js";
+import { CLEANUP_LIMIT_MS, closeBrowser, Engine, settled, waitFor } from "../harness.js";
 import { engineApi } from "../verify/instances.js";
 import { openInner, startFull } from "./full-settings.js";
 
@@ -129,6 +129,11 @@ test("the pages fit a small window: nothing is wider than the page", async () =>
     for (const page of ["Connectors", "Memory", "Permissions", "Voice and language", "Spending", "General"]) {
       await s.locator("#settings-sidebar").getByRole("button", { name: page, exact: true }).click();
       expect({ page, width, over: await s.locator("#settings-main").evaluate((n) => n.scrollWidth - n.clientWidth) }).toEqual({ page, width, over: 0 });
+      for (const inner of page === "Connectors" ? ["connector", "add-connector", "new-connector", "own-connector"] : []) {
+        await s.locator("#settings-sidebar").getByRole("button", { name: page, exact: true }).click();
+        await openInner(s, inner);
+        expect({ inner, width, over: await s.locator("#settings-main").evaluate((n) => n.scrollWidth - n.clientWidth) }).toEqual({ inner, width, over: 0 });
+      }
       if (page !== "Spending") continue;
       await s.locator(".us-legend li").first().waitFor();
       const [choices, chart] = [await s.locator(".us-tools").boundingBox(), await s.locator(".us-body").boundingBox()];
@@ -156,4 +161,50 @@ test("the whole tile of a connector opens its page, also its edge and its arrow,
     await s.locator("#settings-back").click();
     await s.locator('#settings-main[data-tab="connectors"]').waitFor();
   }
+}, T);
+
+test("leaving a connector while Engine still works on it keeps the person where they went, and a refusal waits for them", async () => {
+  const e = (engine = await startFull());
+  const late: (() => Promise<void>)[] = [];
+  await e.context.route((u) => u.pathname === "/connectors/notes", (route) => {
+    const isRemoval = route.request().method() === "DELETE";
+    late.push(() => route.fulfill(isRemoval ? { status: 204, body: "" } : { status: 400, json: { error: "bad_body", message: "not saved" } }));
+  });
+  const s = await openPage(e, "Connectors");
+  const side = (name: string): Promise<void> => s.locator("#settings-sidebar").getByRole("button", { name, exact: true }).click();
+  const answer = async (count: number): Promise<void> => {
+    await waitFor("the request", () => Promise.resolve(late.length === count || undefined));
+    const listed = s.waitForResponse((r) => new URL(r.url()).pathname === "/connectors");
+    await late[count - 1]?.();
+    await (await listed).finished();
+  };
+  await s.locator('[name="connector notes"]').click();
+  await s.locator('[data-tool="write"] label', { hasText: "Off" }).click();
+  await side("Memory");
+  await answer(1);
+  await side("Connectors");
+  await s.locator("#connectors-root").getByText("not saved", { exact: true }).waitFor();
+
+  await s.locator('[name="connector notes"]').click();
+  await s.locator('[name="remove-connector"]').click();
+  await s.locator('[name="ask-yes"]').click();
+  await side("Memory");
+  await answer(2);
+  await settled(s);
+  expect(await s.locator("#settings-main").getAttribute("data-tab")).toBe("memory");
+}, T);
+
+test("after a connector is removed with the keyboard, the keyboard is on Add a connector; the switch keeps it when the window comes back", async () => {
+  const e = (engine = await startFull());
+  await e.context.route((u) => u.pathname === "/connectors/notes", (route) => route.fulfill({ status: 204, body: "" }));
+  const s = await openPage(e, "Connectors");
+  await s.locator('[name="connector notes"]').press("Enter");
+  await s.getByRole("switch", { name: "Use Notes" }).focus();
+  await s.evaluate("window.dispatchEvent(new Event('focus'))");
+  await settled(s);
+  expect(await focused(s)).toBe("Use Notes");
+  await s.locator('[name="remove-connector"]').press("Enter");
+  await s.locator('[name="ask-yes"]').press("Enter");
+  await s.locator('#settings-main[data-tab="connectors"]').waitFor();
+  expect(await s.evaluate("document.activeElement.getAttribute('name')")).toBe("add-connector");
 }, T);

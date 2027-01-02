@@ -106,7 +106,7 @@ export function modelList(o: ModelListOptions): ModelList {
   const known = (id: string | undefined): boolean => o.models.some((m) => m.id === id);
   const many = o.many;
   let picked = many !== undefined ? "" : (known(o.selected) ? o.selected : (suggested[0] ?? o.models[0]?.id)) ?? "";
-  const first = many === undefined ? suggested.find((id) => id !== o.inUse) : undefined;
+  const first = many === undefined ? suggested[0] : undefined;
   const split = suggested.length > 0 && o.models.some((m) => !suggested.includes(m.id));
   const now = split && known(o.inUse) && !suggested.includes(o.inUse ?? "") ? o.inUse : undefined;
   let filter: ModelFilter = NO_FILTER;

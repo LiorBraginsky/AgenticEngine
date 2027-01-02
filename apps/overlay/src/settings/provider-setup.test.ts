@@ -129,7 +129,7 @@ test("local: lists pulled models; using one points every role at it and turns th
   expect(put.agent).toBe("llm");
   expect(put.models).toEqual({ brain: "openai-compat:qwen3:8b@ollama", fast: "openai-compat:qwen3:8b@ollama", memory: null });
   expect(put.voice).toEqual(sampleView().settings.voice);
-  expect(host.querySelector('[data-note="done"]')?.textContent).toBe("✓ Engine thinks with Local: qwen3:8b.");
+  expect(host.querySelector('[data-note="done"]')?.textContent).toBe("✓ Engine thinks with qwen3:8b on this Mac.");
   expect(host.querySelector('[data-note="live"]')?.textContent).toBe("In use now, no restart needed.");
   expect(host.textContent).not.toContain("quit it");
   expect(done).toEqual([{ choice: "local", brain: "openai-compat:qwen3:8b@ollama", restartRequired: false }]);

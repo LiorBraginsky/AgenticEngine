@@ -170,7 +170,7 @@ test("Browse all models lists the catalogue as neutral facts; Add queues the dow
   const rows = [...el.querySelectorAll<HTMLElement>('[data-panel="catalog"] .em-row')];
   expect(rows.map((r) => r.dataset["repo"])).toEqual([repo]);
   expect(rows[0]!.textContent).toContain("pub · 12k downloads · apache-2.0");
-  expect(rows[0]!.querySelector(".em-badge")).toBeNull();
+  expect(rows[0]!.textContent).not.toContain("Good first choice");
   el.querySelector<HTMLInputElement>('[name="catalog-search"]')!.value = "tiny";
   el.querySelector<HTMLButtonElement>('[data-action="catalog-search"]')!.click();
   await flush();

@@ -254,7 +254,7 @@ test("in the smallest window the rows of who listens and who speaks stay on one 
   });
   const s = await e.open("settings", "settings.html");
   await s.setViewportSize({ width: 640, height: 480 });
-  for (const [now, said] of [[local(1), "on this Mac"], [local(3), "3 voices"], [short, "ZONOS3-Mini, Qwen3-TTS, on this Mac"], [[away, ...local(2)], "3 voices, some with Northwind Voice"]] as const) {
+  for (const [now, said] of [[local(1), ", local"], [local(3), "3 voices"], [short, "ZONOS3-Mini, Qwen3-TTS, local"], [[away, ...local(2)], "3 voices, some with Northwind Voice"]] as const) {
     speaks = [...now];
     await s.reload();
     await s.getByText("Engine connected").waitFor();

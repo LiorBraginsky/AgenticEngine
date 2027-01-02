@@ -99,7 +99,7 @@ export function mountEngineModelsPanel(deps: EngineModelsPanelDeps): EngineModel
     const isInstalled = st?.state === "installed";
     const about = shows === "here" && isInstalled
       ? [isUsed(m) ? "In use. Choose another model before you delete it" : "", m.licence].filter((f) => f !== "").join(". ")
-      : `${m === view?.models.find((x) => x.recommended) ? `${FIRST_CHOICE}. ` : ""}${m.note} ${[gb(m.bytes), m.licence].filter((f) => f !== "").join(" · ")}.`;
+      : `${shows !== "here" && m === view?.models.find((x) => x.recommended) ? `${FIRST_CHOICE}. ` : ""}${m.note} ${[gb(m.bytes), m.licence].filter((f) => f !== "").join(" · ")}.`;
     const status: (Node | null)[] = [];
     if (st?.state === "downloading") {
       const bar = h("progress", { attrs: { max: String(m.bytes) } });

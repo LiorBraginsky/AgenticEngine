@@ -495,7 +495,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
 
   function doneScreen(r: SetupResult): Node[] {
     const model = r.brain?.replace(/^openai-compat:/, "").replace(/@[^@]*$/, "") ?? "";
-    const what = r.choice === "local" ? `Local: ${model}` : r.choice === CUSTOM_ENDPOINT ? `${model} on your server` : labelOf(r.choice);
+    const what = r.choice === "local" ? `${model} on this Mac` : r.choice === CUSTOM_ENDPOINT ? `${model} on your server` : labelOf(r.choice);
     return [
       h("p", { className: "vm-ok", attrs: { "data-note": "done" }, text: `✓ Engine thinks with ${what}.` }),
       r.restartRequired

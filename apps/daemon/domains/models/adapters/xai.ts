@@ -1,5 +1,4 @@
-import { createXai, xai } from "@ai-sdk/xai";
-import { readCapped } from "@agentic/kernel";
+import { createXai, xai, xaiModelCapabilities } from "@ai-sdk/xai";
 import { wrapLanguageModel, type LanguageModelMiddleware } from "ai";
 import { z } from "zod";
 import { forgetResolved, modelSecretName, resolveSecret, type ResolveOpts } from "../../secrets/index.js";
@@ -7,9 +6,11 @@ import type { ModelClient, ModelErrorKind, VendorModelList } from "../types.js";
 import { STATUS_DETAIL, createAiSdkClient, errorStatus, isConnectionFailure, kindForStatus, unwrapRetry } from "./ai-sdk-client.js";
 import { withHttpStatusLog } from "./http-status-log.js";
 import { limitError, type LimitRules } from "./limit-errors.js";
+import { effortsFromList } from "./listed-efforts.js";
 import { listRefusal } from "./list-refusal.js";
 import { readItems } from "./read-list.js";
 import { withStallWatch, type StallWatchOptions } from "./stall-watch.js";
+import { deeperEfforts } from "./thinking.js";
 import type { VendorSearch } from "./web-search.js";
 
 export interface XaiClientOptions {
@@ -123,44 +124,24 @@ export const XAI_MODELS: VendorModelList = {
 
 // https://docs.grok.com/developers/model-capabilities/text/reasoning
 const THINKS_LITTLE: ReadonlySet<string> = new Set(["grok-4.7", "grok-4.6", "grok-4.5", "grok-4.3"]);
-const EFFORT_TIMEOUT_MS = 5_000;
-const EFFORT_MAX_BYTES = 8 * 1024 * 1024;
+const VENDOR_DEFAULT = "high";
 const Efforts = z.object({
   id: z.string(),
   aliases: z.array(z.string()).catch([]),
   capabilities: z.object({ reasoning_effort: z.array(z.string()) }),
 });
 
-const EFFORT_RETRY_MS = 5 * 60_000;
-const lowOffered = new Map<string, { offered: boolean | undefined; askedAt: number }>();
+const listedEfforts = effortsFromList((body, model): readonly string[] | undefined =>
+  readItems((body as { data?: unknown } | null)?.data, Efforts)?.find((m) => m.id === model || m.aliases.includes(model))?.capabilities.reasoning_effort,
+);
 
-async function takesLow(model: string, key: string, fetchFn: typeof globalThis.fetch, stop: AbortSignal | undefined): Promise<boolean> {
-  if (THINKS_LITTLE.has(model)) return true;
-  const known = lowOffered.get(model);
-  if (known && (known.offered !== undefined || Date.now() - known.askedAt < EFFORT_RETRY_MS)) return known.offered ?? false;
-  const offered = await offersLow(model, key, fetchFn, stop);
-  if (!stop?.aborted) lowOffered.set(model, { offered, askedAt: Date.now() });
-  return offered ?? false;
-}
-
-async function offersLow(model: string, key: string, fetchFn: typeof globalThis.fetch, stop: AbortSignal | undefined): Promise<boolean | undefined> {
-  const timeout = AbortSignal.timeout(EFFORT_TIMEOUT_MS);
-  try {
-    const res = await fetchFn(XAI_MODELS.url, { headers: XAI_MODELS.headers(key), signal: stop ? AbortSignal.any([stop, timeout]) : timeout, redirect: "error" });
-    if (!res.ok) {
-      await res.body?.cancel();
-      return undefined;
-    }
-    const body: unknown = JSON.parse((await readCapped(res, EFFORT_MAX_BYTES)) ?? "null");
-    const listed = readItems((body as { data?: unknown } | null)?.data, Efforts);
-    return listed?.find((m) => m.id === model || m.aliases.includes(model))?.capabilities.reasoning_effort.includes("low");
-  } catch {
-    return undefined;
-  }
+async function offeredEfforts(model: string, key: string, fetch: typeof globalThis.fetch, stop: AbortSignal | undefined): Promise<readonly string[] | undefined> {
+  const known = THINKS_LITTLE.has(model) ? xaiModelCapabilities(model)?.endpoints.responses?.capabilities.reasoning.efforts : undefined;
+  return known ?? listedEfforts({ model, url: XAI_MODELS.url, headers: XAI_MODELS.headers(key), fetch, stop });
 }
 
 export function createXaiModelClient(opts: XaiClientOptions): ModelClient {
-  let cached: { key: string; provider: ReturnType<typeof createXai> } | null = null;
+  let cached: { key: string; patience: number; provider: ReturnType<typeof createXai> } | null = null;
 
   function resolveKey(): { ok: true; key: string } | { ok: false; detail: string } {
     if (opts.apiKey !== undefined) {
@@ -173,8 +154,9 @@ export function createXaiModelClient(opts: XaiClientOptions): ModelClient {
   const effortIfOffered = (key: string): LanguageModelMiddleware => ({
     specificationVersion: "v4",
     async transformParams({ params }) {
-      const low = await takesLow(opts.model, key, opts.fetch ?? globalThis.fetch, params.abortSignal);
-      return low ? params : { ...params, reasoning: "provider-default" };
+      if (params.reasoning !== "low" || THINKS_LITTLE.has(opts.model)) return params;
+      const offered = await offeredEfforts(opts.model, key, opts.fetch ?? globalThis.fetch, params.abortSignal);
+      return offered?.includes("low") ? params : { ...params, reasoning: "provider-default" };
     },
   });
 
@@ -182,6 +164,11 @@ export function createXaiModelClient(opts: XaiClientOptions): ModelClient {
     ref: { provider: "xai", model: opts.model },
     capabilities: { tools: true, streaming: true, promptCaching: false },
     reasoning: "low",
+    async deeper(stop) {
+      const key = resolveKey();
+      const offered = key.ok ? await offeredEfforts(opts.model, key.key, opts.fetch ?? globalThis.fetch, stop) : undefined;
+      return offered && deeperEfforts(offered, offered.includes("low") ? "low" : VENDOR_DEFAULT);
+    },
     providerOptions: { xai: REQUEST_OPTIONS },
     classifyError: classifyXaiError,
     chargedUsd: chargedByXai,
@@ -189,16 +176,17 @@ export function createXaiModelClient(opts: XaiClientOptions): ModelClient {
     onKeyRefused: () => forgetResolved(XAI_SECRET, opts.resolverOpts),
     ...(opts.maxRetries !== undefined ? { maxRetries: opts.maxRetries } : {}),
     ...(opts.timeoutMs !== undefined ? { timeoutMs: opts.timeoutMs } : {}),
-    model() {
+    model(patience) {
       const key = resolveKey();
       if (!key.ok) {
         console.error(`[xai-adapter] ${key.detail}`);
         return { ok: false, kind: "auth", detail: key.detail };
       }
-      if (!cached || cached.key !== key.key) {
+      if (!cached || cached.key !== key.key || cached.patience !== patience) {
         cached = {
           key: key.key,
-          provider: createXai({ apiKey: key.key, baseURL: XAI_BASE_URL, fetch: withHttpStatusLog("xai", withStallWatch(opts.fetch, opts.stall)) }),
+          patience,
+          provider: createXai({ apiKey: key.key, baseURL: XAI_BASE_URL, fetch: withHttpStatusLog("xai", withStallWatch(opts.fetch, opts.stall, patience)) }),
         };
       }
       return { ok: true, model: wrapLanguageModel({ model: cached.provider.responses(opts.model), middleware: effortIfOffered(key.key) }) };

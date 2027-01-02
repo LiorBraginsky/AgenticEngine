@@ -8,6 +8,7 @@ import { limitError, type LimitRules } from "./limit-errors.js";
 import { listRefusal } from "./list-refusal.js";
 import { readItems } from "./read-list.js";
 import { withStallWatch, type StallWatchOptions } from "./stall-watch.js";
+import { deeperEfforts, type DeeperEfforts, type Effort } from "./thinking.js";
 import { flatPrice, type VendorSearch } from "./web-search.js";
 
 export interface AnthropicClientOptions {
@@ -111,11 +112,21 @@ export function leastThinking(model: string): LeastThinking {
   return reasoning?.efforts?.some((e) => e === "low") ? { effort: "low" } : undefined;
 }
 
+const VENDOR_DEFAULT_EFFORT = "high";
+
+// https://platform.claude.com/docs/en/build-with-claude/effort
+export function deeperThinking(model: string): DeeperEfforts | "always_same" {
+  const reasoning = anthropicModelCapabilities(model)?.endpoints.messages.capabilities.reasoning;
+  if (!reasoning?.adaptive) return "always_same";
+  const sendsNoEffortToday = !reasoning.canDisable && reasoning.betweenTools;
+  return deeperEfforts(reasoning.efforts ?? [], sendsNoEffortToday ? VENDOR_DEFAULT_EFFORT : "low");
+}
+
 // https://platform.claude.com/docs/en/build-with-claude/mid-conversation-system-messages#limitations
 const SYSTEM_IN_MESSAGES = /^claude-(?:opus-(?:4-8|5)|sonnet-5-5|haiku-5-5|fable-5)(?:-|$)/;
 
 export function createAnthropicModelClient(opts: AnthropicClientOptions): ModelClient {
-  let cached: { key: string; provider: ReturnType<typeof createAnthropic> } | null = null;
+  let cached: { key: string; patience: number; provider: ReturnType<typeof createAnthropic> } | null = null;
 
   function resolveKey(): { ok: true; key: string } | { ok: false; detail: string } {
     const resolved = opts.apiKey !== undefined
@@ -127,10 +138,14 @@ export function createAnthropicModelClient(opts: AnthropicClientOptions): ModelC
 
   const least = leastThinking(opts.model);
   const systemInMessages = SYSTEM_IN_MESSAGES.test(opts.model);
+  const inMessages = systemInMessages ? { midConversationSystemMessages: true } : {};
+  const deeper = deeperThinking(opts.model);
   return createAiSdkClient({
     ref: { provider: "anthropic", model: opts.model },
     capabilities: { tools: true, streaming: true, promptCaching: true },
-    providerOptions: { anthropic: { ...least, ...(systemInMessages ? { midConversationSystemMessages: true } : {}) } },
+    providerOptions: { anthropic: { ...least, ...inMessages } },
+    deeper: async () => deeper,
+    effortOptions: (effort: Effort) => ({ anthropic: { thinking: { type: "adaptive" }, effort, ...inMessages } }),
     systemInMessages,
     ...(least === undefined || "effort" in least ? { outputHeadroomTokens: ALWAYS_THINKING_HEADROOM_TOKENS } : {}),
     cacheOptions: { anthropic: { cacheControl: { type: "ephemeral" } } },
@@ -139,14 +154,14 @@ export function createAnthropicModelClient(opts: AnthropicClientOptions): ModelC
     onKeyRefused: () => forgetResolved("ANTHROPIC_API_KEY", opts.resolverOpts),
     ...(opts.maxRetries !== undefined ? { maxRetries: opts.maxRetries } : {}),
     ...(opts.timeoutMs !== undefined ? { timeoutMs: opts.timeoutMs } : {}),
-    model() {
+    model(patience) {
       const key = resolveKey();
       if (!key.ok) {
         console.error(`[anthropic-adapter] ${key.detail}`);
         return { ok: false, kind: "auth", detail: key.detail };
       }
-      if (!cached || cached.key !== key.key) {
-        cached = { key: key.key, provider: createAnthropic({ apiKey: key.key, baseURL: ANTHROPIC_BASE_URL, fetch: withHttpStatusLog("anthropic", withStallWatch(opts.fetch, opts.stall)) }) };
+      if (!cached || cached.key !== key.key || cached.patience !== patience) {
+        cached = { key: key.key, patience, provider: createAnthropic({ apiKey: key.key, baseURL: ANTHROPIC_BASE_URL, fetch: withHttpStatusLog("anthropic", withStallWatch(opts.fetch, opts.stall, patience)) }) };
       }
       return { ok: true, model: cached.provider(opts.model) };
     },

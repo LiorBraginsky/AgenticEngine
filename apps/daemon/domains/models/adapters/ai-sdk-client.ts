@@ -2,6 +2,7 @@ import { APICallError, RetryError, ToolChoiceViolationError, jsonSchema, streamT
 import { cachedRequest } from "./cached-request.js";
 import { logRefusal } from "./refusal-log.js";
 import { findStallError } from "./stall-watch.js";
+import { DEEPER_HEADROOM_TOKENS, DEEPER_PATIENCE, type DeeperEfforts, type DeeperLevel, type Effort } from "./thinking.js";
 import { SourceList, type SearchReport, type VendorSearch } from "./web-search.js";
 import { UNKNOWN_USAGE } from "../types.js";
 import type {
@@ -23,7 +24,7 @@ export type ProviderOptions = Record<string, Record<string, unknown>>;
 export interface AiSdkVendor {
   ref: ModelRef;
   capabilities: ModelCapabilities;
-  model(): { ok: true; model: LanguageModel } | { ok: false; kind: ModelErrorKind; detail: string };
+  model(patience: number): { ok: true; model: LanguageModel } | { ok: false; kind: ModelErrorKind; detail: string };
   providerOptions?: ProviderOptions;
   cacheOptions?: ProviderOptions;
   systemInMessages?: boolean;
@@ -32,7 +33,9 @@ export interface AiSdkVendor {
   maxRetries?: number;
   timeoutMs?: number;
   forcedFinal?: "tool_choice" | "drop_tools";
-  reasoning?: "none" | "minimal" | "low" | "medium" | "high";
+  reasoning?: Effort;
+  deeper?: (signal?: AbortSignal) => Promise<DeeperEfforts | "always_same" | undefined>;
+  effortOptions?: (effort: Effort) => ProviderOptions;
   replayToolCallMetadata?: boolean;
   outputHeadroomTokens?: number;
   chargedUsd?(rawUsage: unknown): number | null | undefined;
@@ -141,148 +144,197 @@ function classify(vendor: AiSdkVendor, err: unknown): { kind: ModelErrorKind; de
   return classified;
 }
 
+interface Deeper {
+  level: DeeperLevel;
+  effort: Effort;
+}
+
+const levelsRefused = new Set<string>();
+
 export function createAiSdkClient(vendor: AiSdkVendor): ModelClient {
+  const { deeper } = vendor;
+  const modelKey = JSON.stringify([vendor.ref.provider, vendor.ref.endpoint, vendor.ref.model]);
+  const deeperFor = async ({ thinking: level, webSearch }: ModelRequest, signal?: AbortSignal): Promise<Deeper | undefined> => {
+    if (level === undefined || level === "quick" || webSearch || levelsRefused.has(modelKey)) return undefined;
+    const efforts = await deeper?.(signal);
+    return efforts === undefined || efforts === "always_same" ? undefined : { level, effort: efforts[level] };
+  };
   return {
     ref: vendor.ref,
     capabilities: vendor.capabilities,
     ...(vendor.search ? { webSearch: true } : {}),
     ...(vendor.taskRefusal ? { taskRefusal: vendor.taskRefusal } : {}),
     ...(vendor.taskPlan ? { taskPlan: vendor.taskPlan } : {}),
-    async *stream(req: ModelRequest, signal?: AbortSignal): AsyncIterable<ModelEvent> {
-      const search = req.webSearch ? vendor.search : undefined;
-      if (req.webSearch && !search) {
-        yield { type: "error", kind: "bad_request", detail: "this model has no web search" };
-        return;
-      }
-      const built = vendor.model();
-      if (!built.ok) {
-        yield { type: "error", kind: built.kind, detail: built.detail };
-        return;
-      }
-      const cache = vendor.cacheOptions;
-      const messages = toAiMessages(req.messages, vendor.replayToolCallMetadata === true);
-      const deadline = AbortSignal.timeout(vendor.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS);
-      const forcedFinal = req.toolChoice === "none";
-      const sendTools = !search && (req.tools?.length ?? 0) > 0 && !(forcedFinal && vendor.forcedFinal === "drop_tools");
-      const providerOptions = search?.providerOptions ?? vendor.providerOptions;
-      try {
-        const result = streamText({
-          model: built.model,
-          ...(cache ? cachedRequest(req, messages, cache, vendor.systemInMessages === true) : { instructions: req.system, messages }),
-          ...(sendTools ? { tools: toAiTools(req.tools ?? []) } : {}),
-          ...(sendTools && req.toolChoice === "none" ? { toolChoice: "none" as const } : {}),
-          ...(search?.tools ? { tools: search.tools } : {}),
-          ...(search?.required ? { toolChoice: "required" as const } : {}),
-          maxOutputTokens: req.maxTokens + (vendor.outputHeadroomTokens ?? 0),
-          ...(vendor.reasoning ? { reasoning: vendor.reasoning } : {}),
-          maxRetries: vendor.maxRetries ?? 2,
-          onError: () => {},
-          abortSignal: signal ? AbortSignal.any([signal, deadline]) : deadline,
-          ...(providerOptions ? { providerOptions: providerOptions as never } : {}),
-        });
-        let violatedNone = false;
-        let toolCallSeen = false;
-        let textSoFar = false;
-        let newTextBlock = false;
-        let chargedUsd: number | null | undefined;
-        let reported = false;
-        const sources = new SourceList();
-        const searchResults: unknown[] = [];
-        let searchFailure: { error: unknown } | undefined;
-        let report: SearchReport = { searches: null, usd: null };
-        for await (const part of result.fullStream) {
-          switch (part.type) {
-            case "text-start":
-              if (!search) newTextBlock = textSoFar;
-              break;
-            case "text-delta":
-              if (!part.text) break;
-              if (newTextBlock) yield { type: "text", delta: "\n\n" };
-              newTextBlock = false;
-              textSoFar = true;
-              yield { type: "text", delta: part.text };
-              break;
-            case "abort":
-              yield deadline.aborted
-                ? { type: "error", kind: "unavailable", detail: TIMEOUT_DETAIL }
-                : { type: "error", kind: "unavailable", detail: "request aborted" };
-              return;
-            case "source": {
-              const source = search && part.sourceType === "url" ? sources.add(part.url, part.title) : undefined;
-              if (source) yield { type: "source", ...source };
-              break;
-            }
-            case "tool-result":
-              if (part.providerExecuted) searchResults.push(part.output);
-              newTextBlock = textSoFar;
-              break;
-            case "tool-error":
-              if (part.providerExecuted) searchFailure = { error: part.error };
-              newTextBlock = textSoFar;
-              break;
-            case "tool-call":
-              if (search) break;
-              if (!sendTools && part.dynamic === true && part.invalid === true) break;
-              toolCallSeen = true;
-              yield {
-                type: "tool_call",
-                call: {
-                  id: part.toolCallId,
-                  name: part.toolName,
-                  input: part.input,
-                  ...(vendor.replayToolCallMetadata && part.providerMetadata ? { replay: part.providerMetadata } : {}),
-                },
-              };
-              break;
-            case "error":
-              if (ToolChoiceViolationError.isInstance(part.error)) {
-                violatedNone = !search;
-                break;
-              }
-              yield deadline.aborted
-                ? { type: "error", kind: "unavailable", detail: TIMEOUT_DETAIL }
-                : { type: "error", ...classify(vendor, part.error) };
-              return;
-            case "finish-step":
-              reported = part.usage.raw !== undefined;
-              chargedUsd = vendor.chargedUsd?.(part.usage.raw);
-              if (!search) break;
-              report = search.report({ usage: part.usage.raw, metadata: part.providerMetadata, toolResults: searchResults });
-              for (const found of report.sources ?? []) {
-                const source = sources.add(found.url, found.title);
-                if (source) yield { type: "source", ...source };
-              }
-              break;
-            case "finish":
-              if (searchFailure && sources.empty) {
-                const kind = search?.failureKind?.(searchFailure.error) ?? "unavailable";
-                yield { type: "error", kind, detail: "the provider could not search the web" };
-                return;
-              }
-              yield {
-                type: "done",
-                stopReason:
-                  search?.pausedReason !== undefined && part.rawFinishReason === search.pausedReason
-                    ? "other"
-                    : violatedNone || (toolCallSeen && part.finishReason === "stop")
-                      ? "tool_use"
-                      : toStopReason(part.finishReason),
-                usage: {
-                  ...(reported ? toUsage(part.totalUsage) : UNKNOWN_USAGE),
-                  ...(chargedUsd !== undefined ? { chargedUsd } : {}),
-                  ...(search ? { searches: report.searches, searchUsd: report.usd } : {}),
-                },
-              };
-              break;
-            default:
-              break;
-          }
+    ...(deeper
+      ? {
+          async thinkingChoice(signal?: AbortSignal) {
+            if (levelsRefused.has(modelKey)) return "always_same";
+            const efforts = await deeper(signal);
+            if (efforts === undefined) return "unknown";
+            return efforts === "always_same" ? efforts : "levels";
+          },
         }
-      } catch (err: unknown) {
-        yield deadline.aborted
-          ? { type: "error", kind: "unavailable", detail: TIMEOUT_DETAIL }
-          : { type: "error", ...classify(vendor, err) };
+      : {}),
+    async *stream(req: ModelRequest, signal?: AbortSignal): AsyncIterable<ModelEvent> {
+      const asked = await deeperFor(req, signal);
+      if (asked === undefined) {
+        yield* streamOnce(vendor, req, signal);
+        return;
+      }
+      let begun = false;
+      for await (const ev of streamOnce(vendor, req, signal, asked)) {
+        if (begun || ev.type !== "error" || ev.kind !== "bad_request") {
+          begun = true;
+          yield ev;
+          continue;
+        }
+        for await (const again of streamOnce(vendor, req, signal)) {
+          if (!begun && again.type !== "error") levelsRefused.add(modelKey);
+          begun = true;
+          yield again;
+        }
+        return;
       }
     },
   };
+}
+
+async function* streamOnce(vendor: AiSdkVendor, req: ModelRequest, signal: AbortSignal | undefined, asked?: Deeper): AsyncIterable<ModelEvent> {
+  const search = req.webSearch ? vendor.search : undefined;
+  if (req.webSearch && !search) {
+    yield { type: "error", kind: "bad_request", detail: "this model has no web search" };
+    return;
+  }
+  const patience = asked ? DEEPER_PATIENCE[asked.level] : 1;
+  const built = vendor.model(patience);
+  if (!built.ok) {
+    yield { type: "error", kind: built.kind, detail: built.detail };
+    return;
+  }
+  const cache = vendor.cacheOptions;
+  const messages = toAiMessages(req.messages, vendor.replayToolCallMetadata === true);
+  const deadline = AbortSignal.timeout((vendor.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS) * patience);
+  const forcedFinal = req.toolChoice === "none";
+  const sendTools = !search && (req.tools?.length ?? 0) > 0 && !(forcedFinal && vendor.forcedFinal === "drop_tools");
+  const providerOptions = search?.providerOptions ?? (asked && vendor.effortOptions ? vendor.effortOptions(asked.effort) : vendor.providerOptions);
+  const reasoning = asked && !vendor.effortOptions ? asked.effort : vendor.reasoning;
+  const headroom = Math.max(vendor.outputHeadroomTokens ?? 0, asked ? DEEPER_HEADROOM_TOKENS[asked.level] : 0);
+  try {
+    const result = streamText({
+      model: built.model,
+      ...(cache ? cachedRequest(req, messages, cache, vendor.systemInMessages === true) : { instructions: req.system, messages }),
+      ...(sendTools ? { tools: toAiTools(req.tools ?? []) } : {}),
+      ...(sendTools && req.toolChoice === "none" ? { toolChoice: "none" as const } : {}),
+      ...(search?.tools ? { tools: search.tools } : {}),
+      ...(search?.required ? { toolChoice: "required" as const } : {}),
+      maxOutputTokens: req.maxTokens + headroom,
+      ...(reasoning ? { reasoning } : {}),
+      maxRetries: vendor.maxRetries ?? 2,
+      onError: () => {},
+      abortSignal: signal ? AbortSignal.any([signal, deadline]) : deadline,
+      ...(providerOptions ? { providerOptions: providerOptions as never } : {}),
+    });
+    let violatedNone = false;
+    let toolCallSeen = false;
+    let textSoFar = false;
+    let newTextBlock = false;
+    let chargedUsd: number | null | undefined;
+    let reported = false;
+    const sources = new SourceList();
+    const searchResults: unknown[] = [];
+    let searchFailure: { error: unknown } | undefined;
+    let report: SearchReport = { searches: null, usd: null };
+    for await (const part of result.fullStream) {
+      switch (part.type) {
+        case "text-start":
+          if (!search) newTextBlock = textSoFar;
+          break;
+        case "text-delta":
+          if (!part.text) break;
+          if (newTextBlock) yield { type: "text", delta: "\n\n" };
+          newTextBlock = false;
+          textSoFar = true;
+          yield { type: "text", delta: part.text };
+          break;
+        case "abort":
+          yield deadline.aborted
+            ? { type: "error", kind: "unavailable", detail: TIMEOUT_DETAIL }
+            : { type: "error", kind: "unavailable", detail: "request aborted" };
+          return;
+        case "source": {
+          const source = search && part.sourceType === "url" ? sources.add(part.url, part.title) : undefined;
+          if (source) yield { type: "source", ...source };
+          break;
+        }
+        case "tool-result":
+          if (part.providerExecuted) searchResults.push(part.output);
+          newTextBlock = textSoFar;
+          break;
+        case "tool-error":
+          if (part.providerExecuted) searchFailure = { error: part.error };
+          newTextBlock = textSoFar;
+          break;
+        case "tool-call":
+          if (search) break;
+          if (!sendTools && part.dynamic === true && part.invalid === true) break;
+          toolCallSeen = true;
+          yield {
+            type: "tool_call",
+            call: {
+              id: part.toolCallId,
+              name: part.toolName,
+              input: part.input,
+              ...(vendor.replayToolCallMetadata && part.providerMetadata ? { replay: part.providerMetadata } : {}),
+            },
+          };
+          break;
+        case "error":
+          if (ToolChoiceViolationError.isInstance(part.error)) {
+            violatedNone = !search;
+            break;
+          }
+          yield deadline.aborted
+            ? { type: "error", kind: "unavailable", detail: TIMEOUT_DETAIL }
+            : { type: "error", ...classify(vendor, part.error) };
+          return;
+        case "finish-step":
+          reported = part.usage.raw !== undefined;
+          chargedUsd = vendor.chargedUsd?.(part.usage.raw);
+          if (!search) break;
+          report = search.report({ usage: part.usage.raw, metadata: part.providerMetadata, toolResults: searchResults });
+          for (const found of report.sources ?? []) {
+            const source = sources.add(found.url, found.title);
+            if (source) yield { type: "source", ...source };
+          }
+          break;
+        case "finish":
+          if (searchFailure && sources.empty) {
+            const kind = search?.failureKind?.(searchFailure.error) ?? "unavailable";
+            yield { type: "error", kind, detail: "the provider could not search the web" };
+            return;
+          }
+          yield {
+            type: "done",
+            stopReason:
+              search?.pausedReason !== undefined && part.rawFinishReason === search.pausedReason
+                ? "other"
+                : violatedNone || (toolCallSeen && part.finishReason === "stop")
+                  ? "tool_use"
+                  : toStopReason(part.finishReason),
+            usage: {
+              ...(reported ? toUsage(part.totalUsage) : UNKNOWN_USAGE),
+              ...(chargedUsd !== undefined ? { chargedUsd } : {}),
+              ...(search ? { searches: report.searches, searchUsd: report.usd } : {}),
+            },
+          };
+          break;
+        default:
+          break;
+      }
+    }
+  } catch (err: unknown) {
+    yield deadline.aborted
+      ? { type: "error", kind: "unavailable", detail: TIMEOUT_DETAIL }
+      : { type: "error", ...classify(vendor, err) };
+  }
 }

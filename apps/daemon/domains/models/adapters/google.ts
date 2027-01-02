@@ -1,4 +1,4 @@
-import { createGoogleGenerativeAI } from "@ai-sdk/google";
+import { createGoogleGenerativeAI, googleModelCapabilities } from "@ai-sdk/google";
 import { forgetResolved, resolveSecret, type ResolveOpts } from "../../secrets/index.js";
 import type { ModelClient, ModelErrorKind, VendorModelList } from "../types.js";
 import { APICallError } from "ai";
@@ -9,6 +9,7 @@ import { limitError, type LimitRules } from "./limit-errors.js";
 import { listRefusal } from "./list-refusal.js";
 import { readItems } from "./read-list.js";
 import { withStallWatch, type StallWatchOptions } from "./stall-watch.js";
+import { deeperEfforts } from "./thinking.js";
 
 export const GEMINI_THINKING_HEADROOM_TOKENS = 2048;
 
@@ -76,7 +77,7 @@ export const GOOGLE_MODELS: VendorModelList = {
 };
 
 export function createGoogleModelClient(opts: GoogleClientOptions): ModelClient {
-  let cached: { key: string; provider: ReturnType<typeof createGoogleGenerativeAI> } | null = null;
+  let cached: { key: string; patience: number; provider: ReturnType<typeof createGoogleGenerativeAI> } | null = null;
 
   function resolveKey(): { ok: true; key: string } | { ok: false; detail: string } {
     if (opts.apiKey !== undefined) {
@@ -86,26 +87,30 @@ export function createGoogleModelClient(opts: GoogleClientOptions): ModelClient 
     return r.ok ? { ok: true, key: r.key } : { ok: false, detail: r.fixHint };
   }
 
+  // https://ai.google.dev/gemini-api/docs/thinking
+  const deeper = deeperEfforts(googleModelCapabilities(opts.model)?.endpoints.generateContent?.capabilities.reasoning.efforts ?? ["low", "medium", "high"], "low");
   return createAiSdkClient({
     ref: { provider: "google", model: opts.model },
     capabilities: { tools: true, streaming: true, promptCaching: false },
     reasoning: "low",
+    deeper: async () => deeper,
     replayToolCallMetadata: true,
     outputHeadroomTokens: GEMINI_THINKING_HEADROOM_TOKENS,
     classifyError: classifyGoogleError,
     onKeyRefused: () => forgetResolved("GOOGLE_API_KEY", opts.resolverOpts),
     ...(opts.maxRetries !== undefined ? { maxRetries: opts.maxRetries } : {}),
     ...(opts.timeoutMs !== undefined ? { timeoutMs: opts.timeoutMs } : {}),
-    model() {
+    model(patience) {
       const key = resolveKey();
       if (!key.ok) {
         console.error(`[google-adapter] ${key.detail}`);
         return { ok: false, kind: "auth", detail: key.detail };
       }
-      if (!cached || cached.key !== key.key) {
+      if (!cached || cached.key !== key.key || cached.patience !== patience) {
         cached = {
           key: key.key,
-          provider: createGoogleGenerativeAI({ apiKey: key.key, fetch: withHttpStatusLog("google", withStallWatch(opts.fetch, opts.stall)) }),
+          patience,
+          provider: createGoogleGenerativeAI({ apiKey: key.key, fetch: withHttpStatusLog("google", withStallWatch(opts.fetch, opts.stall, patience)) }),
         };
       }
       return { ok: true, model: cached.provider(opts.model) };

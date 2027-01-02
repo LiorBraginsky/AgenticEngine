@@ -49,7 +49,7 @@ import {
   customFromPoint,
   customFromPointFor,
   pillRect,
-  pillSize as pillRectSize,
+  PILL_SIZE,
   placeRect,
   widgetTopFor,
   widgetTopUnder,
@@ -381,9 +381,8 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
         queue(async () => {
           const m = await activeMonitor();
           const pref = opts.pill();
-          pill.dataset["style"] = pref.style;
           setLayout(true);
-          const r = m !== null ? pillRect(m, pref) : { x: 0, y: 0, ...pillRectSize(pref.style) };
+          const r = m !== null ? pillRect(m, pref) : { x: 0, y: 0, ...PILL_SIZE };
           placed = { x: r.x, y: r.y };
           await place(r, m === null ? null : r);
           await showKeepingFocus();
@@ -442,9 +441,8 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
       queue(async () => {
         const m = await activeMonitor();
         if (m === null || pill.hidden) return;
-        const style = pill.dataset["style"] === "compact" ? "compact" : "captions";
-        const custom = customFromPoint(m, style, x, y);
-        const r = pillRect(m, { position: "custom", custom, style });
+        const custom = customFromPoint(m, x, y);
+        const r = pillRect(m, { ...opts.pill(), position: "custom", custom });
         placed = { x: r.x, y: r.y };
         await win.setPosition(new LogicalPosition(r.x, r.y));
         opts.onDragged?.(custom);
@@ -501,7 +499,6 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
       }
       if (m === null || pill.hidden) return;
       const pref = opts.pill();
-      pill.dataset["style"] = pref.style;
       const r = pillRect(m, pref);
       placed = { x: r.x, y: r.y };
       await place(r, r);

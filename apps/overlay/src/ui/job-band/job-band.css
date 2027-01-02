@@ -1,9 +1,10 @@
-.ds-band { padding: 6px 0; border-radius: var(--ds-bleed-radius, 0); background: color-mix(in oklab, var(--ds-accent) 13%, transparent); }
+.ds-band { padding: 6px calc(var(--ds-bleed, 32px) - var(--ds-press-side)); border-radius: var(--ds-bleed-radius, 0); background: color-mix(in oklab, var(--ds-accent) 13%, transparent); }
 .ds-job {
-  display: flex; align-items: center; gap: 18px; width: 100%; min-height: 84px; margin: 0; padding: 12px var(--ds-bleed, 32px); box-sizing: border-box;
-  border: 0; background: none; color: var(--ds-text); font: 400 var(--ds-text-body)/1.3 var(--ds-font); text-align: left; cursor: default;
+  display: flex; align-items: center; gap: 18px; width: 100%; min-height: 84px; margin: 0; padding: 12px var(--ds-press-side); box-sizing: border-box;
+  position: relative; border: 0; border-radius: var(--ds-radius-item); background: none; color: var(--ds-text); font: 400 var(--ds-text-body)/1.3 var(--ds-font); text-align: left; cursor: default;
 }
-.ds-job + .ds-job { border-top: 1px solid var(--ds-line); }
+.ds-job + .ds-job::before { content: ""; position: absolute; top: 0; left: var(--ds-press-side); right: var(--ds-press-side); height: 1px; background: var(--ds-line); }
+button.ds-job:hover::before, button.ds-job:hover + .ds-job::before { opacity: 0; }
 button.ds-job:hover { background-image: linear-gradient(var(--ds-sel), var(--ds-sel)); }
 button.ds-job:active { filter: brightness(0.94); }
 button.ds-job:focus-visible { outline-offset: -2px; }

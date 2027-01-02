@@ -14,7 +14,7 @@ import type { SettingsPage } from "./page.js";
 
 export const look: SettingsPage = {
   worksAlone: true,
-  cards: (view, draft, _ui, cb) => [pillSection(view, draft, cb)],
+  cards: (_view, draft, _ui, cb) => [pillSection(draft, cb)],
   mount(host, ctx) {
     const draft: Pick<Callbacks, "edit"> = { edit: (mutate) => ctx.controller().edit(mutate) };
     const root = h("div", { attrs: { id: "color-root" } });

@@ -17,7 +17,9 @@
   --ds-chip-h:        24px;
   --ds-chip-pad:      10px;
   --ds-press-min:     46px;
-  --ds-press-pad:     6px 12px;
+  --ds-press-pad:     6px;
+  --ds-press-side:    12px;
+  --ds-press-out:     0px;
   --ds-press-gap:     10px;
   --ds-press-line:    0.5px;
   --ds-press-name:    500;

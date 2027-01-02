@@ -57,7 +57,7 @@ export function offerFor({ view, services }: Known, provider: string): Offer | u
   if (model === undefined || does.length === 0) return undefined;
   const uses = new Set<Part>([
     ...(isOurs(thinkingNow(view)) ? ["thinks" as const] : []),
-    ...does.filter((p) => serviceNow(voice, services, p)?.id === service.id),
+    ...(["listens", "speaks"] as const).filter((p) => serviceNow(voice, services, p)?.id === service.id),
     ...(isOurs(rememberingNow(view)) ? ["remembers" as const] : []),
   ]);
   const rests = model.paused === true;

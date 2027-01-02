@@ -66,8 +66,7 @@ export function downloadText(part: Part, { size, isGoing }: ReturnType<typeof do
 
 export const memoryToo = (label: string): string => `Thinks turns Remembers on too, so talks and facts go to ${label}.`;
 
-function ifOff(part: Part, doer: string | undefined): string {
-  if (doer === undefined) return "If off, it follows Thinks";
+function ifOff(part: Part, doer: string): string {
   const text = `If off, ${doer} ${doer.includes(" and ") ? part.slice(0, -1) : part}`;
   return text.split(" ").length <= MOST_WORDS ? text : `If off, ${doer}`;
 }
@@ -82,7 +81,6 @@ function switchRow(k: Known, offer: Offer, part: Part, simulate: Simulate): JobR
   const then = doerOf(after, part);
   const { facts, dropped } = movesOf(k, next);
   const load = downloadsFor(k, k.view.settings.voice, next.voice, part);
-  const isSame = then === now;
   const { label, keyProvider = "" } = offer.service;
   const isMemoryToo = part === "thinks" && !isOn && !offer.uses.has("remembers") && offerOf(after, keyProvider)?.uses.has("remembers") === true;
   const notes = [
@@ -90,15 +88,20 @@ function switchRow(k: Known, offer: Offer, part: Part, simulate: Simulate): JobR
     isMemoryToo ? memoryToo(label) : "",
     !isOn && partsOnPlan(k.view, keyProvider).includes(part) ? `${TITLES[part]} moves from your plan to your key.` : "",
   ].filter((t) => t !== "");
-  const what = isSame ? `Memory follows the model that thinks, so ${label} still remembers.` : `${capital(then ?? "nothing")}${now === undefined ? "" : ` instead of ${now}`}.`;
+  const what = `${capital(then ?? "nothing")}${now === undefined ? "" : ` instead of ${now}`}.`;
   const download = downloadText(part, load, bare(then) ?? "", k.models?.canDownload === true);
   const size = load.size === undefined ? (load.isGoing ? `${isOn ? "if off, " : ""}still downloading` : undefined) : isOn ? `off downloads ${load.size}` : `${load.size} to download`;
   const short = size !== undefined ? `${SENDS_SHORT[part]}. ${capital(size)}` : part === "speaks" && !isOn ? unlistedIn(k, offer) || SENDS[part] : SENDS[part];
   return {
     ...row, short, facts: [{ title: isOn ? "Turning it off" : "Turning it on", text: [what, download].filter((t) => t !== undefined).join(" ") }, ...facts],
-    aside: isOn ? ifOff(part, isSame ? undefined : bare(then) ?? "nothing") : bare(now) ?? "",
+    aside: isOn ? ifOff(part, bare(then) ?? "nothing") : bare(now) ?? "",
     ...(notes.length === 0 ? {} : { note: notes.join(" ") }),
   };
+}
+
+function isVoiceKnown({ services }: Known, { service }: Offer, simulate: Simulate): boolean {
+  const on = simulate({ part: "speaks", on: true });
+  return on !== undefined && serviceNow(on.voice, services, "speaks")?.id === service.id;
 }
 
 function rowFor(k: Known, offer: Offer, part: Part, simulate: Simulate): JobRow {
@@ -107,14 +110,14 @@ function rowFor(k: Known, offer: Offer, part: Part, simulate: Simulate): JobRow 
   const isUsed = offer.uses.has(part);
   const plain = { id: part, title: TITLES[part], isUsed, ...(isUsed || now === undefined ? {} : { aside: bare(now) ?? "" }) };
   if (isForcedPart(k, part)) return { ...plain, short: "An environment variable decides this", facts: [{ title: "Why", text: FORCED[part] ?? "" }] };
-  if (part === "speaks" && !isUsed && canSpeak(view.settings.voice, offer.service) && !DOES.speaks(view.settings.voice, offer.service)) {
+  if (part === "speaks" && !isUsed && canSpeak(view.settings.voice, offer.service) && !isVoiceKnown(k, offer, simulate)) {
     return { ...plain, isToChoose: true, short: SENDS.speaks, facts: [{ title: "Turning it on", text: `${offer.service.label} has many voices. Choose one on the page Speaks, and it speaks.` }] };
   }
-  if (isVoicePart(part) && !isUsed && !DOES[part](view.settings.voice, offer.service)) {
+  if (isVoicePart(part) && !isUsed && !(part === "speaks" ? canSpeak : DOES.listens)(view.settings.voice, offer.service)) {
     return { ...plain, short: capital(LACKS[part]), facts: [{ title: "Why", text: `${offer.service.label} ${LACKS[part]}. ${now ?? ""} keeps doing this.` }] };
   }
   if (!isUsed && !isVoicePart(part) && offer.model?.paused === true) return { ...plain, short: "Paused", facts: [{ title: "Why", text: pausedText(offer.model.name) }] };
-  if (part === "remembers" && followsThinking(view, offer)) return { ...plain, short: "Follows the model that thinks", facts: [{ title: "Now", text: `${now ?? ""}. Choose another model in Memory.` }] };
+  if (part === "remembers" && isUsed && simulate({ part, on: false }) === undefined) return { ...plain, short: "Follows the model that thinks", facts: [{ title: "Now", text: `${now ?? ""}. Choose another model in Memory.` }] };
   return switchRow(k, offer, part, simulate);
 }
 
@@ -171,6 +174,5 @@ export function saidAfter(k: Known, offer: Offer, part: Part, on: boolean): stri
   const when = isLater ? "when Voice is on" : "now";
   const isMemoryToo = part === "thinks" && offer.uses.has("remembers");
   if (on) return `${label} ${part}${isMemoryToo && followsThinking(k.view, offer) ? " and remembers" : ""} ${when}.`;
-  if (part === "remembers" && offer.uses.has(part)) return `${label} still remembers. Memory follows the model that thinks.`;
   return `${bare(doerOf(k, part)) ?? "Nothing"} ${part} ${when}.${isMemoryToo ? ` ${label} still remembers.` : ""}`;
 }

@@ -181,7 +181,7 @@ test("a server renamed with the keyboard leaves the keyboard where it was, renam
   await waitFor("its row focused", isFocused(s.locator('[name="open compat:attic"]')));
 }, T);
 
-test("a switch on the page of a service saves at once, keeps the focus, is still on after Back, and Undo restores what was there", async () => {
+test("a switch on the page of a service saves at once and keeps the focus, Undo restores what was there, and after Back the same switch turns it off", async () => {
   const e = (engine = await startFull({ voice: { enabled: true, mode: "easy", tts: { default: "macos-say", languages: {} } } }));
   const { catalog } = (await engineApi<SettingsView>(e, "GET", "/settings")).body;
   const paid = catalog.providers.find((p) => p.connection === "api-key" && p.suggestedModels.length > 1)!.keyProvider!;
@@ -199,14 +199,20 @@ test("a switch on the page of a service saves at once, keeps the focus, is still
   expect((await saved()).voice).toMatchObject({ mode: "cloud", cloud: { hear: { service: "northwind" } } });
   expect([await listens.isChecked(), await isFocused(listens)()]).toEqual([true, true]);
   expect(await s.locator("#settings-main").evaluate((n) => n.scrollWidth <= n.clientWidth)).toBe(true);
+  await s.locator('[name="toast-undo"]').press("Enter");
+  await s.getByText("Undone").waitFor();
+  expect([await saved(), await listens.isChecked()]).toEqual([before, false]);
+  await waitFor("the switch focused", isFocused(listens));
+  await s.keyboard.press("Space");
+  await s.getByText(/listens now\.$/).waitFor();
   await s.locator("#settings-back").click();
+  await s.locator('[name="toast-undo"]').waitFor({ state: "hidden" });
   await service.click();
   await listens.waitFor();
   expect(await listens.isChecked()).toBe(true);
-  await s.locator('[name="one-key-back"]').press("Enter");
-  await s.getByText("Undone.").waitFor();
-  expect([await saved(), await listens.isChecked()]).toEqual([before, false]);
-  await waitFor("the switch focused", isFocused(listens));
+  await listens.click();
+  await waitFor("the job back where it was", async () => (await saved()).voice.mode === "easy" || undefined);
+  await waitFor("the switch off", async () => !(await listens.isChecked()) || undefined);
 }, T);
 
 const overlap = (one: Locator, other: Locator) => async (): Promise<boolean> => {
@@ -223,7 +229,7 @@ test.each([[640, 480], [960, 640]])("at %i x %i the notice after a press covers 
   const s = await modelsPage(e);
   await s.setViewportSize({ width, height });
   await s.locator(`[name="open ${paid}"]`).click();
-  const notice = s.locator(".sp-said");
+  const notice = s.locator("[data-toast]");
   for (const [part, said] of [["thinks", "thinks"], ["listens", "listens"], ["speaks", "speaks"], ["listens", "listens"], ["speaks", "speaks"]] as const) {
     const flip = s.locator(`[name="one-key ${part}"]`);
     await flip.evaluate((n) => { n.closest(".sp-row")!.scrollIntoView({ block: "end" }); });
@@ -271,7 +277,7 @@ test.each([[640, 480], [840, 560], [960, 640]])("at %i x %i nothing under the po
   const press = async (part: string, said: string): Promise<void> => {
     const { x, y, width: w, height: h } = (await s.locator(`[name="one-key ${part}"]`).boundingBox())!;
     await s.mouse.click(x + w / 2, y + h / 2);
-    await s.locator("[data-one-key]").getByText(said).first().waitFor();
+    await s.locator("[data-one-key], [data-toast]").getByText(said).first().waitFor();
     await waitFor("the switch free", async () => (await s.locator("[data-one-key] [aria-busy]").count()) === 0 || undefined);
   };
   await s.locator('[name="one-key listens"]').waitFor();
@@ -280,8 +286,8 @@ test.each([[640, 480], [840, 560], [960, 640]])("at %i x %i nothing under the po
     const [, ...moved] = await places(() => press(part, ` ${part} now.`));
     expect([part, ...moved]).toEqual([part]);
   }
-  await s.locator('[name="one-key-back"]').focus();
-  const [, ...afterUndo] = await places(async () => { await s.keyboard.press("Enter"); await s.getByText("Undone.").waitFor(); });
+  await s.locator('[name="toast-undo"]').focus();
+  const [, ...afterUndo] = await places(async () => { await s.keyboard.press("Enter"); await s.getByText("Undone").waitFor(); });
   expect(afterUndo).toEqual([]);
   for (const part of ["listens", "speaks", "listens"]) {
     await s.locator(`[name="one-key ${part}"]`).evaluate((n) => { n.closest(".sp-row")!.scrollIntoView({ block: "start" }); });
@@ -484,8 +490,8 @@ test.each([[960, 640], [640, 480]])("at %i x %i a double press on a ready set gi
   await s.getByText(/listens and speaks now\.$/).waitFor();
   expect((await saved()).voice).toMatchObject({ mode: "cloud", cloud: { hear: { service: "northwind" }, speak: { service: "northwind", voice: "v1" } } });
   expect(await s.locator('[data-one-key] [role="switch"]').evaluateAll((all) => all.map((n) => n.matches(":checked")))).toEqual([false, true, true, false]);
-  await s.locator('[name="one-key-back"]').press("Enter");
-  await s.getByText("Undone.").waitFor();
+  await s.locator('[name="toast-undo"]').press("Enter");
+  await s.getByText("Undone").waitFor();
   expect([await saved(), await sets.count()]).toEqual([before, 0]);
 }, T);
 
@@ -600,9 +606,9 @@ test("list rows: no line above the first one, and the section Memory focuses is 
     const row = n.querySelector(".ml-row")!;
     n.prepend(row);
     const view = n.ownerDocument.defaultView!;
-    return [row, n.querySelectorAll(".ml-row")[1]!].map((r) => view.getComputedStyle(r).borderTopWidth);
+    return [row, n.querySelectorAll(".ml-row")[1]!].map((r) => view.getComputedStyle(r, "::before").content !== "none");
   });
-  expect(lines).toEqual(["0px", "1px"]);
+  expect(lines).toEqual([false, true]);
 
   const m = await e.open("memory", "memory.html");
   const section = m.locator(".mem-section").nth(1);
@@ -739,7 +745,7 @@ test("at 640 x 480 a person pauses a model on the page Tasks: Engine keeps it, T
   await s.locator("#settings-back").click();
   await openInner(s, "model-tasks");
   await row.getByRole("button", { name: `Resume ${other!.name}` }).click();
-  await s.locator(".un-line:visible").getByText(`${other!.name} works again.`).waitFor();
+  await s.locator("[data-toast]").getByText(`${other!.name} works again.`).waitFor();
   const away = s.locator(`#settings-main .tm-row[data-model="${third!.ref}"]:visible`);
   await away.getByRole("button", { name: `Remove ${third!.name}` }).click();
   await away.waitFor({ state: "detached" });
@@ -771,7 +777,7 @@ test("on Thinks a press just beside Pause or Remove chooses no model, and a doub
   const middle = whole!.y + whole!.height / 2;
   for (const [x, y] of [[between, middle], [pause!.x + 4, whole!.y + 2], [remove!.x + 4, whole!.y + whole!.height - 2], [pause!.x - 5, middle]] as const) await s.mouse.click(x, y);
   await pressTwice(s, inRow("Pause"), () => inRow("Resume").waitFor());
-  await s.locator(".un-line:visible").getByText(`${other!.name} is paused.`).waitFor();
+  await s.locator("[data-toast]").getByText(`${other!.name} is paused.`).waitFor();
   await s.waitForLoadState("networkidle");
   expect(await settings()).toEqual({ ...before, myModels: before.myModels!.map((m) => (m.ref === other!.ref ? { ...m, paused: true } : m)) });
   await pressTwice(s, inRow("Remove"), () => row.waitFor({ state: "detached" }));
@@ -802,7 +808,7 @@ test("on Tasks a double press on Pause pauses the model and leaves it paused", a
   await openInner(s, "model-tasks");
   const row = s.locator("#settings-main .tm-row:visible").nth(1);
   await pressTwice(s, row.getByRole("button", { name: /^Pause / }), () => row.getByRole("button", { name: /^Resume / }).waitFor());
-  await s.locator(".un-line:visible").getByText("is paused.").waitFor();
+  await s.locator("[data-toast]").getByText("is paused.").waitFor();
   await s.waitForLoadState("networkidle");
   expect(await row.getByRole("button", { name: /^(Pause|Resume) / }).innerText()).toBe("Resume");
 }, T);

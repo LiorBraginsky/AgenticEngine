@@ -1,12 +1,13 @@
 import { afterEach, expect, test } from "bun:test";
 import type { TaskRow } from "@agentic/contracts";
-import { A, B, DEFAULT, fakeEngine, flush, OURS, routerView, type FakeEngine } from "./my-models.test-util.js";
+import { A, B, DEFAULT, fakeEngine, flush, noticeIn, OURS, routerView, type FakeEngine } from "./my-models.test-util.js";
 import { mountTaskModels, type TaskModelsPanel } from "./task-models-panel.js";
 
 let host: HTMLElement;
 let panel: TaskModelsPanel;
 let tasks: TaskRow[];
 let calls: string[];
+let notice: ReturnType<typeof noticeIn>;
 afterEach(() => {
   panel.offers.leave();
   host.remove();
@@ -26,11 +27,12 @@ function mount(e: FakeEngine, working: TaskRow[] = []): void {
   calls = [];
   host = document.createElement("main");
   document.body.append(host);
-  panel = mountTaskModels({ api: e.api, tasks: () => tasks, onSaved: () => calls.push("saved"), onAdd: () => calls.push("add"), schedule: () => () => undefined });
+  notice = noticeIn(host);
+  panel = mountTaskModels({ api: e.api, tell: notice.tell, tasks: () => tasks, onSaved: () => calls.push("saved"), onAdd: () => calls.push("add"), schedule: () => () => undefined });
   host.append(panel.page, panel.add);
   panel.show(e.view);
 }
-const button = (name: string, at: HTMLElement = panel.page): HTMLButtonElement => {
+const button = (name: string, at: HTMLElement = host): HTMLButtonElement => {
   const found = [...at.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent) === name);
   if (found === undefined) throw new Error(`no button ${name}`);
   return found;
@@ -42,7 +44,7 @@ const press = async (name: string, at?: HTMLElement): Promise<void> => {
   await flush();
 };
 const rows = (at: HTMLElement = panel.page): string[] => [...at.querySelectorAll<HTMLElement>(".tm-row[data-model]")].map((r) => [...r.querySelectorAll(".field-label, .mm-now, button")].map((n) => n.textContent).join(" | "));
-const said = (): string | undefined => panel.page.querySelector('[data-note="said"]')?.textContent;
+const said = (): string => notice.said();
 const marks = (e: FakeEngine) => e.view.settings.myModels?.map(({ ref, tasks: does, paused }) => [ref, does, paused]);
 
 test("the page lists the models that may do tasks with what each does now; the one that answers can't be paused", () => {
@@ -63,7 +65,7 @@ test("Pause and Resume are saved at once, each with Undo, and the keyboard stays
   panel.redraw();
   expect(rows()[1]).toBe("Ours | Paused | Resume | Remove");
   await press("Undo");
-  expect([marks(e)?.[1], said(), rows()[1]]).toStrictEqual([[OURS, undefined, undefined], "Undone.", "Ours | Pause | Remove"]);
+  expect([marks(e)?.[1], said(), rows()[1]]).toStrictEqual([[OURS, undefined, undefined], "Undone", "Ours | Pause | Remove"]);
   await press("Pause Ours");
   await press("Resume Ours");
   expect([marks(e)?.[1], said()]).toStrictEqual([[OURS, undefined, undefined], "Ours works again."]);
@@ -75,7 +77,7 @@ test("Remove takes a model off tasks and leaves it in My models; Add brings it b
   mount(e);
   await press("Remove Ours");
   expect([marks(e)?.[1], rows(), rows(panel.add)]).toStrictEqual([[OURS, false, undefined], ["Model A | Answers you | Remove"], ["Ours | Add", "Model B | Add"]]);
-  expect(document.activeElement?.textContent).toBe("Undo");
+  expect(document.activeElement?.textContent).toBe("Add a model");
   await press("Add Model B", panel.add);
   expect([marks(e)?.[2], rows()]).toStrictEqual([[B, undefined, undefined], ["Model A | Answers you | Remove", "Model B | Pause | Remove"]]);
 });
@@ -148,7 +150,7 @@ test("after Undo the keyboard is back on the row that was pressed", async () => 
   await press("Undo");
   expect(document.activeElement?.getAttribute("aria-label")).toBe("Remove Ours");
   await press("Add Model B", panel.add);
-  await press("Undo", panel.add);
+  await press("Undo");
   expect(document.activeElement?.getAttribute("aria-label")).toBe("Add Model B");
 });
 

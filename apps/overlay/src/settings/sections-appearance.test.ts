@@ -22,7 +22,6 @@ afterEach(() => {
 });
 
 function mount(settings: EngineSettings, open?: Callbacks["open"]) {
-  const view = sampleView();
   const saved = structuredClone(settings);
   let draft = settings;
   const edit = (m: (d: EngineSettings) => void): void => {
@@ -39,7 +38,7 @@ function mount(settings: EngineSettings, open?: Callbacks["open"]) {
   const hooks = look.mount!(page, { api: { fetchFn: () => Promise.reject(new Error("not asked")), baseUrl: "", token: "" }, head: page, open: () => undefined, rename: () => undefined, controller: () => controller });
   function paint(): void {
     hooks.onDraft!(draft);
-    cards.replaceChildren(pillSection(view, draft, cb));
+    cards.replaceChildren(pillSection(draft, cb));
   }
   paint();
   return {
@@ -59,9 +58,9 @@ function mount(settings: EngineSettings, open?: Callbacks["open"]) {
   };
 }
 
-test("no saved appearance: like macOS, the pill top right with two lines, six places offered and one of them chosen", () => {
+test("no saved appearance: like macOS, the pill top right, six places offered and one of them chosen", () => {
   const m = mount(sampleView().settings);
-  expect([m.radio("theme"), m.radio("pill-style")]).toEqual(["system", "captions"]);
+  expect(m.radio("theme")).toBe("system");
   expect(m.spots().map((s) => s.title)).toEqual(["Top left", "Top centre", "Top right", "Bottom left", "Bottom centre", "Bottom right"]);
   expect([m.chosen(), m.at(), m.hint()]).toEqual([["Top right"], ["1", "0"], "Click a dashed spot to move the voice pill there. Or drag it on the screen."]);
 });
@@ -77,14 +76,14 @@ test("a spot puts that place in the draft and nothing else, and the pill of the 
   expect([m.chosen(), m.at(), document.activeElement === m.spot("Bottom centre")]).toEqual([["Bottom centre"], ["0.5", "1"], true]);
 });
 
-test("a dragged place shows where it stands, with no spot chosen, and stays when the text changes", () => {
+test("a dragged place shows where it stands, with no spot chosen; one line saved by an older Engine stays in the file, has no choice here and no look of its own", () => {
   const s = sampleView().settings;
-  s.appearance = { theme: "light", pill: { position: "custom", custom: { x: 0.25, y: 0.5 }, style: "captions" }, color: CHOSEN_COLOR };
+  s.appearance = { theme: "light", pill: { position: "custom", custom: { x: 0.25, y: 0.5 }, style: "compact" }, color: CHOSEN_COLOR };
   const m = mount(s);
   expect([m.chosen(), m.at(), m.hint()]).toEqual([[], ["0.25", "0.5"], "You dragged the voice pill here. Click a dashed spot to move it there."]);
-  m.pick("pill-style", "compact");
-  expect(m.draft().appearance).toEqual({ theme: "light", pill: { position: "custom", custom: { x: 0.25, y: 0.5 }, style: "compact" }, color: CHOSEN_COLOR });
-  expect([m.at(), m.pill().dataset["style"]]).toEqual([["0.25", "0.5"], "compact"]);
+  m.pick("theme", "dark");
+  expect(m.draft().appearance).toEqual({ theme: "dark", pill: { position: "custom", custom: { x: 0.25, y: 0.5 }, style: "compact" }, color: CHOSEN_COLOR });
+  expect([m.at(), m.pill().dataset["style"], host!.textContent?.includes("One line")]).toStrictEqual([["0.25", "0.5"], undefined, false]);
 });
 
 test("changing the theme keeps the chosen colour and shows before it is saved", () => {

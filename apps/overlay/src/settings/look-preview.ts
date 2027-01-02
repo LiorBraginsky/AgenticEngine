@@ -69,14 +69,13 @@ export function mountLookPreview(host: HTMLElement, onPlace: (at: Spot) => void)
 
   return {
     el,
-    show({ position, custom, style }, pref) {
+    show({ position, custom }, pref) {
       el.hidden = false;
       const dragged = position === "custom" ? custom : null;
       if (dragged) put(pill, dragged, NO_EDGE);
       else put(pill, PLACES[position === "custom" ? "top-right" : position], EDGE);
       for (const spot of spots) spot.setAttribute("aria-pressed", String(spot.dataset["place"] === position));
       hint.textContent = dragged ? DRAGGED_HINT : SPOT_HINT;
-      pill.dataset["style"] = style;
       presence.setPref(pref);
       presence.update({ state: "idle", label: "", elapsedMs: 0 });
     },

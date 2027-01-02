@@ -12,8 +12,8 @@ import {
   type WindowFill,
 } from "@agentic/contracts";
 
-export { PILL_POSITIONS, PILL_STYLES, THEMES } from "@agentic/contracts";
-export type { AppearancePref, PillPosition, PillPref, PillStyle, Theme } from "@agentic/contracts";
+export { PILL_POSITIONS, THEMES } from "@agentic/contracts";
+export type { AppearancePref, PillPosition, PillPref, Theme } from "@agentic/contracts";
 
 export const DEFAULT_APPEARANCE: AppearancePref = {
   theme: "system",

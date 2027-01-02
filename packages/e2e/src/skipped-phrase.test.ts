@@ -50,7 +50,7 @@ async function openPill(style: "captions" | "compact", look: "voice-only" | "orb
   const pill = main.locator(look === "orb" ? "#companion" : "#voice-pill");
   await pill.waitFor();
   await waitFor("the voice socket", () => heard.some((m) => m.type === "voice_start") || undefined);
-  await main.setViewportSize(look === "orb" ? { width: 240, height: 280 } : { width: 380, height: style === "compact" ? 86 : 106 });
+  await main.setViewportSize(look === "orb" ? { width: 240, height: 280 } : { width: 380, height: 106 });
   return {
     main,
     pill,
@@ -63,12 +63,13 @@ const skip = (id: string, text: string): object => ({ type: "turn_skipped", turn
 const LISTENING = { type: "voice_state", state: "listening" };
 
 for (const style of ["captions", "compact"] as const) {
-  test(`${style}: a skipped phrase is one cut line with its whole button in view; the mouse and the keyboard answer it`, async () => {
+  test(`${style === "compact" ? "one line saved by an older Engine, shown as two" : "two lines"}: a skipped phrase is one cut line with its whole button in view; the mouse and the keyboard answer it`, async () => {
     const { main, pill, say, answers } = await openPill(style);
     const answer = pill.getByRole("button", { name: /^Answer: / });
     say({ type: "voice_state", state: "hearing" }, { type: "user_partial", text: "I told you not to go" });
     await pill.getByText("I told you not to go").waitFor();
     const size = await pill.boundingBox();
+    expect((await pill.locator(".vp-text").boundingBox())!.height).toBe(40);
     say(skip("t1", TV), LISTENING);
     await answer.waitFor();
     expect(await answer.getAttribute("aria-label")).toBe(`Answer: ${TV}`);

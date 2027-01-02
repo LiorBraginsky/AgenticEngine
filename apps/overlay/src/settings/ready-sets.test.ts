@@ -62,7 +62,7 @@ async function afterKey({ view = viewWith(), services = [service({ key: "missing
 
 const find = <T extends HTMLElement = HTMLElement>(selector: string): T | null => m.card().querySelector<T>(selector);
 const press = async (name: string): Promise<void> => {
-  const el = find(`[name="${name}"]`)!;
+  const el = (name === "toast-undo" ? m.root : m.card()).querySelector<HTMLElement>(`[name="${name}"]`)!;
   el.focus();
   el.click();
   await tick();
@@ -76,7 +76,7 @@ const sets = (): (string | null)[][] => [...m.card().querySelectorAll("[data-set
 const first = (id: string): string | null | undefined => find(`[data-set="${id}"] .sp-set-lines > :nth-child(2)`)?.textContent;
 const switches = (): Record<string, boolean> => Object.fromEntries([...m.card().querySelectorAll<HTMLInputElement>('[data-one-key] [role="switch"]')].map((n) => [n.name.replace("one-key ", ""), n.checked]));
 const inSight = (): (string | null)[] => [...m.card().querySelectorAll(".sp-before")].map((n) => n.textContent);
-const said = (): string | null | undefined => find('[data-note="said"]')?.textContent;
+const said = (): string | null | undefined => m.root.querySelector('[data-toast] .st-toast-text')?.textContent ?? "";
 const points = (id: string): string[] => pointsIn(find(`[data-set="${id}"]`)).map((x) => `${x.title}: ${x.text}`);
 
 test("right after a key the page asks once what the service should do, each choice with what it changes, and nothing is chosen", async () => {
@@ -105,8 +105,8 @@ test.each([
   await press(`set ${id}`);
   expect([engine.puts.map((x) => x.status), sets(), switches(), said()]).toEqual([[200], [], on, words]);
   expect(document.activeElement?.getAttribute("aria-label")).toBe("What Northwind does for you");
-  await press("one-key-back");
-  expect([engine.get(), engine.puts.length, said(), sets()]).toEqual([before, 2, "Undone.", []]);
+  await press("toast-undo");
+  expect([engine.get(), engine.puts.length, said(), sets()]).toEqual([before, 2, "Undone", []]);
 });
 
 test("a set gives the same settings as its switches pressed one by one", async () => {
@@ -162,14 +162,14 @@ test("the first key already chose a model: the page says what is on, offers only
   const { models } = engine.get();
   await press("set all");
   expect([engine.get().models, engine.get().voice.cloud, said()]).toMatchObject([models, { hear: { service: "north" }, speak: { service: "north" } }, "Northwind listens and speaks now."]);
-  await press("one-key-back");
+  await press("toast-undo");
   expect([engine.get().models, engine.get().voice.mode]).toEqual([models, "easy"]);
 });
 
 test("a key that leaves nothing to choose brings no question, not even after a job is switched off", async () => {
   const mine = [{ ref: "north:big", name: "North Big" }, { ref: TALKING, name: "Claude" }];
   await afterKey({ services: [], view: viewWith({}, { models: { brain: "north:big", fast: "north:big", memory: null }, myModels: mine }) });
-  expect([sets(), switches()]).toEqual([[], { thinks: true }]);
+  expect([sets(), switches()]).toEqual([[], { thinks: true, remembers: true }]);
   await press("one-key thinks");
   expect([sets(), switches()]).toEqual([[], { thinks: false, remembers: true }]);
 });
@@ -223,7 +223,7 @@ test("Undo of a set is gone once one of its jobs was given to something else, an
   await press("set voice");
   await press("one-key remembers");
   const memory = engine.get().models.memory;
-  await press("one-key-back");
+  await press("toast-undo");
   expect([memory, engine.get().models.memory, engine.get().voice.cloud?.hear?.service]).toEqual(["north:big", null, "north"]);
   m.close();
   const other = await afterKey();
@@ -232,7 +232,7 @@ test("Undo of a set is gone once one of its jobs was given to something else, an
   other.engine.set({ ...now, voice: { ...now.voice, cloud: { ...now.voice.cloud!, hear: { service: "lark" } } } });
   await m.controller.load();
   await tick();
-  expect([find('[name="one-key-back"]') === null, other.engine.get().voice.cloud?.hear?.service]).toEqual([true, "lark"]);
+  expect([m.root.querySelector('[name="toast-undo"]') === null, other.engine.get().voice.cloud?.hear?.service]).toEqual([true, "lark"]);
 });
 
 test("a refused save says so, changes nothing and leaves the question to try again", async () => {

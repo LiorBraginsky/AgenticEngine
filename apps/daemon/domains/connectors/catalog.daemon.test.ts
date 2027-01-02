@@ -267,3 +267,16 @@ test("Engine examples: a note is kept in the engine's own data folder, and other
   expect(seen).toContain("HOME");
   expect(seen).not.toContain("AGENTIC_DATA_DIR");
 });
+
+test("a connector added from the catalog is listed with where it came from, and its key stays out; a person's own server has no origin", async () => {
+  const d = await boot({ recording: true });
+  const dir = tempDir();
+  await d.api("/connectors/catalog/filesystem/add", { method: "POST", json: { params: { FOLDER: dir } } });
+  await d.api("/connectors/catalog/brave-search/add", { method: "POST", json: { secrets: { BRAVE_API_KEY: "sk-ant-test-brave-1" } } });
+  await d.api("/connectors", { method: "POST", json: { name: "Notion", transport: { type: "http", url: "https://notes.example.com/mcp" } } });
+  const text = await (await d.api("/connectors")).text();
+  const { connectors } = JSON.parse(text) as { connectors: { name: string; origin?: { id: string; place?: string } }[] };
+  expect(connectors.map(({ origin }) => origin?.id ?? null)).toEqual(["filesystem", "brave-search", null]);
+  expect(connectors[0]?.origin?.place?.endsWith(dir)).toBe(true);
+  expect(text).not.toContain("sk-ant-test-brave-1");
+});

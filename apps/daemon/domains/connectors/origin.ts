@@ -12,14 +12,12 @@ function sameAddress(mine: Stored<"http">, listed: Listed<"http">): boolean {
 }
 
 function sameProgram(mine: Stored<"stdio">, listed: Listed<"stdio">, { auth }: CatalogEntry): boolean {
-  const fixed = listed.env ?? {};
   const secrets = new Set((auth.type === "api-key" ? auth.secrets : []).flatMap((s) => (s.target.type === "env" ? [s.target.env] : [])));
   return mine.cwd === undefined
     && mine.command === listed.command
     && mine.args.length === listed.args.length
     && listed.args.every((arg, i) => PLACEHOLDER_ARG_RE.test(arg) || arg === mine.args[i])
-    && Object.keys(fixed).every((name) => Object.hasOwn(mine.env, name))
-    && Object.entries(mine.env).every(([name, value]) => (Object.hasOwn(fixed, name) ? fixed[name] === value : secrets.has(name)));
+    && Object.keys(mine.env).every((name) => secrets.has(name));
 }
 
 export function addedFrom({ transport: mine }: Pick<ConnectorRecord, "transport">, catalog: readonly CatalogEntry[]): CatalogEntry | undefined {

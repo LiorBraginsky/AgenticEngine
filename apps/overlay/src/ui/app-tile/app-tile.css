@@ -9,6 +9,7 @@
   flex: 1; min-width: 0; display: flex; align-items: center; justify-content: flex-start; gap: 13px; height: auto; padding: 0;
   border: 0; outline: none; background: none; box-shadow: none; color: inherit; font: 400 var(--ds-text-body)/1.35 var(--ds-font); text-align: left; white-space: normal; cursor: default;
 }
+.ds-app-tile > button.ds-app-open:active:active { filter: none; }
 .ds-app-open::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
 .ds-app-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .ds-app-title { font-weight: 500; overflow-wrap: anywhere; }

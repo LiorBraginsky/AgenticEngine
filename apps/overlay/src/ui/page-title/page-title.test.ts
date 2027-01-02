@@ -14,7 +14,7 @@ test("words under the name are not part of the page's name, and the next page dr
   title.id = "t";
   showPageTitle(title, "Notes", icon("plug", 34), "Pages and lists");
   const name = title.querySelector(`#${title.getAttribute("aria-labelledby")}`);
-  expect([name?.textContent, title.querySelector(".ds-title-sub")?.textContent]).toEqual(["Notes", "Pages and lists"]);
+  expect([name?.textContent, title.querySelector(`#${title.getAttribute("aria-describedby")}`)?.textContent]).toEqual(["Notes", "Pages and lists"]);
   showPageTitle(title, "Models");
-  expect([title.textContent, title.hasAttribute("aria-labelledby")]).toEqual(["Models", false]);
+  expect([title.textContent, title.hasAttribute("aria-labelledby"), title.hasAttribute("aria-describedby")]).toEqual(["Models", false, false]);
 });

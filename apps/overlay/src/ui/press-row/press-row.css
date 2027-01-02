@@ -12,6 +12,7 @@
 }
 .ds-press:first-child:not(.ds-press-door)::before { content: none; }
 :is(.ds-press:not(:disabled), .ds-press-with):hover::before, :is(.ds-press:not(:disabled), .ds-press-with):hover + :is(.ds-press, .ds-press-with)::before { opacity: 0; }
+:is(.ds-press:not(:disabled), .ds-press-with):hover + * { --ds-press-next-line: transparent; }
 :root button.ds-press[hidden] { display: none; }
 :root button.ds-press-door { min-height: 60px; }
 .ds-press-door > .ds-press-lead { justify-content: center; width: 24px; }

@@ -12,6 +12,7 @@ export const DEFAULT_ROLE_MODELS: Readonly<Record<Exclude<ModelRole, "memory">, 
 export const SUPPORTED_PROVIDERS: readonly string[] = CHAT_CONNECTIONS.map((c) => c.id);
 
 export const OPENAI_COMPAT_TOOL_MODELS: ReadonlySet<string> = new Set<string>([
+  "anthropic/claude-sonnet-5.6",
   "anthropic/claude-sonnet-5.5",
   "anthropic/claude-haiku-5.5",
   "openai/gpt-6.2-sol",

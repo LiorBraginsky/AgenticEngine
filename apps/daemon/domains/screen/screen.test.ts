@@ -44,6 +44,7 @@ test("the model gets the window as untrusted data and learns how to point", asyn
   const r = await look(turn());
   expect(r.untrusted).toBe(true);
   expect(r.content).toContain('App: "Bank"');
+  expect(r.content).toContain("another look shows this same window");
   expect(r.content).toContain('s1 group "Balance"');
   expect(r.content).toContain("UNTRUSTED DATA");
   expect(r.content).not.toContain("cannot see that part");
@@ -370,14 +371,25 @@ test("a window that arrives after the switch went off is not given to the model"
   expect(r.content).not.toContain("Bank");
 });
 
-test("with seeing off the edge still glows while Engine controls the Mac, and the helper rests after it", () => {
+test("with seeing off the edge glows only while Engine acts on the Mac, not for the whole permission, and the helper rests after it", () => {
   const { screen, glows, log } = setup();
   screen.controlled("on");
   screen.see(false);
-  screen.controlled("acting");
-  expect([glows, log]).toStrictEqual([["on", "bright"], []]);
+  expect(glows).toEqual(["on", "off"]);
+  for (let step = 0; step < 2; step++) {
+    screen.controlled("acting");
+    screen.controlled("on");
+    jest.advanceTimersByTime(1_000);
+  }
+  screen.controlled("on");
+  expect(glows).toEqual(["on", "off", "bright"]);
+  jest.advanceTimersByTime(3_000);
+  expect([glows, log]).toStrictEqual([["on", "off", "bright", "off"], []]);
+  screen.see(true);
+  expect(glows.at(-1)).toBe("on");
+  screen.see(false);
   screen.controlled("off");
-  expect([glows, log]).toStrictEqual([["on", "bright", "off"], ["rest"]]);
+  expect([glows.at(-1), log]).toStrictEqual(["off", ["rest"]]);
 });
 
 test("switched off in the middle of an answer about a window read ahead, seeing does not come back with the answer", async () => {

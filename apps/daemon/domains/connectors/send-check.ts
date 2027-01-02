@@ -110,10 +110,12 @@ export class SendCheck {
       const again = place !== undefined && wrote.length > 0 && sent_already.some((sent) => sent.to === place.line && JSON.stringify(sent.wrote.map(({ text }) => text)) === texts);
       const foreseen = early !== undefined && told.does === "sends" && place?.line === likely && JSON.stringify(now) === JSON.stringify(before);
       const asked = async (does: "safe" | "sends"): Promise<boolean> => !again && (await (foreseen ? early : this.wanted(at, does, place?.line ?? "", now, questions)));
-      const cleared = told.does !== "final" && (place !== undefined || !this.unsettled.has(keyOf(call))) && said !== undefined && ((told.does === "safe" && wrote.length === 0) || (await asked(told.does)));
-      console.log(`[connectors] ${call.connectorId}/${call.toolName} looked at: ${told.does}${place ? " in a chat" : ""}${foreseen ? ", as foreseen" : ""}${isKept ? ", asked while typing" : ""}, ${cleared ? "no card" : "asks the person"} ${this.o.now() - startedAt} ms`);
+      const moved = place === undefined && this.unsettled.has(keyOf(call));
+      const cleared = told.does !== "final" && !moved && said !== undefined && ((told.does === "safe" && wrote.length === 0) || (await asked(told.does)));
+      const why = moved ? "window_moved" : again ? "sent_before" : "not_asked";
+      console.log(`[connectors] ${call.connectorId}/${call.toolName} looked at: ${told.does}${place ? " in a chat" : ""}${foreseen ? ", as foreseen" : ""}${isKept ? ", asked while typing" : ""}, ${cleared ? "no card" : told.does === "final" ? "asks the person" : `asks the person: ${why}`} ${this.o.now() - startedAt} ms`);
       if (told.does === "final") return { card: "final", looked: true };
-      if (!cleared) return { card: "send", does: told.does, place };
+      if (!cleared) return { card: "send", does: told.does, place, why };
       return told.does === "safe" ? { does: "safe" } : { does: "sends", place, seen: printOf(at, place) };
     });
   }

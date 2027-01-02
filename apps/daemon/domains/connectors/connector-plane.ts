@@ -7,7 +7,7 @@ import type { Policy } from "./types.js";
 import type { AnsweredApproval } from "./answers.js";
 import type { ApprovalKind, NewApproval, PendingApproval, PendingApprovals } from "./approvals.js";
 import { type AskedFor, Wanted, type Judged, type UserWords } from "./asked.js";
-import { finalCard, type CardFor } from "./final-card.js";
+import { finalCard, WHY_ASKED, type CardFor, type WhyAsked } from "./final-card.js";
 import { approvalCardApp, STOP_WORK_TOOL } from "./approval-card.js";
 import type { CardWords } from "./catalog.js";
 import { appFromResource, boundAppToolResult, howItWent, isPlainObject, resultText, wrapResultText } from "./results.js";
@@ -99,11 +99,11 @@ const HOW_TO_ALLOW: Record<ApprovalKind | "once", string> = {
   turn_on: "Only the button on the card turns it on. Tell the user in one short sentence that they need to press Turn on, and that you will then do what they asked.",
 };
 
-export function approvalPendingResult(toolName: string, kind?: ApprovalKind): string {
+export function approvalPendingResult(toolName: string, kind?: ApprovalKind, why?: WhyAsked): string {
   return JSON.stringify({
     ok: false,
     status: "needs_approval",
-    note: `${toolName} did NOT run: it needs the user's approval, and an approval card is shown to them now. ${HOW_TO_ALLOW[kind ?? "once"]} Do not call this tool again for this request.`,
+    note: `${toolName} did NOT run: it needs the user's approval, and an approval card is shown to them now. ${HOW_TO_ALLOW[kind ?? "once"]}${why ? ` Why it asks: ${WHY_ASKED[why]} Say this too in a few words, and never give another reason.` : ""} Do not call this tool again for this request.`,
   });
 }
 
@@ -418,7 +418,7 @@ export class ConnectorTurn {
     if (!isPlainObject(input)) return this.port.approvals ? refusal("arguments must be a JSON object") : refusal(askRefusal(e.tool.name));
     const { connectorId, connectorName, connectorInstance, tool, wholeWork } = e;
     const kind = wholeWork === undefined ? {} : tool.destructive ? finalCard(tool, judged, input) : { kind: "work" as const, card: wholeWork };
-    return this.ask({ connectorId, connectorName, connectorInstance, toolName: tool.name, arguments: input, ...kind });
+    return this.ask({ connectorId, connectorName, connectorInstance, toolName: tool.name, arguments: input, ...kind }, judged.card === "send" ? judged.why : undefined);
   }
 
   private covers(e: Entry): boolean {
@@ -449,14 +449,14 @@ export class ConnectorTurn {
     return this.ask({ connectorId: ENGINE_CONNECTOR_ID, connectorName: name, toolName: id, arguments: {}, kind: "turn_on", card: { ask, note } });
   }
 
-  private ask(asked: Omit<NewApproval, "threadId">): string {
+  private ask(asked: Omit<NewApproval, "threadId">, why?: WhyAsked): string {
     const gate = this.port.approvals;
     if (!gate) return refusal(askRefusal(asked.toolName));
     if (this.approval) {
       return refusal("only one action can wait for approval per turn; ask the user about the first one, then try this again");
     }
     this.approval = gate.pending.create({ threadId: this.threadId, ...asked });
-    return approvalPendingResult(asked.toolName, asked.kind);
+    return approvalPendingResult(asked.toolName, asked.kind, why);
   }
 
   get pendingApproval(): PendingApproval | undefined {

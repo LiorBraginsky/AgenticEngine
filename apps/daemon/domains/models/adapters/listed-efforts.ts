@@ -14,25 +14,44 @@ export interface EffortAsk {
 
 export function effortsFromList<T>(read: (body: unknown, model: string) => T | undefined): (ask: EffortAsk) => Promise<T | undefined> {
   const known = new Map<string, { said: T | undefined; askedAt: number }>();
+  const underWay = new Map<string, Promise<unknown>>();
+  const list = (ask: EffortAsk): Promise<unknown> => {
+    const now = underWay.get(ask.url) ?? askList(ask).finally(() => underWay.delete(ask.url));
+    underWay.set(ask.url, now);
+    return now;
+  };
   return async (ask) => {
     const key = JSON.stringify([ask.url, ask.model]);
     const before = known.get(key);
     if (before && (before.said !== undefined || Date.now() - before.askedAt < RETRY_MS)) return before.said;
-    const said = await askList(ask, read);
+    const body = await unlessStopped(list(ask), ask.stop);
+    const said = body === undefined ? undefined : read(body, ask.model);
     if (!ask.stop?.aborted) known.set(key, { said, askedAt: Date.now() });
     return said;
   };
 }
 
-async function askList<T>({ model, url, headers, fetch, stop }: EffortAsk, read: (body: unknown, model: string) => T | undefined): Promise<T | undefined> {
-  const timeout = AbortSignal.timeout(TIMEOUT_MS);
+async function unlessStopped(body: Promise<unknown>, stop: AbortSignal | undefined): Promise<unknown> {
+  if (stop === undefined) return body;
+  const stopped = Promise.withResolvers<undefined>();
+  const end = (): void => stopped.resolve(undefined);
+  stop.addEventListener("abort", end, { once: true });
+  if (stop.aborted) end();
   try {
-    const res = await fetch(url, { headers: headers ?? {}, signal: stop ? AbortSignal.any([stop, timeout]) : timeout, redirect: "error" });
+    return await Promise.race([body, stopped.promise]);
+  } finally {
+    stop.removeEventListener("abort", end);
+  }
+}
+
+async function askList({ url, headers, fetch }: EffortAsk): Promise<unknown> {
+  try {
+    const res = await fetch(url, { headers: headers ?? {}, signal: AbortSignal.timeout(TIMEOUT_MS), redirect: "error" });
     if (!res.ok) {
       await res.body?.cancel();
       return undefined;
     }
-    return read(JSON.parse((await readCapped(res, MAX_BYTES)) ?? "null"), model);
+    return JSON.parse((await readCapped(res, MAX_BYTES)) ?? "null");
   } catch {
     return undefined;
   }

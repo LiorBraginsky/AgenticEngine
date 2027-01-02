@@ -112,8 +112,8 @@ describe("the parts", () => {
 
   test("no two parts shown together look the same, however many models and companies there were in the year", () => {
     const old = Array.from({ length: 9 }, (_, i) => row("2026-06-01", { provider: i < 4 ? "north" : `p${i}`, model: `old${i}`, usd: 100 - i }));
-    const now = Array.from({ length: 5 }, (_, i) => row("2026-12-31", { provider: "north", model: `new${i}`, usd: 5 - i }));
-    const apart = Array.from({ length: 5 }, (_, i) => row("2026-12-31", { provider: `late${i}`, model: `late${i}`, usd: 5 - i }));
+    const now = Array.from({ length: 6 }, (_, i) => row("2026-12-31", { provider: "north", model: `new${i}`, usd: 5 - i }));
+    const apart = Array.from({ length: 6 }, (_, i) => row("2026-12-31", { provider: `late${i}`, model: `late${i}`, usd: 6 - i }));
     for (const rows of [[...old, ...now], [...old, ...apart]]) {
       for (const by of ["model", "service"] as const) {
         const seen = look(rows, by, "month").paid.map(colour);

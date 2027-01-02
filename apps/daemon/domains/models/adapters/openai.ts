@@ -8,7 +8,7 @@ import { limitError, type LimitRules } from "./limit-errors.js";
 import { listRefusal } from "./list-refusal.js";
 import { readItems } from "./read-list.js";
 import { withStallWatch, type StallWatchOptions } from "./stall-watch.js";
-import { deeperEfforts, EFFORTS, type DeeperEfforts } from "./thinking.js";
+import { deeperEfforts, EFFORTS, nearestEffort, type DeeperEfforts } from "./thinking.js";
 import { flatPrice, type VendorSearch } from "./web-search.js";
 
 export interface OpenAIClientOptions {
@@ -85,8 +85,9 @@ export const OPENAI_MODELS: VendorModelList = {
 
 // https://developers.openai.com/api/docs/guides/reasoning
 export function openAIEfforts(model: string): DeeperEfforts | "always_same" {
-  const reasoning = openaiModelCapabilities(model)?.endpoints.responses?.capabilities.reasoning;
-  return reasoning?.support === false ? "always_same" : deeperEfforts(reasoning?.efforts ?? EFFORTS, "low");
+  const known = openaiModelCapabilities(model) ?? openaiModelCapabilities(model.replace(DATED, ""));
+  const offered = known === undefined ? EFFORTS : (known.endpoints.responses?.capabilities.reasoning.efforts ?? []);
+  return deeperEfforts(offered, nearestEffort(offered, "low") ?? "low");
 }
 
 export function createOpenAIModelClient(opts: OpenAIClientOptions): ModelClient {

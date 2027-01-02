@@ -117,6 +117,7 @@ function openRouterSearch(optionsKey: string): VendorSearch {
 const Effort = z.enum(EFFORTS);
 const Thinks = z.object({
   id: z.string(),
+  top_provider: z.object({ max_completion_tokens: z.number().positive().optional().catch(undefined) }).nullish().catch(undefined),
   reasoning: z
     .object({
       supported_efforts: z.array(z.string()).catch([]),
@@ -133,7 +134,9 @@ const openRouterEfforts = effortsFromList((body, model): DeeperEfforts | "always
   const entry = listed?.find((m) => m.id === model) ?? listed?.find((m) => m.id === model.replace(/:[^:/]*$/, ""));
   if (entry === undefined) return undefined;
   const { supported_efforts: offered = [], default_effort: usual = "medium", default_enabled: thinks } = entry.reasoning ?? {};
-  return deeperEfforts(offered, thinks === false ? "none" : usual);
+  const efforts = deeperEfforts(offered, thinks === false ? "none" : usual);
+  const most = entry.top_provider?.max_completion_tokens;
+  return efforts === "always_same" || most === undefined ? efforts : { ...efforts, maxOutputTokens: most };
 });
 
 export function classifyOpenAICompatError(err: unknown, endpoint: EndpointConfig): { kind: ModelErrorKind; detail: string } {

@@ -9,7 +9,7 @@ import { limitError, type LimitRules } from "./limit-errors.js";
 import { listRefusal } from "./list-refusal.js";
 import { readItems } from "./read-list.js";
 import { withStallWatch, type StallWatchOptions } from "./stall-watch.js";
-import { deeperEfforts } from "./thinking.js";
+import { deeperEfforts, nearestEffort } from "./thinking.js";
 
 export const GEMINI_THINKING_HEADROOM_TOKENS = 2048;
 
@@ -88,7 +88,8 @@ export function createGoogleModelClient(opts: GoogleClientOptions): ModelClient 
   }
 
   // https://ai.google.dev/gemini-api/docs/thinking
-  const deeper = deeperEfforts(googleModelCapabilities(opts.model)?.endpoints.generateContent?.capabilities.reasoning.efforts ?? ["low", "medium", "high"], "low");
+  const offered = googleModelCapabilities(opts.model)?.endpoints.generateContent?.capabilities.reasoning.efforts ?? ["low", "medium", "high"];
+  const deeper = deeperEfforts(offered, nearestEffort(offered, "low") ?? "low");
   return createAiSdkClient({
     ref: { provider: "google", model: opts.model },
     capabilities: { tools: true, streaming: true, promptCaching: false },

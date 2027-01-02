@@ -147,6 +147,8 @@ function classify(vendor: AiSdkVendor, err: unknown): { kind: ModelErrorKind; de
 interface Deeper {
   level: DeeperLevel;
   effort: Effort;
+  maxOutputTokens: number;
+  hasThought: boolean;
 }
 
 const levelsRefused = new Set<string>();
@@ -157,7 +159,7 @@ export function createAiSdkClient(vendor: AiSdkVendor): ModelClient {
   const deeperFor = async ({ thinking: level, webSearch }: ModelRequest, signal?: AbortSignal): Promise<Deeper | undefined> => {
     if (level === undefined || level === "quick" || webSearch || levelsRefused.has(modelKey)) return undefined;
     const efforts = await deeper?.(signal);
-    return efforts === undefined || efforts === "always_same" ? undefined : { level, effort: efforts[level] };
+    return efforts === undefined || efforts === "always_same" ? undefined : { level, effort: efforts[level], maxOutputTokens: efforts.maxOutputTokens ?? Infinity, hasThought: false };
   };
   return {
     ref: vendor.ref,
@@ -183,13 +185,13 @@ export function createAiSdkClient(vendor: AiSdkVendor): ModelClient {
       }
       let begun = false;
       for await (const ev of streamOnce(vendor, req, signal, asked)) {
-        if (begun || ev.type !== "error" || ev.kind !== "bad_request") {
+        if (begun || asked.hasThought || ev.type !== "error" || (ev.kind !== "bad_request" && ev.kind !== "too_long")) {
           begun = true;
           yield ev;
           continue;
         }
         for await (const again of streamOnce(vendor, req, signal)) {
-          if (!begun && again.type !== "error") levelsRefused.add(modelKey);
+          if (!begun && ev.kind === "bad_request" && again.type !== "error") levelsRefused.add(modelKey);
           begun = true;
           yield again;
         }
@@ -227,7 +229,7 @@ async function* streamOnce(vendor: AiSdkVendor, req: ModelRequest, signal: Abort
       ...(sendTools && req.toolChoice === "none" ? { toolChoice: "none" as const } : {}),
       ...(search?.tools ? { tools: search.tools } : {}),
       ...(search?.required ? { toolChoice: "required" as const } : {}),
-      maxOutputTokens: req.maxTokens + headroom,
+      maxOutputTokens: Math.min(req.maxTokens + headroom, Math.max(asked?.maxOutputTokens ?? Infinity, req.maxTokens)),
       ...(reasoning ? { reasoning } : {}),
       maxRetries: vendor.maxRetries ?? 2,
       onError: () => {},
@@ -246,6 +248,9 @@ async function* streamOnce(vendor: AiSdkVendor, req: ModelRequest, signal: Abort
     let report: SearchReport = { searches: null, usd: null };
     for await (const part of result.fullStream) {
       switch (part.type) {
+        case "reasoning-start":
+          if (asked) asked.hasThought = true;
+          break;
         case "text-start":
           if (!search) newTextBlock = textSoFar;
           break;

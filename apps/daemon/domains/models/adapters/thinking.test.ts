@@ -1,7 +1,9 @@
-import { describe, expect, test } from "bun:test";
+import { Database } from "bun:sqlite";
+import { describe, expect, spyOn, test } from "bun:test";
 import type { ThinkingLevel } from "@agentic/contracts";
 import { complete } from "../complete.js";
 import { withCostRecording } from "../cost.js";
+import { ModelLedger } from "../ledger.js";
 import { observeModelClient } from "../observe.js";
 import type { ModelClient, ModelRequest } from "../types.js";
 import { createAnthropicModelClient } from "./anthropic.js";
@@ -131,6 +133,8 @@ describe("a model with no choice", () => {
   test.each([
     ["an older Claude with a thinking budget", anthropic, "claude-haiku-4-5", undefined],
     ["an OpenAI model that does not think", openai, "gpt-4.1", undefined],
+    ["an OpenAI model with one step", openai, "gpt-5-pro", undefined],
+    ["a dated OpenAI model that does not think", openai, "gpt-4o-2024-08-06", undefined],
     ["a model in Ollama", server("ollama", "http://127.0.0.1:11434/v1", "ollama"), "qwen3:8b", undefined],
     ["a model on someone's own server", server("deepseek", "https://api.deepseek.example/v1"), "deepseek-v4", undefined],
     ["a model that OpenRouter lists without levels", openrouter, "maker/plain", thinks(null)("maker/plain")],
@@ -149,7 +153,7 @@ describe("a model with no choice", () => {
 
 test("the choice is still known behind the wrappers that count money and watch a call", async () => {
   const client = anthropic("claude-opus-5-6", wire().fetch);
-  for (const wrapped of [client, withCostRecording(client, "brain", () => {}), observeModelClient(client, {})]) {
+  for (const wrapped of [client, withCostRecording(client, "brain", () => {}), observeModelClient(client, {}), new ModelLedger(new Database(":memory:")).record(client, { activity: "task" })]) {
     expect(await wrapped.thinkingChoice?.()).toBe("levels");
   }
 });
@@ -181,6 +185,42 @@ describe("when the service refuses the level", () => {
     expect(bodies.map(effortIn)).toStrictEqual(["high", undefined, "high", undefined]);
   });
 
+  test("no room for the thinking is not a refusal: the same request goes without it, and the level stays", async () => {
+    const model = "maker/small-context";
+    const full: Reply = () => Response.json({ error: { message: "This endpoint's maximum context length is 131072 tokens." } }, { status: 400 });
+    const { fetch, bodies } = wire((body) => ((body["max_tokens"] as number) > 8192 ? full(body) : answer()), levels(model));
+    expect(await complete(openrouter(model, fetch), { ...REQ, thinking: "careful" })).toMatchObject({ ok: true, text: "hi" });
+    expect(bodies.map(effortIn)).toStrictEqual(["high", undefined]);
+    expect(await openrouter(model, fetch).thinkingChoice?.()).toBe("levels");
+  });
+
+  test("a model is never asked for more output than its list allows", async () => {
+    const model = "maker/small-output";
+    const list = { data: [{ id: model, reasoning: { supported_efforts: all }, top_provider: { max_completion_tokens: 20_000 } }] };
+    expect((await sent(openrouter, model, "careful", list))["max_tokens"]).toBe(20_000);
+    expect((await sent(openrouter, model, "quick", list))["max_tokens"]).toBe(8192);
+  });
+
+  const broken = (...parts: [string, Body][]): Reply => () =>
+    new Response(parts.map(([type, data]) => `event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`).join(""), { headers: { "content-type": "text/event-stream" } });
+  const start: [string, Body] = ["response.created", { response: { id: "r", object: "response", created_at: 1, model: "m", status: "in_progress", output: [] } }];
+  const wrong: [string, Body] = ["error", { code: "x", message: "Content violates usage guidelines.", sequence_number: 9 }];
+
+  test.each([
+    ["thinking", ["response.reasoning_summary_part.added", { item_id: "i", output_index: 0, summary_index: 0, part: { type: "summary_text", text: "" } }]],
+    ["words", ["response.output_text.delta", { item_id: "i", output_index: 0, content_index: 0, delta: "hi" }]],
+  ] as [string, [string, Body]][])("work that broke off after %s is not done twice", async (_what, part) => {
+    const { fetch, bodies } = wire(broken(start, part, wrong));
+    expect(await complete(xai("grok-4.7", fetch), { ...REQ, thinking: "careful" })).toMatchObject({ ok: false, kind: "bad_request" });
+    expect(bodies).toHaveLength(1);
+  });
+
+  test("a web search is asked for without a level", async () => {
+    const { fetch, bodies } = wire();
+    await complete(openai("gpt-6.2-sol", fetch), { ...REQ, thinking: "careful", webSearch: true });
+    expect(bodies.map(effortIn)).toEqual(["low"]);
+  });
+
   test.each([
     [401, "auth"],
     [429, "rate_limit"],
@@ -210,6 +250,33 @@ describe("room and patience", () => {
       new Promise((_resolve, reject) => init?.signal?.addEventListener("abort", () => reject(init.signal?.reason)))) as unknown as typeof globalThis.fetch;
     const client = createOpenAIModelClient({ ...once, model: "gpt-6.2-sol", fetch: silent, stall: { firstByteMs: 10 } });
     expect(await complete(client, { ...REQ, thinking: level })).toMatchObject({ ok: false, kind: "unavailable", detail: `provider sent no response in ${waited}` });
+  });
+
+  const never = ((_url: unknown, init?: RequestInit) =>
+    new Promise((_resolve, reject) => init?.signal?.addEventListener("abort", () => reject(init.signal?.reason)))) as unknown as typeof globalThis.fetch;
+  const opensAndStalls = (async () =>
+    new Response(new ReadableStream({ start: (c) => c.enqueue(new TextEncoder().encode(": open\n\n")) }), { headers: { "content-type": "text/event-stream" } })) as unknown as typeof globalThis.fetch;
+
+  test.each([
+    ["OpenAI", (o: object) => createOpenAIModelClient({ ...once, model: "gpt-6.2-sol", ...o })],
+    ["Claude", (o: object) => createAnthropicModelClient({ ...once, model: "claude-opus-5-6", ...o })],
+    ["Gemini", (o: object) => createGoogleModelClient({ ...once, model: "gemini-3.8-flash", ...o })],
+    ["Grok", (o: object) => createXaiModelClient({ ...once, model: "grok-4.7", ...o })],
+    ["ChatGPT", (o: object) => createChatGPTModelClient({ model: "gpt-6.2-sol", accessToken: async () => ({ ok: true, token: KEY }), ...o })],
+  ] as const)("%s: one client is patient only with the request that thinks deeper", async (_name, make) => {
+    const client = make({ fetch: never, stall: { firstByteMs: 10 } });
+    const said = async (level: ThinkingLevel): Promise<unknown> => ((await complete(client, { ...REQ, thinking: level })) as { detail?: string }).detail;
+    expect([await said("quick"), await said("careful"), await said("quick")]).toEqual(["10ms", "50ms", "10ms"].map((ms) => `provider sent no response in ${ms}`));
+  });
+
+  test("silence in the middle of an answer and the longest answer are measured with the same patience", async () => {
+    const stalled = createOpenAIModelClient({ ...once, model: "gpt-6.2-sol", fetch: opensAndStalls, stall: { idleMs: 10 } });
+    expect(await complete(stalled, { ...REQ, thinking: "careful" })).toMatchObject({ detail: "provider stopped responding for 50ms" });
+    const limits: number[] = [];
+    const timeout = spyOn(AbortSignal, "timeout").mockImplementation((ms) => (limits.push(ms), new AbortController().signal));
+    await complete(openai("gpt-6.2-sol", wire().fetch), { ...REQ, thinking: "careful" });
+    timeout.mockRestore();
+    expect(limits).toEqual([3_000_000, 600_000]);
   });
 });
 

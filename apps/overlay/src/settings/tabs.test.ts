@@ -76,11 +76,21 @@ test("the test agent and variables that win over the settings are said on the pa
   const view = sampleView();
   view.settings.agent = "mock";
   view.status.overriddenByEnv = ["AGENTIC_MODEL_BRAIN"];
+  view.status.runningAgent = "mock";
   const root = await draw(view);
   const page = root.querySelector<HTMLElement>('.st-page[data-tab="activity-log"]')!;
+  expect(page.textContent).toContain("On now, no model answers");
   expect(page.textContent).toContain("These win over the settings here: AGENTIC_MODEL_BRAIN");
   page.querySelector<HTMLButtonElement>('[name="agent-real"]')!.click();
   expect(page.querySelector('[data-section="assistant"]')).toBeNull();
+});
+
+test("a stored test agent that the environment overrules is not said to be on", async () => {
+  const view = sampleView();
+  view.settings.agent = "mock";
+  view.status.runningAgent = "llm";
+  const root = await draw(view);
+  expect(root.querySelector('.st-page[data-tab="activity-log"] [data-section="assistant"]')?.textContent).toContain("Saved here, but not in use");
 });
 
 test("clicking selects; ↑/↓ and Home/End move; ⌘digits jump; the choice is remembered", () => {

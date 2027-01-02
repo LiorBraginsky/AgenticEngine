@@ -16,7 +16,7 @@ export const SETTINGS = [
   { id: "talk-to-engine", name: "Call the orb", page: "general", words: "talk to engine me speak keyboard shortcut hotkey keys voice microphone" },
   { id: "version", name: "Version", page: "general", words: "about update number" },
   { id: "logs", name: "Show logs", page: "general", words: "log files folder finder errors problem report bug debug" },
-  { id: "activity-log", name: "Activity log", page: "general", words: "who answers you history turns which model time advanced developer expert" },
+  { id: "activity-log", name: "Activity log", page: "general", words: "who answers you history turns which model time advanced developer expert test agent environment" },
   { id: "licences", name: "Licences", page: "general", words: "license credits authors open source voices models code" },
   { id: "reset", name: "Reset Engine", page: "general", words: "delete erase clear remove start over data" },
 

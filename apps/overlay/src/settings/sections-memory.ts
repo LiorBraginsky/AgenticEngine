@@ -9,8 +9,8 @@ import type { Callbacks } from "./ui-types.js";
 
 function modelRow(view: SettingsView, cb: Callbacks): HTMLElement | null {
   const models = modelRows(view);
-  if (models.length === 0) return null;
   const now = view.settings.models.memory;
+  if (models.length === 0 && now === null) return null;
   const extra = now === null || models.some((m) => m.ref === now) ? [] : [{ value: now, label: modelName(view, now) }];
   const options = models.map((m) => ({
     value: m.ref,

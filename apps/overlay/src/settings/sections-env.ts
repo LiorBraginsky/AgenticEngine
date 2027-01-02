@@ -10,8 +10,8 @@ export function envSection(view: SettingsView): HTMLElement | null {
   ]);
 }
 
-export function testAgentSection(draft: EngineSettings, cb: Callbacks): HTMLElement | null {
+export function testAgentSection(view: SettingsView, draft: EngineSettings, cb: Callbacks): HTMLElement | null {
   if (draft.agent !== "mock") return null;
   const off = button("Use the real model", { onClick: () => cb.edit((d) => { d.agent = "default"; }), attrs: { name: "agent-real" } });
-  return section("assistant", "Developer", [field("Test agent", off, "On now, no model answers")]);
+  return section("assistant", "Developer", [field("Test agent", off, view.status.runningAgent === "mock" ? "On now, no model answers" : "Saved here, but not in use")]);
 }

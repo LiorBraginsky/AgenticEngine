@@ -9,7 +9,7 @@ afterEach(closePages);
 const rows = (p: VoicePageUnderTest) => [...p.languages().querySelectorAll<HTMLElement>("[data-language]")].map((r) => r.dataset["language"]);
 const notes = (p: VoicePageUnderTest) => pointsIn(p.languages().querySelector('[data-note="languages"]')).map((x) => x.text);
 const tile = (p: VoicePageUnderTest, key: string) => p.languages().querySelector(`[data-tile="${key}"] .dd-value`)?.textContent;
-const recommended = (p: VoicePageUnderTest) => [...p.languages().querySelectorAll<HTMLElement>("[data-pick]")].filter((x) => x.textContent?.includes("Recommended")).map((x) => x.dataset["pick"]);
+const recommended = (p: VoicePageUnderTest) => [...p.languages().querySelectorAll<HTMLElement>("[data-pick]")].filter((x) => x.textContent?.includes("Good first choice")).map((x) => x.dataset["pick"]);
 
 test("English stands alone and cannot be removed until the user adds a language", async () => {
   const p = await openVoice({ voice: { mode: "manual" } });

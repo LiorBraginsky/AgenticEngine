@@ -135,7 +135,10 @@ test("the pages fit a small window: nothing is wider than the page", async () =>
       const [choices, chart] = [await s.locator(".us-tools").boundingBox(), await s.locator(".us-body").boundingBox()];
       expect(chart!.y).toBeGreaterThanOrEqual(choices!.y + choices!.height);
     }
-    await s.locator('[data-setting="advanced"]').getByRole("button").click();
-    expect({ page: "Advanced", width, over: await s.locator("#settings-main").evaluate((n) => n.scrollWidth - n.clientWidth) }).toEqual({ page: "Advanced", width, over: 0 });
+    for (const page of ["licences", "activity-log"]) {
+      await s.locator("#settings-sidebar").getByRole("button", { name: "General", exact: true }).click();
+      await s.locator(`[data-setting="${page}"]`).getByRole("button").click();
+      expect({ page, width, over: await s.locator("#settings-main").evaluate((n) => n.scrollWidth - n.clientWidth) }).toEqual({ page, width, over: 0 });
+    }
   }
 }, T);

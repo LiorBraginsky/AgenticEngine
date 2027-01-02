@@ -53,7 +53,7 @@ function modelTile(s: Screen, side: Side, row: VoiceLanguage): HTMLElement {
         note: modelNote(s, m),
         lead: side === "listen" ? "mic" : "wave",
         ...inUse(m.id === current),
-        ...(i === 0 && m.id !== current ? { aside: "Recommended" } : {}),
+        ...(i === 0 && m.id !== current ? { aside: "Good first choice" } : {}),
         pick: () => choose(m.id),
       })) }],
       pinned: [{ id: "all-models", label: `${nameOf("voice-models")}…`, pick: () => s.openLibrary(side === "listen" ? "stt" : "tts", `menu ${key}`) }],

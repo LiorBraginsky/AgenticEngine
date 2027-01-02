@@ -15,7 +15,7 @@ export const general: SettingsPage = {
     const about = panelRoot("about-root", "This app");
     const reset = document.createElement("div");
     host.append(about);
-    background(mountAbout(about, { version: getVersion, openLogs: () => openLogs(ctx.api), openAdvanced: () => ctx.open("advanced"), more: reset }), "settings");
+    background(mountAbout(about, { version: getVersion, openLogs: () => openLogs(ctx.api), open: (page) => ctx.open(page), more: reset }), "settings");
     mountReset(reset, {
       reset: () => invoke<unknown>("reset_engine"),
       clearLocal: () => localStorage.clear(),

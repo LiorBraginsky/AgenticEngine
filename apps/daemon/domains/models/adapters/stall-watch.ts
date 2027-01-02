@@ -67,9 +67,9 @@ function watchBody(
   });
 }
 
-export function withStallWatch(fetchImpl?: typeof globalThis.fetch, opts: StallWatchOptions = {}): typeof globalThis.fetch {
-  const firstByteMs = opts.firstByteMs ?? DEFAULT_FIRST_BYTE_MS;
-  const idleMs = opts.idleMs ?? DEFAULT_IDLE_MS;
+export function withStallWatch(fetchImpl?: typeof globalThis.fetch, opts: StallWatchOptions = {}, patience = 1): typeof globalThis.fetch {
+  const firstByteMs = (opts.firstByteMs ?? DEFAULT_FIRST_BYTE_MS) * patience;
+  const idleMs = (opts.idleMs ?? DEFAULT_IDLE_MS) * patience;
   const wrapped = async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]): Promise<Response> => {
     const ctrl = new AbortController();
     const outer = init?.signal;

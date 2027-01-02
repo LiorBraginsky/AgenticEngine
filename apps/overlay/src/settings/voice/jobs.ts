@@ -35,7 +35,7 @@ function chosen(s: Screen, part: VoicePart): string {
 function manyOf(part: VoicePart, models: readonly SpeechModel[]): string {
   const count = `${models.length} ${SIDES[part].many}`;
   const away = models.find((m) => m.via !== undefined)?.via;
-  if (away === undefined) return `${count}, on this Mac`;
+  if (away === undefined) return `${count}, local`;
   return models.every((m) => m.via === away) ? `${count}, with ${away}` : `${count}, some with ${away}`;
 }
 
@@ -45,7 +45,7 @@ function doerNow(s: Screen, part: VoicePart): Doer {
   const { name, model, models = [], isMixed, problem } = speechJobs(speech)[part];
   if (problem !== undefined) return { text: problem, isProblem: true };
   const isNameOnly = model === undefined || isMixed === true || name === model.via;
-  const text = isNameOnly ? name : model.via === undefined ? `${name}, on this Mac` : `${name}, with ${model.via}`;
+  const text = isNameOnly ? name : model.via === undefined ? `${name}, local` : `${name}, with ${model.via}`;
   return { text: fitsOneLine(models.length, text) ? text : manyOf(part, models) };
 }
 

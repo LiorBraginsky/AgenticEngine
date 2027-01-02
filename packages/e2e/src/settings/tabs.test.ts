@@ -111,7 +111,7 @@ const STRAY = `(() => {
 const ON_PAGE = `[...new Set([...document.querySelectorAll("#settings-main [data-setting]")].filter((n) => n.checkVisibility() && n.getBoundingClientRect().height > 0).map((n) => n.dataset.setting))]`;
 
 async function loaded(s: Page): Promise<void> {
-  for (const at of ["[data-model]", ".cx-tools", "#task-mode-root .tasks-choice", ".us-legend li", "[data-who-log]", "[data-item]", "[data-silenced]"]) await s.locator(at).first().waitFor({ state: "attached" });
+  for (const at of ["[data-model]", ".cx-tools", "#task-mode-root .tasks-choice", ".us-legend li", "#who-root .al-rows, #who-root .hint", "[data-item]", "[data-silenced]"]) await s.locator(at).first().waitFor({ state: "attached" });
 }
 
 const MEMORY = { now: "[data-line-id]", history: ".feed-row", facts: ".fact-row", rules: "textarea" } as const;
@@ -147,7 +147,7 @@ test("every control in Settings belongs to a setting the search knows, and every
   await ownServer(s);
   expect(await stray()).toEqual([]);
   await show(s, "models");
-  await s.locator('[data-service="On this Mac"]').click();
+  await s.locator('[data-service="Local"]').click();
   await s.locator("#installed-models-root .em-others > *").first().waitFor({ state: "attached" });
   expect(await stray()).toEqual([]);
   await show(s, "models");
@@ -274,15 +274,15 @@ test("without a token Settings says so and leaves it on the screen", async () =>
   expect(e.callsOf("apply_hotkeys")).toHaveLength(0);
 }, T);
 
-test("Advanced opens inside General and leads back; an old saved tab and a link from another window open the right page", async () => {
+test("Licences opens inside General and leads back; an old saved tab and a link from another window open the right page", async () => {
   const e = (engine = await Engine.start());
   const s = await openSettings(e);
   const at = async (): Promise<string[]> => [await s.locator("#settings-title").innerText(), await s.locator('.ds-side-item[aria-current="page"]').innerText()];
-  await show(s, "advanced");
-  expect(await at()).toEqual(["Advanced", "General"]);
+  await show(s, "licences");
+  expect(await at()).toEqual(["Licences", "General"]);
   await s.locator("#settings-back").click();
   expect(await at()).toEqual(["General", "General"]);
-  await waitFor("the row it came from focused", async () => (await s.locator('[data-setting="advanced"] button').evaluate((n) => n === n.ownerDocument.activeElement)) || undefined);
+  await waitFor("the row it came from focused", async () => (await s.locator('[data-setting="licences"] button').evaluate((n) => n === n.ownerDocument.activeElement)) || undefined);
   await s.evaluate(`window.__TAURI_INTERNALS__.invoke("plugin:event|emit_to", { target: { kind: "AnyLabel", label: "settings" }, event: "settings://focus", payload: { section: "quick-setup" } })`);
   await waitFor("Connect a service", async () => (await at()).join(" in ") === "Connect a service in Models" || undefined);
   await show(s, "look");

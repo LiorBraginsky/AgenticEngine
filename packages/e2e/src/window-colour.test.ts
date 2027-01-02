@@ -510,7 +510,7 @@ test("Settings and Memory reach under the title bar, in Graphite as in a colour:
   for (const top of await tops()) expect(top).toBeGreaterThan(LIGHTS.bottom);
   expect(await at(settings, LIGHTS.right, LIGHTS.bottom)).toBe("drags");
 
-  await settings.locator('[data-setting="advanced"]').getByRole("button").click();
+  await settings.locator('.ds-side-item[data-id="look"]').click();
   const control = settings.locator("#settings-root :is(button, select, input):visible").first();
   await control.evaluate((el) => {
     const node = el as unknown as { getBoundingClientRect(): { top: number }; closest(s: string): { scrollTop: number } };

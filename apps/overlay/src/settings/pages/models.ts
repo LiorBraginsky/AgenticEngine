@@ -42,7 +42,7 @@ export const models: SettingsPage = {
     const nowRoot = setting("answers-now", jobBand("What Engine uses now"));
     nowRoot.id = "answers-now-root";
     const mineRoot = panelRoot("my-models-root", "My models", "st-page");
-    const macRoot = setting("mac-models", panelRoot("installed-models-root", "Models on this Mac", "st-page"));
+    const macRoot = setting("mac-models", panelRoot("installed-models-root", "Local models", "st-page"));
     host.prepend(nowRoot);
 
     let view: SettingsView | undefined;
@@ -76,7 +76,7 @@ export const models: SettingsPage = {
       open("get-models", { id: place === "mac" ? "more think" : "get-models", label: pageInfo("get-models").label });
       offersFrom = undefined;
     };
-    const list = { known: oneKey.known, hasServices: oneKey.hasServices, stateOf: retention.stateOf, open };
+    const list = { known: oneKey.known, hasServices: oneKey.hasServices, open };
     const servicesList = createServicesList({ ...list, mac: () => macUse, troubleOf });
     const installed = mountInstalledModels(macRoot, {
       api,
@@ -133,7 +133,7 @@ export const models: SettingsPage = {
     const band = mountAnswersNow(nowRoot, {
       onPress: goToJob,
       onFix: (fix, at = "") => fixes[fix](at),
-      serviceOf: (model) => (view === undefined ? { name: model.via ?? "On this Mac", ...(model.via === undefined ? { local: true as const } : {}) } : speechService(view, oneKey.known(view).services, model)),
+      serviceOf: (model) => (view === undefined ? { name: model.via ?? "Local", ...(model.via === undefined ? { local: true as const } : {}) } : speechService(view, oneKey.known(view).services, model)),
     });
     const mine = mountMyModels(mineRoot, { api, onSaved: load, onAnswer: band.show, onMore: () => openOffers(), tell: (notice) => ctx.controller().tell("thinks", notice), troubleOf, tasks: () => tasks });
     const forTasks = mountTaskModels({ api, tasks: () => tasks, onSaved: () => { refreshMine(); load(); }, onAdd: () => open("add-for-tasks"), tell: (notice) => ctx.controller().tell("tasks", notice) });

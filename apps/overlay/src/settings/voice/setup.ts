@@ -60,7 +60,7 @@ function cloudNow(s: Screen): Said {
 function setupNow(s: Screen): Said {
   const mode = voiceMode(s.voice);
   if (mode === "cloud") return cloudNow(s);
-  return { title: mode === "easy" ? "Engine picks the models" : "You pick the models", note: "Free, on this Mac" };
+  return { title: mode === "easy" ? "Engine picks the models" : "You pick the models", note: "Free, local" };
 }
 
 export function setup(s: Screen): HTMLElement {

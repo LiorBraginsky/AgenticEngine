@@ -1,8 +1,8 @@
 import { DEFAULT_STT, isRetired, recommendedVoice, voiceMode, type MyModel, type VoiceMode, type VoiceServiceView } from "@agentic/contracts";
 import { formatSize } from "../onboarding/language.js";
 import type { TroubleOf } from "./answers-now.js";
-import { isOfProvider, keyOf, losesKey, myModels, pausedText, talkingRef, talkWith } from "./my-models.js";
-import { DOES, helpersOf, isAsApplied, labelOf, PARTS, putBack, rememberingNow, same, serviceNow, thinkingNow, type Fact, type Known, type Offer, type Part, type Touched, type VoicePart } from "./one-key.js";
+import { BRAIN_VAR, isOfProvider, keyOf, losesKey, myModels, pausedText, talkingRef, talkWith } from "./my-models.js";
+import { DOES, helpersOf, isAsApplied, isForced, labelOf, MEMORY_VAR, PARTS, putBack, rememberingNow, same, serviceNow, thinkingNow, type Fact, type Known, type Offer, type Part, type Touched, type VoicePart } from "./one-key.js";
 import { nameIn, offerOf, whyMute } from "./service-offer.js";
 import { addServer, SERVER_TAKEN, serverOf } from "./setup-servers.js";
 import type { EngineSettings, SettingsView } from "./types.js";
@@ -83,13 +83,6 @@ function voiceOn(voice: VoiceSettings, k: Known, { service }: Offer, part: Voice
   voice.mode = "cloud";
 }
 
-function thinkWith(next: EngineSettings, view: SettingsView, model: MyModel): string | undefined {
-  const now = talkingRef(view);
-  const refused = talkWith(next, view, model);
-  if (refused === undefined) next.models.memory ??= now;
-  return refused;
-}
-
 const ownerOf = (view: SettingsView, ref: string): string => keyOf(view, ref)?.provider ?? ref;
 
 export function doerId(view: SettingsView, part: Part, settings = view.settings): string {
@@ -154,24 +147,27 @@ function leaveCloud(voice: VoiceSettings, before: VoiceMode | undefined): void {
   voice.mode = before === "easy" && !same(neededModels(voice, "manual"), neededModels(voice, "easy")) ? "manual" : before;
 }
 
+const followsInto = ({ models }: EngineSettings, view: SettingsView, ref: string): boolean => models.memory === null && thinkingNow(view) === ref;
+
 function switchOn(next: EngineSettings, k: Known, offer: Offer, part: Part, earlier: Earlier): string | undefined {
   if (part === "listens" || part === "speaks") voiceOn(next.voice, k, offer, part, earlier);
   else if (offer.model === undefined) return NOT_READ;
   else if (offer.model.paused === true) return pausedText(offer.model.name);
-  else if (part === "remembers") next.models.memory = offer.model.ref;
-  else return thinkWith(next, k.view, offer.model);
+  else if (part === "remembers") next.models.memory = followsInto(next, k.view, offer.model.ref) ? null : offer.model.ref;
+  else return talkWith(next, k.view, offer.model);
   return undefined;
 }
 
 function switchOff(next: EngineSettings, k: Known, provider: string, part: Part, context: Context): string | undefined {
   if (part === "listens" || part === "speaks") voiceOff(next.voice, k, part, context.earlier);
   else if (part === "remembers") {
+    if (next.models.memory === null && !isOfProvider(k.view, provider, thinkingNow(k.view))) return undefined;
     const ref = remembersInstead(k.view, provider, context);
     next.models.memory = ref ?? null;
     return ref === undefined ? NO_MEMORY : undefined;
   } else {
     const model = thinksInstead(k.view, provider, context);
-    return model === undefined ? NO_ONE : thinkWith(next, k.view, model);
+    return model === undefined ? NO_ONE : talkWith(next, k.view, model);
   }
   return undefined;
 }
@@ -239,14 +235,15 @@ export function movesOf(k: Known, next: EngineSettings): Moves {
     ...(speak !== undefined && cloudOf(next.voice).speak === undefined ? [`older choice for Speaks, ${speak.name} from ${serviceLabel(speak.service)}`] : []),
   ];
   const added = (next.myModels ?? []).filter((m) => !myModels(view).some((had) => had.ref === m.ref));
-  const memory = next.models.memory;
+  const thinks = talkingRef(view, next);
+  const isMemoryMoved = settings.models.memory === null && next.models.memory === null && !isForced(view, MEMORY_VAR) && !isForced(view, BRAIN_VAR) && thinks !== null && thinks !== talkingRef(view);
   const tables = [...new Set([...neededModels(next.voice, "manual").hear, ...neededModels(next.voice, "manual").speak])].filter((id) => !Object.values(neededModels(settings.voice, "manual")).flat().includes(id));
   return {
     dropped: lost.length === 0 ? undefined : listed(lost),
     facts: [
       ...(was === will ? [] : [{ title: "Voice setup", text: `Voice setup moves from ${SETUPS[was].label} to ${SETUPS[will].label}.` }]),
       ...(tables.length > 0 && isManualRewritten(settings.voice, next.voice) && will !== "easy" ? [{ title: "Manual", text: `In Voice, Manual will use ${listed(tables.map((id) => labelOf(view, id)))} too.` }] : []),
-      ...(settings.models.memory === null && memory !== null && memory === talkingRef(view) ? [{ title: "Memory", text: `Memory stays with ${nameIn(view, memory)}. Its setting changes from Same as talking to ${nameIn(view, memory)}.` }] : []),
+      ...(isMemoryMoved ? [{ title: "Memory", text: `Memory follows the model that thinks, so ${nameIn({ ...view, settings: next }, thinks)} remembers too.` }] : []),
       ...added.map((m) => ({ title: "My models", text: `${m.name} joins My models.` })),
     ],
   };

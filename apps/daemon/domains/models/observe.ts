@@ -12,6 +12,7 @@ export function observeModelClient(client: ModelClient, hooks: ModelObserver): M
     ...(client.webSearch ? { webSearch: true } : {}),
     ...(client.taskRefusal ? { taskRefusal: client.taskRefusal } : {}),
     ...(client.taskPlan ? { taskPlan: client.taskPlan } : {}),
+    ...(client.thinkingChoice ? { thinkingChoice: client.thinkingChoice } : {}),
     async *stream(req, signal) {
       hooks.onRequest?.(req);
       for await (const ev of client.stream(req, signal)) {

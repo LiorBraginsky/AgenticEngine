@@ -10,15 +10,15 @@ import { block, field, h, keeper, refill, setting } from "./dom.js";
 import { isKeylessServer, KEY_PROBLEMS, keyItem, LOCAL, macServers, NEW_SERVER, sentItem, serverNameOf, serverPageId, serviceAt, serviceItem, serviceMark, usesLocal } from "./model-service.js";
 import { afterLeaving, disconnectWords, envText, isUsed, notDeleted, removeWords, serverProvider, stuckText, type Leave } from "./leave-service.js";
 import { newServerForm } from "./new-server-form.js";
-import { change, myModels } from "./my-models.js";
+import { change } from "./my-models.js";
 import type { OneKey } from "./one-key-row.js";
 import type { PageId } from "./page-list.js";
 import type { PageItem } from "./tabs.js";
 import { mountProviderSetup, optionFor, type ProviderSetup, type SetupWay } from "./provider-setup.js";
-import { parseRef } from "./refs.js";
 import type { KeyTrouble } from "./remote-models.js";
 import { ignoreSecondPress } from "./second-press.js";
 import { createServerCard, takeOut } from "./server-card.js";
+import { serverModelForm } from "./server-model.js";
 import { addressOf } from "./setup-servers.js";
 import { answersAfter, answersInstead, beforeKey, isVoicePage, planUse, serviceIn, whatItGets } from "./service-offer.js";
 import type { EngineSettings, KeyStatus, SettingsView } from "./types.js";
@@ -406,12 +406,16 @@ export function createServicePage({ api, oneKey, retention, macModels, open: ope
     rename("service", serviceItem(v, now.id));
   }
 
-  const pickRow = (): HTMLElement => once("pick", "", () => setting("services", block("Its model", [
-    field("Model", button("Open Advanced", { onClick: () => openPage("advanced"), attrs: { name: "pick-model" } }), "Picked there for each job"),
-  ])));
+  const modelForm = (name: string): HTMLElement => once("model", [name, visit], () => serverModelForm(name, {
+    api, flush, view: () => view,
+    onAdded(next) {
+      view = next;
+      onSaved();
+      if (at !== undefined && serverNameOf(next, at.id) === name) openPage("thinks");
+    },
+  }));
 
-  const needsPick = (v: SettingsView, id: string, name: string): boolean =>
-    id !== CUSTOM_ENDPOINT && !macServers(v).some((s) => s.id === id) && (isKeyless(v, id) || (hasKey(v, id) && !myModels(v).some((m) => parseRef(m.ref)?.endpoint === name)));
+  const takesModel = (v: SettingsView, id: string): boolean => id !== CUSTOM_ENDPOINT && !macServers(v).some((s) => s.id === id) && (isKeyless(v, id) || hasKey(v, id));
 
   function removeNote(id: string, name: string): HTMLElement | null {
     const problem = left?.id === id && left.server === name ? left.problem : undefined;
@@ -422,7 +426,7 @@ export function createServicePage({ api, oneKey, retention, macModels, open: ope
     const name = serverNameOf(v, id);
     if (name === undefined) return [];
     const settings = settingsWith(v, name);
-    if (settings !== undefined) return [serverCard(name, settings), removeNote(id, name), needsPick(v, id, name) ? pickRow() : null];
+    if (settings !== undefined) return [serverCard(name, settings), removeNote(id, name), takesModel(v, id) ? modelForm(name) : null];
     return id === CUSTOM_ENDPOINT ? [] : [once("gone", id, () => h("p", { className: "hint", attrs: { role: "status" }, text: `${name} is no longer in your settings.` }))];
   }
 

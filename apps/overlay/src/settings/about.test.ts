@@ -1,5 +1,5 @@
 import { test, expect, afterEach } from "bun:test";
-import { mountAbout } from "./about.js";
+import { mountAbout, type AboutDeps } from "./about.js";
 import { openLogs as askForLogs } from "./api.js";
 import { LOGS_FAILED } from "./logs-row.js";
 
@@ -9,10 +9,10 @@ afterEach(() => {
   host = null;
 });
 
-function mount(version: () => Promise<string>, openAdvanced = () => {}, openLogs = () => Promise.resolve(true)) {
+function mount(version: () => Promise<string>, open: AboutDeps["open"] = () => {}, openLogs = () => Promise.resolve(true)) {
   host = document.createElement("section");
   document.body.appendChild(host);
-  return mountAbout(host, { version, openLogs, openAdvanced });
+  return mountAbout(host, { version, openLogs, open });
 }
 
 test("shows the installed version in a grouped row", async () => {
@@ -26,12 +26,12 @@ test("an older shell without the command shows unknown, not an error", async () 
   expect(host!.querySelector("[data-version]")?.textContent).toBe("unknown");
 });
 
-test("the Advanced row opens the Advanced page and does not promise servers, which live in Models", async () => {
-  let opened = 0;
-  await mount(() => Promise.resolve("0.1.0"), () => { opened += 1; });
-  expect(host!.querySelector('[data-setting="advanced"]')?.textContent).not.toContain("servers");
-  host!.querySelector<HTMLButtonElement>('[data-setting="advanced"] button')!.click();
-  expect(opened).toBe(1);
+test("Activity log and Licences are rows that open their pages, and no row is called Advanced", async () => {
+  const opened: string[] = [];
+  await mount(() => Promise.resolve("0.1.0"), (page) => { opened.push(page); });
+  expect(host!.textContent).not.toContain("Advanced");
+  for (const id of ["activity-log", "licences"]) host!.querySelector<HTMLButtonElement>(`[data-setting="${id}"] button`)!.click();
+  expect(opened).toEqual(["activity-log", "licences"]);
 });
 
 const logs = () => host!.querySelector<HTMLElement>('[data-setting="logs"]')!;

@@ -121,12 +121,13 @@ export class ProjectsTool implements EngineToolPort {
 
   private async list(input: unknown): Promise<EngineToolResult> {
     const parsed = ListInput.safeParse(input ?? {});
-    if (!parsed.success) return fail("Give an optional query of up to 100 characters.");
+    if (!parsed.success) return { ...fail("Give an optional query of up to 100 characters."), summary: "Tried to look at your projects" };
     await this.opts.registry.refresh();
     const projects = this.opts.registry.list(parsed.data.query, 20);
     const working = new Map(this.opts.sessions.active().map((a) => [a.project.id, a.state]));
     const now = this.now();
     return {
+      summary: "Looked at your projects",
       untrusted: projects.length > 0,
       content: JSON.stringify({
         ok: true,
@@ -149,7 +150,7 @@ export class ProjectsTool implements EngineToolPort {
     if (!parsed.success) return fail(`Give a project name and optionally one of: ${OPEN_APPS.join(", ")}.`);
     await this.opts.registry.refresh();
     const found = this.opts.registry.find(parsed.data.project);
-    if (!found.ok) return { content: JSON.stringify({ ok: false, error: found.error, candidates: found.candidates }), untrusted: found.candidates.length > 0 };
+    if (!found.ok) return { content: JSON.stringify({ ok: false, error: found.error, candidates: found.candidates }), summary: TRIED, untrusted: found.candidates.length > 0 };
     const p = found.project;
     if (/\.app$/i.test(p.path)) return fail("That project folder is an app bundle; it can't be opened as a project.");
     const known = OPEN_APPS.find((a) => a === p.ide);
@@ -157,10 +158,12 @@ export class ProjectsTool implements EngineToolPort {
     const why = await this.open(app, p.path);
     if (why) return fail(why);
     this.opts.sessions.select(p.id);
-    return { content: JSON.stringify({ ok: true, opened: p.name, app }) };
+    return { content: JSON.stringify({ ok: true, opened: p.name, app }), summary: "Opened a project" };
   }
 }
 
+const TRIED = "Tried to open a project";
+
 function fail(message: string): EngineToolResult {
-  return { content: JSON.stringify({ ok: false, error: message }) };
+  return { content: JSON.stringify({ ok: false, error: message }), summary: TRIED };
 }

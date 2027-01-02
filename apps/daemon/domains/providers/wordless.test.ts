@@ -24,7 +24,7 @@ async function turn(...script: ModelEvent[][]) {
   const engineToolPort: EngineToolPort = {
     tools: () => [{ name: "add_language", description: "d", inputSchema: { type: "object" } }],
     handles: (name) => name === "add_language",
-    call: async (_name, input) => (called.push(input), { content: '{"ok":true}' }),
+    call: async (_name, input) => (called.push(input), { content: '{"ok":true}', summary: "Did it" }),
   };
   const result = await createLlmAgentProvider({ id: "llm", model, engineToolPort }).advance(
     undefined,
@@ -139,7 +139,7 @@ describe("a message that needs a tool the model did not call", () => {
     const engineToolPort: EngineToolPort = {
       tools: () => ["add_language", "look"].map((name) => ({ name, description: "d", inputSchema: { type: "object" } })),
       handles: () => true,
-      call: async (name) => ((open ||= name === "add_language"), { content: '{"ok":true}' }),
+      call: async (name) => ((open ||= name === "add_language"), { content: '{"ok":true}', summary: "Did it" }),
       notDone: (said, called) => (said === "add Polish" && !called.includes("add_language") && !open ? "NO WINDOW IS OPEN." : undefined),
     };
     const r = await createLlmAgentProvider({ id: "llm", model, engineToolPort }).advance(

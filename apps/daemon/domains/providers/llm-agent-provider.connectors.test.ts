@@ -500,3 +500,17 @@ test("the person goes on while a connector that only reads is still at work: the
   decide(false);
   expect((await done).outbound.at(-1)).toMatchObject({ type: "session_end", reason: "cancelled" });
 });
+
+test("a call allowed on a card that came back with an error is remembered as failed, not as done", async () => {
+  const outcomeOf = async (isError: boolean) => {
+    const gate: ApprovalGatePort = { pending: new PendingApprovals(), work: new Work(), takeAnswered: () => undefined, run: async () => ({ ok: true, result: { content: [{ type: "text", text: "told" }], isError } }) };
+    const approval = gate.pending.create({ threadId: "th", connectorId: "mail", connectorName: "Mail", toolName: "send", arguments: {} });
+    gate.pending.markShown(approval.id);
+    const { client } = scriptedModel([[TEXT("Told."), DONE("end")]]);
+    const provider = createLlmAgentProvider({ id: "llm", model: client, connectorToolPort: { ...fakePort().port, approvals: gate } });
+    const r = await provider.advance(undefined, { ...START, text: "Yes" }, { threadId: "th" });
+    return (r.nextState as { messages: { actions?: { tool: string; outcome: string }[] }[] }).messages.flatMap((m) => m.actions ?? []);
+  };
+  expect(await outcomeOf(true)).toMatchObject([{ tool: "send", outcome: "failed" }]);
+  expect(await outcomeOf(false)).toMatchObject([{ tool: "send", outcome: "done" }]);
+});

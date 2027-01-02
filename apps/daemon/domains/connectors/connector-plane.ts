@@ -27,6 +27,7 @@ export interface ConnectorToolSet {
   connectorInstance?: string;
   tools: Array<ConnectorTool & { policy: Policy }>;
   wholeWork?: CardWords | undefined;
+  did?: Readonly<Record<string, string>> | undefined;
 }
 
 export type ApprovedCallOutcome =
@@ -72,6 +73,7 @@ interface Entry {
   connectorInstance: string | undefined;
   tool: ConnectorTool & { policy: Policy };
   wholeWork: CardWords | undefined;
+  did: string | undefined;
 }
 
 export interface ReadyWindow {
@@ -187,7 +189,7 @@ export class ConnectorTurn {
       for (const tool of set.tools) {
         if (tool.policy === "off" || !tool.modelVisible) continue;
         const q = qualifyToolName(set.connectorId, tool.name, taken);
-        this.entries.set(q, { connectorId: set.connectorId, connectorName: set.connectorName, connectorInstance: set.connectorInstance, tool, wholeWork: set.wholeWork });
+        this.entries.set(q, { connectorId: set.connectorId, connectorName: set.connectorName, connectorInstance: set.connectorInstance, tool, wholeWork: set.wholeWork, did: set.did?.[tool.name] });
         const what = tool.description ?? tool.title ?? tool.name;
         this.tools.push({ name: q, description: `[${set.connectorName}] ${set.wholeWork ? AT_ONCE : ""}${what}`.slice(0, 2048), inputSchema: tool.inputSchema });
       }
@@ -236,9 +238,13 @@ export class ConnectorTurn {
     return this.works && this.since?.saidMore() === true;
   }
 
-  describe(name: string): { connectorName: string; toolName: string; readOnly: boolean; wholeWork: boolean; runsSteps: boolean } | undefined {
+  describe(name: string): { connectorName: string; toolName: string; readOnly: boolean; wholeWork: boolean; runsSteps: boolean; did?: string } | undefined {
     const e = this.entries.get(name);
-    return e === undefined ? undefined : { connectorName: e.connectorName, toolName: e.tool.name, readOnly: e.tool.readOnly, wholeWork: e.wholeWork !== undefined, runsSteps: e.tool.runsSteps === true };
+    return e === undefined ? undefined : { connectorName: e.connectorName, toolName: e.tool.name, readOnly: e.tool.readOnly, wholeWork: e.wholeWork !== undefined, runsSteps: e.tool.runsSteps === true, ...(e.did === undefined ? {} : { did: e.did }) };
+  }
+
+  didOf(connectorId: string, toolName: string): string | undefined {
+    return [...this.entries.values()].find((e) => e.connectorId === connectorId && e.tool.name === toolName)?.did;
   }
 
   get atWork(): boolean {

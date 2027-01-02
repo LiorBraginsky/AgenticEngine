@@ -34,7 +34,7 @@ async function turn(replies: (ModelEvent[] | "throws")[], judge: ModelEvent[][],
     handles: () => true,
     onlyReads: (name) => name === "look",
     readAhead: async () => screen,
-    call: async (name, _input, engineTurn) => (ran.push(name), tainted.push(engineTurn.untrustedSeen), outsideBefore.push(engineTurn.outsideBefore), { content: '{"ok":true}' }),
+    call: async (name, _input, engineTurn) => (ran.push(name), tainted.push(engineTurn.untrustedSeen), outsideBefore.push(engineTurn.outsideBefore), { content: '{"ok":true}', summary: "Did it" }),
   };
   const r = await createLlmAgentProvider({ id: "llm", model, engineToolPort, ...(outsideText ? { outsideText } : {}) }).advance(
     outsideText ? { phase: "done", session_id: "s", messages: [{ role: "user", content: "x" }, { role: "assistant", content: "y" }] } : undefined,

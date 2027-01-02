@@ -81,6 +81,23 @@ test("two different actions of Engine are both named", () => {
   expect(actionSummary([did("Looked at a task"), did("Stopped a task"), did("Looked at a task")])).toBe("Looked at a task ×2 · Stopped a task");
 });
 
+test("a connector's named actions say what was done, repeats joined, without the connector's name again and again", async () => {
+  const did = (summary: string, count?: number): ConversationAction => ({ kind: "connector", place: "Control this Mac", summary, ...(count === undefined ? {} : { count }) });
+  const el = await draw(turn([did("Read the window in front", 3), did("Typed text"), did("Pressed a button", 2), { kind: "connector", place: "Tracker", summary: "Used a tool" }]));
+  expect(toggle(el).textContent).toBe("Read the window in front ×3 · Typed text · Pressed a button ×2 · Used Tracker");
+  toggle(el).click();
+  expect(items(el)).toEqual(["Read the window in front ×3", "Typed text", "Pressed a button ×2", "Used a tool"]);
+  expect(heads(el)).toEqual(["Used Tracker"]);
+});
+
+test("a named action that failed or still waits never reads as done", async () => {
+  const press: ConversationAction = { kind: "connector", place: "Control this Mac", summary: "Pressed a button" };
+  const el = await draw(turn([{ ...press, failed: true, count: 2 }, { ...press, waiting: true }]));
+  expect(toggle(el).textContent).toBe("Waiting for approval: Control this Mac · Could not use Control this Mac ×2");
+  toggle(el).click();
+  expect(items(el)).toEqual(["Pressed a button (waiting)", "Pressed a button ×2 (failed)"]);
+});
+
 test("one action of Engine says it once and has nothing to unfold; a failed one still opens", async () => {
   const started: ConversationAction = { kind: "tool", place: "Engine", summary: "Started a task" };
   const el = await draw(turn([started]));

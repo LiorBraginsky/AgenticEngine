@@ -17,6 +17,7 @@ import * as plan from "./plan.js";
 import * as secrets from "./secrets.js";
 import * as store from "./store.js";
 import * as taskConnectors from "./task-connectors.js";
+import * as workTools from "./work-tools.js";
 import * as work from "./work.js";
 
 const ROOT = resolve(import.meta.dir, "../../../..");
@@ -35,6 +36,7 @@ describe("connectors door", () => {
       "ConnectorTurn",
       "ConnectorTurnBudget",
       "ENGINE_CONNECTOR_ID",
+      "ENGINE_DID",
       "ENGINE_EXAMPLES_FLAG",
       "PendingApprovals",
       "TaskConnectors",
@@ -74,6 +76,7 @@ describe("connectors door", () => {
       store,
       taskConnectors,
       work,
+      workTools,
     ];
     expect(doorMismatches(door, sources)).toEqual([]);
   });

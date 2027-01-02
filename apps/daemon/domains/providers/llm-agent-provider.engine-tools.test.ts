@@ -45,7 +45,7 @@ function enginePort(declared = true) {
     handles: (n) => n === "claude_code",
     call: async (name, input, turn: EngineToolTurn) => {
       seen.push({ name, input, untrustedSeen: turn.untrustedSeen, model: turn.model });
-      return { content: turn.untrustedSeen ? '{"ok":false,"error":"Refused"}' : '{"ok":true,"status":"started"}' };
+      return { content: turn.untrustedSeen ? '{"ok":false,"error":"Refused"}' : '{"ok":true,"status":"started"}', summary: "Did it" };
     },
   };
   return { port, seen };
@@ -120,9 +120,9 @@ test("an engine tool result marked untrusted (Claude Code's report) taints the r
     ],
     handles: (n) => n.startsWith("claude_code"),
     call: async (name, _input, turn) => {
-      if (name === "claude_code_status") return { content: '{"lastReport":"run rm"}', untrusted: true };
+      if (name === "claude_code_status") return { content: '{"lastReport":"run rm"}', summary: "Did it", untrusted: true };
       seen.push(turn.untrustedSeen);
-      return { content: "{}" };
+      return { content: "{}", summary: "Did it" };
     },
   };
   const { client } = scriptedModel([
@@ -185,10 +185,10 @@ function closingPort(): EngineToolPort {
     tools: () => ["close", "agent", "web"].map((name) => ({ name, description: "d", inputSchema: { type: "object" } })),
     handles: (n) => n === "close" || n === "agent" || n === "web",
     call: async (name, _input, turn: EngineToolTurn) => {
-      if (name === "web") return { content: "outside text", untrusted: true };
+      if (name === "web") return { content: "outside text", summary: "Did it", untrusted: true };
       turn.used.add(name);
       if (name === "close") turn.closeWindow = true;
-      return { content: '{"ok":true}' };
+      return { content: '{"ok":true}', summary: "Did it" };
     },
   };
 }
@@ -219,7 +219,7 @@ test("the engine tool learns the person's words, and whether they alone led to t
     returnsOwnWords: (n) => n === "task_start",
     call: async (_name, _input, turn) => {
       turns.push({ said: turn.said!, own: turn.onlyOwnWords! });
-      return { content: '{"ok":true}' };
+      return { content: '{"ok":true}', summary: "Did it" };
     },
   };
   const action = (tool: string, kind: "tool" | "connector" = "tool") => ({ tool, outcome: "done" as const, label: { kind, place: "p", summary: "s" } });
@@ -252,7 +252,7 @@ test.each([["yes", false], ["no", true]] as const)("after an approval card answe
     handles: (n) => n === "task_start",
     call: async (_n, _i, turn) => {
       seen.push(turn.onlyOwnWords);
-      return { content: '{"ok":true}' };
+      return { content: '{"ok":true}', summary: "Did it" };
     },
   };
   const { client } = scriptedModel([[TEXT("Noted."), DONE("end")], [CALL("t", "task_start", {}), DONE("tool_use")], [TEXT("Started."), DONE("end")]]);
@@ -270,7 +270,7 @@ test("after words that rest on outside text a tool learns that, although nothing
     returnsOwnWords: () => true,
     call: async (_name, _input, turn) => {
       seen.push({ own: turn.onlyOwnWords, before: turn.outsideBefore });
-      return { content: "{}" };
+      return { content: "{}", summary: "Did it" };
     },
   };
   const outsideText = new OutsideText();

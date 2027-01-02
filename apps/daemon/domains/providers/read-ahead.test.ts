@@ -30,7 +30,7 @@ async function turnWith(tool: "look" | "ritual_add" | undefined, tooLong = false
     handles: () => true,
     onlyReads: (name) => name === "look",
     readAhead: () => Promise.resolve(WINDOW),
-    call: (name, _input, turn) => (ran.push({ name, untrusted: turn.untrustedSeen }), Promise.resolve({ content: "{}" })),
+    call: (name, _input, turn) => (ran.push({ name, untrusted: turn.untrustedSeen }), Promise.resolve({ content: "{}", summary: "Did it" })),
   };
   const outsideText = new OutsideText();
   const provider = createLlmAgentProvider({ id: "llm", model, engineToolPort, outsideText });
@@ -72,7 +72,7 @@ test("a mark left in an earlier answer is not shown to the model, which would co
   const engineToolPort: EngineToolPort = {
     tools: () => [],
     handles: () => false,
-    call: () => Promise.resolve({ content: "{}" }),
+    call: () => Promise.resolve({ content: "{}", summary: "Did it" }),
     withoutMarks: (text) => text.replaceAll("<mark>", ""),
   };
   const provider = createLlmAgentProvider({ id: "llm", model, engineToolPort });

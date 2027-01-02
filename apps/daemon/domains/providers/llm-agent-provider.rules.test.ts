@@ -191,7 +191,7 @@ test("saving a rule brings in no outside text, so the next turn still rests on t
       call: (name, input, turn) => {
         if (rule.handles(name)) return rule.call(name, input, turn);
         seen.push(turn.onlyOwnWords);
-        return Promise.resolve({ content: "{}" });
+        return Promise.resolve({ content: "{}", summary: "Did it" });
       },
     },
   });

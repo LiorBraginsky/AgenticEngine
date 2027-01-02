@@ -52,3 +52,28 @@ test("a tool that runs several steps is recorded step by step, without the steps
   ]);
   expect(r.fields().actions?.map((a) => [a.tool, a.outcome])).toEqual([["m__type_text", "done"], ["m__press", "failed"], ["m__do_steps", "failed"], ["m__other", "done"]]);
 });
+
+test("a built-in connector's action has its own words, also step by step and after a card; turning something on is named", () => {
+  const words: Record<string, string> = { type_text: "Typed text", press: "Pressed a button" };
+  const r = new TurnRecord(new Map(), {
+    describe: (n) => (n.startsWith("m__") ? { connectorName: "Mac", toolName: n.slice(3), readOnly: false, runsSteps: n === "m__do_steps", ...(words[n.slice(3)] === undefined ? {} : { did: words[n.slice(3)]! }) } : undefined),
+    didOf: (connectorId, tool) => (connectorId === "m" ? words[tool] : undefined),
+  });
+  r.noteApproved({ kind: "turn_on", connectorId: "engine", connectorName: "Control this Mac", toolName: "mac-control" }, true);
+  r.noteApproved({ kind: "final", connectorId: "m", connectorName: "Mac", toolName: "press" }, true);
+  r.noteApproved({ kind: undefined, connectorId: "mail", connectorName: "Mail", toolName: "press" }, true);
+  r.noteResults([
+    { callId: "1", name: "m__do_steps", content: JSON.stringify({ ok: true, steps: [{ tool: "m__type_text", outcome: "done" }, { tool: "m__press", outcome: "done" }] }) },
+    { callId: "2", name: "turn_on_connector", content: '{"ok":false,"status":"needs_approval"}' },
+    { callId: "3", name: "stop_control", content: '{"ok":true}' },
+  ]);
+  expect(r.fields().actions?.map(({ label }) => [label?.kind, label?.place, label?.summary])).toEqual([
+    ["tool", "Engine", "Turned on Control this Mac"],
+    ["connector", "Mac", "Pressed a button"],
+    ["connector", "Mail", "Used a tool"],
+    ["connector", "Mac", "Typed text"],
+    ["connector", "Mac", "Pressed a button"],
+    ["tool", "Engine", "Asked to turn something on"],
+    ["tool", "Engine", "Ended a permission"],
+  ]);
+});

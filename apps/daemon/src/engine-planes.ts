@@ -6,7 +6,7 @@ export function onePort(planes: () => EngineToolPort[]): EngineToolPort {
     handles: (name) => planes().some((p) => p.handles(name)),
     call: (name, input, turn) =>
       planes().find((p) => p.handles(name))?.call(name, input, turn) ??
-      Promise.resolve({ content: JSON.stringify({ ok: false, error: "not ready" }) }),
+      Promise.resolve({ content: JSON.stringify({ ok: false, error: "not ready" }), summary: "Tried to use a tool" }),
     returnsOwnWords: (name) => planes().some((p) => p.returnsOwnWords?.(name) === true),
     notDone: (said, called) => planes().map((p) => p.notDone?.(said, called)).find((note) => note !== undefined),
     onlyReads: (name) => planes().some((p) => p.onlyReads?.(name) === true),

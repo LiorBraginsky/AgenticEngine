@@ -1,4 +1,4 @@
-import type { CatalogEntryView as CatalogEntryReply } from "@agentic/contracts";
+import { ACTION_SUMMARY_MAX, type CatalogEntryView as CatalogEntryReply } from "@agentic/contracts";
 import { isAbsolute, resolve } from "node:path";
 import { z } from "zod";
 import { hostEnv, hostExecPath, isDirectory, pathExists } from "@agentic/kernel";
@@ -70,6 +70,7 @@ export const CatalogEntry = z
     auth: CatalogAuth,
     docs_url: z.string().url().startsWith("https://"),
     whole_work: CardWords.optional(),
+    did: z.record(z.string().min(1).max(ACTION_SUMMARY_MAX)).optional(),
     offer: CardWords.extend({ when: z.string().min(1).max(600) }).optional(),
   })
   .strict()
@@ -123,6 +124,20 @@ export function macControlEntry(program: string | undefined): unknown[] {
       auth: { type: "none" },
       docs_url: "https://support.apple.com/guide/mac-help/allow-accessibility-apps-to-access-your-mac-mh43185/mac",
       whole_work: { ask: "Let Engine control this Mac?", note: "Until you finish. It still asks before it pays or deletes, and before it sends what you did not ask for." },
+      did: {
+        list_windows: "Looked at the open windows",
+        read_window: "Read the window in front",
+        switch_to: "Switched to a window",
+        close_window: "Closed a window",
+        open_app: "Opened an app",
+        press: "Pressed a button",
+        press_final: "Pressed a button",
+        press_enter: "Pressed Enter",
+        press_enter_final: "Pressed Enter",
+        type_text: "Typed text",
+        scroll: "Scrolled",
+        do_steps: "Did several steps",
+      },
       offer: {
         ask: "Turn on Control this Mac?",
         note: "Engine will open apps, press, type and send for you when you ask. It still asks before it pays or deletes. Turn it off any time in Settings → Connectors.",

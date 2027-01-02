@@ -58,5 +58,5 @@ export class EndConversationTool implements EngineToolPort {
 }
 
 function result(ok: boolean, note: string): EngineToolResult {
-  return { content: JSON.stringify(ok ? { ok, note } : { ok, error: note }) };
+  return { content: JSON.stringify(ok ? { ok, note } : { ok, error: note }), summary: ok ? "Ended the conversation" : "Tried to end the conversation" };
 }

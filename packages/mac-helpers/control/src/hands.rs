@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use mac_windows::accessibility::{as_element, is_allowed, Element, Lineage};
 use mac_windows::closed::{to_hands, Closed};
 use mac_windows::geometry::Rect;
-use mac_windows::reading::{front, look, text_now, Place, Seen, Sight};
+use mac_windows::reading::{Front, front, look, text_now, Place, Seen, Sight};
 use mac_windows::window::{takes_text, Holds, Node, Unseen};
 
 use crate::calls::{Answered, Call, Failed, Look, StepIs, Target};
@@ -18,7 +18,7 @@ use crate::edits::Where;
 use crate::listing::{LISTED_CHARS, MAX_SHOWN, change, element_id, listing, names, only_looks_up, same_name, Change, Name};
 use crate::page::went_out;
 use crate::place::Line;
-use crate::rpc::{foreseen, working_at};
+use crate::rpc::{foreseen, working_at, InFront, Moved};
 use crate::second_look::Shown;
 
 mod planned;
@@ -83,6 +83,8 @@ pub struct Hands {
 #[derive(Default)]
 struct ThisCall {
     on: Option<String>,
+    app: Option<String>,
+    moved: Option<Moved>,
     look: Option<Look>,
     lines: Vec<Line>,
     holds: Option<String>,
@@ -138,6 +140,18 @@ fn parent_of(pid: i32) -> Option<i32> {
     (read == size && info.pbi_ppid > 1).then_some(info.pbi_ppid as i32)
 }
 
+fn bundle_of(pid: i32) -> Option<String> {
+    app_of(pid).map(|(_, _, bundle)| bundle)
+}
+
+fn in_front(f: &Front) -> InFront {
+    InFront { app: name_of(f.pid).unwrap_or_default(), window: f.number() }
+}
+
+fn name_of(pid: i32) -> Option<String> {
+    app_of(pid).map(|(_, name, _)| name)
+}
+
 fn allowed(pid: i32) -> Result<(), Failed> {
     app_of(pid).and_then(|(_, _, bundle)| to_hands(&bundle)).map_or(Ok(()), |why| Err(off_limits(why)))
 }
@@ -168,8 +182,8 @@ impl Hands {
             self.left = None;
             self.done(call, &mut this)
         };
-        let ThisCall { on, look, lines, holds, same_page, went_out, stopped, unread, .. } = this;
-        Answered { result, on, look, lines, holds, same_page, went_out, stopped, unread: unread.or_else(|| self.unread.take()) }
+        let ThisCall { on, app, moved, look, lines, holds, same_page, went_out, stopped, unread, .. } = this;
+        Answered { result, on, app, moved, look, lines, holds, same_page, went_out, stopped, unread: unread.or_else(|| self.unread.take()) }
     }
 
     fn done(&mut self, call: Call, this: &mut ThisCall) -> Result<String, Failed> {
@@ -192,9 +206,9 @@ impl Hands {
         match call {
             Call::ListWindows(_) => Ok(Did::Said(self.list())),
             Call::ReadWindow(_) => self.read().map(Did::Said),
-            Call::SwitchTo { app, window } => self.switch_to(&app, window.as_deref()),
+            Call::SwitchTo { app, window } => self.moving(this, |hands| hands.switch_to(&app, window.as_deref())),
             Call::CloseWindow { app, window } => self.close(&app, window.as_deref()),
-            Call::OpenApp { app } => self.open(&app),
+            Call::OpenApp { app } => self.moving(this, |hands| hands.open(&app)),
             Call::Press(target) => self.press(&target, Press::Asked, this),
             Call::PressChecked(target) => self.press(&target, Press::Checked, this),
             Call::PressFinal(target) => self.press(&target, Press::Allowed, this),
@@ -209,6 +223,19 @@ impl Hands {
             Call::Scroll { app, name, element, direction, pages } => self.scroll(&Target { app, name, element }, direction, pages.unwrap_or(1), this),
             Call::InPlan(step, _) => self.carry_out(*step, this),
         }
+    }
+
+    fn moving(&self, this: &mut ThisCall, go: impl FnOnce(&Self) -> Done) -> Done {
+        let before = front(&self.ignored);
+        let done = go(self)?;
+        let now = front(&self.ignored);
+        let there = match done {
+            Did::Acted(_, pid) | Did::Unsure(_, pid) => now.filter(|f| f.pid == pid),
+            Did::Said(_) => now.filter(|f| before.map_or(true, |b| b.pid != f.pid)),
+        };
+        this.app = there.and_then(|f| bundle_of(f.pid));
+        this.moved = before.filter(|b| !there.is_some_and(|f| f.is_same_window(b))).map(|b| Moved { from: in_front(&b), to: there.as_ref().map(in_front) });
+        Ok(done)
     }
 
     fn told(&mut self, done: Done, held_in: Option<i32>, this: &mut ThisCall) -> Result<String, Failed> {
@@ -236,7 +263,7 @@ impl Hands {
         sleep(pause);
         loop {
             if let Some(other) = front(&self.ignored).filter(|f| f.pid != pid) {
-                let name = app_of(other.pid).map(|(_, name, _)| name).unwrap_or_default();
+                let name = name_of(other.pid).unwrap_or_default();
                 return format!("Another app is in front now: {name:?}. Call read_window if you need to see it, or switch_to to go back.");
             }
             let (reading, text) = match self.see() {
@@ -345,6 +372,7 @@ impl Hands {
         let role = held.element.kind().role;
         let in_page = held.element.parents().any(|e| e.kind().role == "AXWebArea");
         this.on = Some(if in_page { format!("{role} in page") } else { role });
+        this.app = bundle_of(held.sight.front.pid);
         tell_place(self.rect(held).ok().as_ref());
     }
 }

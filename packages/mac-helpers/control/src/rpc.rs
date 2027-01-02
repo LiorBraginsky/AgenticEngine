@@ -1,8 +1,21 @@
 use mac_windows::geometry::Rect;
+use serde::Serialize;
 use serde_json::{json, Value};
 
 use crate::calls::{Answered, Call, Failed, Look, CHECKED, TOOLS};
 use crate::place::Line;
+
+#[derive(Serialize)]
+pub struct InFront {
+    pub app: String,
+    pub window: i64,
+}
+
+#[derive(Serialize)]
+pub struct Moved {
+    pub from: InFront,
+    pub to: Option<InFront>,
+}
 
 const PROTOCOL: &str = "2025-06-18";
 
@@ -21,7 +34,7 @@ pub fn answer(line: &str, act: &mut dyn FnMut(Call) -> Answered) -> Option<Value
         "ping" => json!({}),
         "tools/list" => json!({ "tools": serde_json::from_str::<Value>(TOOLS).unwrap_or_default() }),
         "tools/call" => {
-            let Answered { result, on, look, lines, holds, same_page, went_out, stopped, unread } = Call::parse(&params).map_or_else(|why| Answered::only(Err(Failed::new("bad_arguments", why))), act);
+            let Answered { result, on, app, moved, look, lines, holds, same_page, went_out, stopped, unread } = Call::parse(&params).map_or_else(|why| Answered::only(Err(Failed::new("bad_arguments", why))), act);
             let (text, code) = match result {
                 Ok(text) => (text, None),
                 Err(Failed { code, why }) => (why, Some(code)),
@@ -31,6 +44,12 @@ pub fn answer(line: &str, act: &mut dyn FnMut(Call) -> Answered) -> Option<Value
                 Some(look) => json!({ "code": code, "on": on, "look": look, "then": CHECKED }),
                 None => json!({ "code": code, "on": on }),
             };
+            if let Some(app) = app {
+                engine["app"] = json!(app);
+            }
+            if let Some(moved) = moved {
+                engine["moved"] = json!(moved);
+            }
             if let Some(same) = same_page {
                 engine["same_page"] = json!(same);
             }
@@ -66,7 +85,7 @@ mod tests {
     fn ask(request: Value) -> Option<Value> {
         answer(&request.to_string(), &mut |call| match call {
             Call::ListWindows(_) => Answered::only(Ok("Notes".into())),
-            Call::Press(_) => Answered { on: Some("AXButton in page".into()), ..Answered::only(Ok("Pressed.".into())) },
+            Call::Press(_) => Answered { on: Some("AXButton in page".into()), app: Some("com.apple.mail".into()), ..Answered::only(Ok("Pressed.".into())) },
             _ => Answered::only(Err(Failed::new("not_found", "no"))),
         })
     }
@@ -87,12 +106,22 @@ mod tests {
         let press = json!({ "name": "press", "arguments": { "app": "a", "name": "b", "element": "1-2" } });
         let pressed = ask(json!({ "jsonrpc": "2.0", "id": 6, "method": "tools/call", "params": press })).expect("an answer");
         assert_eq!(pressed["result"]["_meta"]["engine"]["on"], "AXButton in page");
+        assert_eq!(pressed["result"]["_meta"]["engine"]["app"], "com.apple.mail");
         let failed = ask(json!({ "jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": { "name": "press", "arguments": {} } })).expect("an answer");
         assert_eq!(failed["result"]["isError"], true);
         assert_eq!(failed["result"]["_meta"]["engine"]["code"], "bad_arguments");
         let missing = ask(json!({ "jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": { "name": "read_window" } })).expect("an answer");
         assert_eq!(missing["result"]["_meta"]["engine"]["code"], "not_found");
     }
+    #[test]
+    fn a_move_to_another_window_is_told_in_the_words_the_daemon_knows() {
+        let call = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": "switch_to", "arguments": { "app": "Notes" } } });
+        let moved = || Moved { from: InFront { app: "TextEdit".into(), window: 41 }, to: Some(InFront { app: "Notes".into(), window: 52 }) };
+        let told = answer(&call.to_string(), &mut |_| Answered { app: Some("com.apple.Notes".into()), moved: Some(moved()), ..Answered::only(Ok("It is in front now.".into())) }).expect("an answer");
+        let known: Value = serde_json::from_str(include_str!("../fixtures/moved.json")).expect("json");
+        assert_eq!(told["result"], known);
+    }
+
     #[test]
     fn a_second_look_is_asked_for_in_the_words_the_daemon_knows() {
         let look = Look { app: "Safari".into(), window: "Shop".into(), page: "https://shop.example/basket".into(), role: "AXButton".into(), name: "Buy now".into(), around: vec!["Total: 40 EUR".into()] };

@@ -1,0 +1,26 @@
+{
+  "content": [
+    {
+      "type": "text",
+      "text": "It is in front now."
+    }
+  ],
+  "isError": false,
+  "_meta": {
+    "engine": {
+      "code": null,
+      "on": null,
+      "app": "com.apple.Notes",
+      "moved": {
+        "from": {
+          "app": "TextEdit",
+          "window": 41
+        },
+        "to": {
+          "app": "Notes",
+          "window": 52
+        }
+      }
+    }
+  }
+}

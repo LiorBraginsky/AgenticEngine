@@ -72,9 +72,12 @@ export class ConnectorGate implements ApprovalGatePort {
     if (call.kind === "turn_on") return this.offered.turnOn(call, deadlineMs);
     const until = this.o.now() + deadlineMs;
     const moved = call.seen !== undefined && (await this.sendCheck.hasMoved(call, deadlineMs));
-    const done: ApprovedCallOutcome = moved ? { ok: true, result: { content: [{ type: "text", text: WINDOW_CHANGED }], isError: true, _meta: { engine: { code: "window_changed" } } } } : await this.foreseeing(call, () => this.act(call, until - this.o.now()));
+    const ran: ApprovedCallOutcome = moved ? { ok: true, result: { content: [{ type: "text", text: WINDOW_CHANGED }], isError: true, _meta: { engine: { code: "window_changed" } } } } : await this.foreseeing(call, () => this.act(call, until - this.o.now()));
+    const isOwn = this.isWholeWork(call.connectorId);
+    const wasInFront = ran.ok && isOwn && call.threadId !== undefined ? this.work.askedIn(call.threadId).after(ran.result) : undefined;
+    const done = wasInFront === undefined ? ran : { ...ran, wasInFront };
     this.sendCheck.ran(call, done);
-    if (call.kind !== undefined) console.log(`[connectors] ${call.connectorId}/${call.toolName} allowed on a card: ${done.ok ? howItWent(done.result) : `failed ${done.error}`}`);
+    if (call.kind !== undefined) console.log(`[connectors] ${call.connectorId}/${call.toolName} allowed on a card: ${done.ok ? howItWent(done.result, undefined, isOwn) : `failed ${done.error}`}`);
     return done;
   }
 

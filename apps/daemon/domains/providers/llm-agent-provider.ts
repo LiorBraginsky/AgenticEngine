@@ -361,7 +361,9 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
       try {
         for (;;) {
           modelCalls++;
-          const quiet = connectorTurn?.atWork === true;
+          const working = connectorTurn?.atWork === true;
+          const maySayWhere = connectorTurn?.takeMaySayWhere() === true;
+          const quiet = working && !maySayWhere;
           let streamed = false;
           const useTools = request.tools.length > 0;
           const toCheck = request.askedAgain ? undefined : notDone(request.called);
@@ -425,13 +427,13 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
           if (!holdReply) words?.flush();
           const lastRound = !useTools || !requestTools || res.stopReason !== "tool_use" || res.toolCalls.length === 0;
           const unsaved = res.toolCalls.filter(switchedOff);
-          const silent = quiet && lastRound && (res.text === "" || isWordless(res));
+          const silent = working && lastRound && (res.text === "" || isWordless(res));
           if (silent && requestTools) {
             request.steps.push(...stepsToAskAgain(res, didWork()));
             requestTools = false;
             continue;
           }
-          const text = unsaid.textOf({ said: silent ? "" : res.text, quiet, last: lastRound }) || (lastRound && didWork() ? unsaid.interrupted() : "");
+          const text = unsaid.textOf({ said: silent ? "" : res.text, quiet: quiet || silent, last: lastRound }) || (lastRound && didWork() ? unsaid.interrupted() : "");
           tapText?.(
             lastRound
               ? { type: "round_end", toolUse: false }

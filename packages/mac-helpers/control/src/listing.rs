@@ -151,6 +151,10 @@ pub fn is_own_field(above: &[Kind]) -> bool {
     inside("AXWindow") && !is_in_page(above)
 }
 
+pub fn app_line(name: &str, titles: &[String], is_in_front: bool) -> String {
+    format!("{name:?}{}: {}\n", if is_in_front { " (in front of the user now)" } else { "" }, titles.join(", "))
+}
+
 pub fn titled(wanted: &str, titles: &[String]) -> Vec<usize> {
     let which = |fits: &dyn Fn(&str) -> bool| titles.iter().enumerate().filter(|(_, t)| fits(&t.trim().to_lowercase())).map(|(n, _)| n).collect::<Vec<_>>();
     let exact = which(&|t| t == wanted);
@@ -547,6 +551,12 @@ mod tests {
     #[test]
     fn a_button_whose_place_is_not_known_asks() {
         assert!(asks("AXButton", &["AXGroup"], &QUIETLY) && !asks("AXLink", &["AXGroup"], &QUIETLY));
+    }
+
+    #[test]
+    fn the_list_of_windows_tells_which_app_is_in_front() {
+        assert_eq!(app_line("TextEdit", &["\"a.txt\"".into(), "\"b.txt\"".into()], true), "\"TextEdit\" (in front of the user now): \"a.txt\", \"b.txt\"\n");
+        assert_eq!(app_line("Notes", &["\"Notes\"".into()], false), "\"Notes\": \"Notes\"\n");
     }
 
     #[test]

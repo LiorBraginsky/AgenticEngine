@@ -6,7 +6,7 @@ import { z } from "zod";
 import { CatalogEntry, buildCatalogConnector, catalogView, macControlEntry } from "./catalog.js";
 import type { AboutToSend } from "./texts.js";
 import { ConnectorTurn, type ConnectorTurnOpts } from "./connector-plane.js";
-import { resolveSpokenApproval } from "./answers.js";
+import { answerOf, resolveSpokenApproval } from "./answers.js";
 import { connectorsRoutes } from "./http-routes.js";
 import { ConnectorManager } from "./manager.js";
 import { createMemoryConnectorSecrets } from "./secrets.js";
@@ -17,6 +17,7 @@ import { TaskConnectors } from "./task-connectors.js";
 const TOOLS = readFileSync(join(import.meta.dir, "../../../../packages/mac-helpers/control/tools.json"), "utf8");
 const SECOND_LOOK = readFileSync(join(import.meta.dir, "../../../../packages/mac-helpers/control/fixtures/second-look.json"), "utf8");
 const LOOK_FINAL = readFileSync(join(import.meta.dir, "../../../../packages/mac-helpers/control/fixtures/look-final.json"), "utf8");
+const MOVED = readFileSync(join(import.meta.dir, "../../../../packages/mac-helpers/control/fixtures/moved.json"), "utf8");
 const SEND = { app: "Mail", name: "Send", element: "1-4" };
 const Heard = z.array(z.object({ name: z.string() }).passthrough());
 
@@ -45,6 +46,8 @@ for await (const line of console) {
     : method === "tools/list" ? { tools: ${TOOLS} }
     : params.arguments?.name === "Gone" ? { content: [{ type: "text", text: "The window has changed: private words" }], isError: true, _meta: { engine: { code: "window_changed" } } }
     : params.arguments?.name === "Odd" ? { content: [{ type: "text", text: "Pressed." }], _meta: { engine: { on: "private words" } } }
+    : params.name === "switch_to" && params.arguments.app === "Notes" ? ${MOVED}
+    : params.name === "switch_to" ? { content: [], isError: false, _meta: { engine: { moved: { from: { app: "Notes", window: 52 }, to: { app: "TextEdit", window: 41 } } } } }
     : params.name === "look_final" ? JSON.parse(JSON.stringify(${LOOK_FINAL}).replace("00a1", params.arguments.app === "Other" ? "00b2" : "00a1"))
     : params.name === "press" && params.arguments?.name === "Buy now" ? ${SECOND_LOOK}
     : { content: [{ type: "text", text: "Pressed." }], _meta: { engine: { code: null, on: "AXButton in page" } } };
@@ -86,6 +89,25 @@ const allow = async (turn: ConnectorTurn) => {
   const approval = manager.approvals.pending.take(turn.pendingApproval!.id)!;
   return { approval, outcome: await manager.approvals.run(approval, 20_000) };
 };
+
+test("a move allowed on a card tells the next turn which window was in front, the way back says nothing, and a new request begins anew", async () => {
+  const log = spyOn(console, "log");
+  const first = await open();
+  await first.call("switch_to", { app: "Notes" });
+  const { approval, outcome } = await allow(first.turn);
+  expect(answerOf(approval, outcome).note).toContain("In front when the user asked");
+  expect(log.mock.calls.flat().join("\n")).toContain("switch_to allowed on a card: ok in com.apple.Notes");
+  const later = await open({ goesOn: true });
+  expect(later.turn.takeMaySayWhere()).toBe(true);
+  expect(await later.call("switch_to", { app: "TextEdit" })).not.toContain("In front when the user asked");
+  const away = await later.call("switch_to", { app: "Notes" });
+  expect(away).toContain("In front when the user asked");
+  expect(away).toContain("TextEdit");
+  const anew = await open();
+  expect(anew.turn.takeMaySayWhere()).toBe(false);
+  expect(await anew.call("switch_to", { app: "TextEdit" })).toContain("In front when the user asked");
+  log.mockRestore();
+});
 
 test("looking is free; one yes covers the whole work, but not what cannot be taken back", async () => {
   const first = await open();

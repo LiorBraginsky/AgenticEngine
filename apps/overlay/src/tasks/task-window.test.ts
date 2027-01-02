@@ -39,6 +39,7 @@ async function opened(row: TaskRow, reach = true) {
       openFile: () => Promise.resolve(true),
       message: (id, text) => act("message", id, text),
       resume: (id) => act("continue", id),
+      think: (id, level) => act("think", id, level),
     },
     ais: aisOf(),
     folded: foldedGroups({ getItem: () => null, setItem: () => {} }),

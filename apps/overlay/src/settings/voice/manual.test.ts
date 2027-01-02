@@ -9,7 +9,7 @@ afterEach(closePages);
 const rows = (p: VoicePageUnderTest) => [...p.languages().querySelectorAll<HTMLElement>("[data-language]")].map((r) => r.dataset["language"]);
 const notes = (p: VoicePageUnderTest) => pointsIn(p.languages().querySelector('[data-note="languages"]')).map((x) => x.text);
 const tile = (p: VoicePageUnderTest, key: string) => p.languages().querySelector(`[data-tile="${key}"] .dd-value`)?.textContent;
-const recommended = (p: VoicePageUnderTest) => [...p.languages().querySelectorAll<HTMLElement>("[data-pick]")].filter((x) => x.textContent?.includes("Recommended")).map((x) => x.dataset["pick"]);
+const recommended = (p: VoicePageUnderTest) => [...p.languages().querySelectorAll<HTMLElement>("[data-pick]")].filter((x) => x.textContent?.includes("Good first choice")).map((x) => x.dataset["pick"]);
 
 test("English stands alone and cannot be removed until the user adds a language", async () => {
   const p = await openVoice({ voice: { mode: "manual" } });
@@ -60,6 +60,19 @@ test("a tile offers only voices that speak its language, and picking one sets th
   expect(p.posts).toEqual([{ path: "/settings/voice-models/download", body: { model: "zonos3-mini" } }]);
   expect(document.activeElement).toBe(p.named("menu speak uk"));
   expect(notes(p)).toContain("A model you pick here downloads right away. To delete the one in use, pick another first.");
+});
+
+test("a voice Engine no longer offers is in the list only when it is on this Mac; chosen and absent, it says so and has nothing to press", async () => {
+  const on = (uk: string) => ({ mode: "manual", tts: { default: "macos-say", languages: { en: "kokoro-en", uk } } }) as const;
+  const without = await openVoice({ voice: on("pokka") });
+  await without.click("menu speak uk");
+  expect(picks(without)).toEqual(["pokka", "macos-say", "zonos3-mini", "all-models"]);
+  const withIt = await openVoice({ voice: on("pokka"), states: { "holos-uk": { state: "installed", bytes: 540e6 } } });
+  await withIt.click("menu speak uk");
+  expect(picks(withIt)).toEqual(["pokka", "holos-uk", "macos-say", "zonos3-mini", "all-models"]);
+  const gone = await openVoice({ voice: on("holos-uk") });
+  const load = gone.languages().querySelector('[data-of="speak uk"]');
+  expect([load?.textContent, load?.querySelector("button")]).toEqual(["No longer offered", null]);
 });
 
 test("a language's own listening model is saved for it, and the model that hears first means no entry", async () => {

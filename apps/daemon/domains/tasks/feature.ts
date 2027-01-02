@@ -1,4 +1,4 @@
-import { whyNoTasks, type MyModel, type TaskMode, type TaskModel } from "@agentic/contracts";
+import { whyNoTasks, type MyModel, type TaskMode, type TaskModel, type ThinkingLevel } from "@agentic/contracts";
 import { background, realPath, type Database, type HttpSurfaceBinding, type SandboxOpened } from "@agentic/kernel";
 import { CONNECTOR_SHARE, fittingTools, type TaskConnectors } from "../connectors/index.js";
 import { LOCAL_BUDGET_CHARS, type ModelClient, type ModelRef, type ToolSupport } from "../models/index.js";
@@ -9,7 +9,7 @@ import { BypassDoor } from "./bypass-door.js";
 import { visibleText } from "./card.js";
 import { commandTool } from "./command-tool.js";
 import { connectorTools, type ConnectorsPort } from "./connector-tools.js";
-import { continueRoute, messageRoute, refusal, stopRoute } from "./control-routes.js";
+import { continueRoute, messageRoute, refusal, stopRoute, thinkingRoute } from "./control-routes.js";
 import { ConversationTools, failureOf } from "./conversation-tools.js";
 import { fileTools } from "./file-tools.js";
 import { folderRemoveRoute, foldersRoute } from "./folders-route.js";
@@ -32,7 +32,8 @@ import { readStepText } from "./texts.js";
 import { taskPrompt } from "./task-prompt.js";
 import { TaskServers } from "./task-servers.js";
 import { TaskWork } from "./task-work.js";
-import { type AiNames, cut, listRoute, shownModel, taskModel, taskRow, viewRoute } from "./view-routes.js";
+import { alwaysSame, createThinksSame } from "./thinks-same.js";
+import { type AiNames, cut, listRoute, shownModel, taskModel, taskRow, taskThinking, viewRoute } from "./view-routes.js";
 import { webSearchTool } from "./web-search.js";
 import { openFileRoute, openWrittenMacOS, type OpenWritten } from "./written-file.js";
 
@@ -43,6 +44,7 @@ export interface TasksDeps {
   rules: () => string;
   mode: () => TaskMode;
   saveMode: ModeRouteDeps["save"];
+  thinking?: () => ThinkingLevel | undefined;
   model: (modelRef: string | null, taskId?: string) => ModelClient | undefined;
   knowsModel: (modelRef: string) => boolean;
   spent: (taskId: string) => { usd: number | null; unknown: number };
@@ -124,6 +126,7 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
     return [...refs].map((ref) => shownModel(deps, ref));
   };
   const named = { models, whyNot: (ref: string) => whyNoTasks(deps.myModels().find((m) => m.ref === ref)), client: (ref: string) => deps.model(ref), keyMissing: deps.keyMissing, toolSupport: deps.toolSupport };
+  const thinksSame = createThinksSame(deps.model, now);
   const usual = (): UsualModel => usualModel(named, deps.model(null));
   const model = (task: Task): ModelClient | undefined => {
     if (task.modelRef !== null) return deps.model(task.modelRef, task.id);
@@ -166,6 +169,7 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
     keyMissing: deps.keyMissing,
     system: (task) => taskPrompt(now(), store.steps(task.id).findLast((s) => s.kind === "user")?.createdAt ?? task.createdAt, renderRules(deps.rules), hidden.get(task.id)),
     model,
+    thinking: () => deps.thinking?.(),
     planConsent: deps.planConsent,
     move,
     overLimit: (task) => {
@@ -179,7 +183,7 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
     const { usd, unknown } = deps.spent(id);
     return { usd, unknownCalls: unknown };
   };
-  const view = { store, home, mode, cost, model, move, aiNames: deps.aiNames, pausedBy: (id: string) => runner.pausedBy(id), awayFrom: (id: string) => runner.awayFrom(id) };
+  const view = { store, home, mode, cost, model, move, aiNames: deps.aiNames, thinking: () => deps.thinking?.(), thinksSame, pausedBy: (id: string) => runner.pausedBy(id), awayFrom: (id: string) => runner.awayFrom(id) };
   const row = (id: string): ReturnType<typeof taskRow> => taskRow(view, store.task(id)!);
   const staysHere = (task: Task): boolean => move.asks(task, deps.model(null));
   const teller = new TaskNews({
@@ -209,13 +213,18 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
       mode,
       now,
       modelOf: (task) => taskModel(view, task),
+      thinkingOf: (task) => {
+        const model = taskModel(view, task);
+        return model === undefined ? undefined : taskThinking(view, task, model);
+      },
+      thinksSame: async (ref) => alwaysSame(deps.model(ref)),
       named,
       usual,
       mayGoOn,
     }),
     routes: {
       routes: {
-        "tasks.list": listRoute(view),
+        "tasks.list": listRoute({ ...view, thinkSame: () => models().map((m) => m.ref).filter(thinksSame) }),
         "tasks.mode": modeRoute({ save: deps.saveMode, allowedFolders: () => allGrants(store.db).length }),
         "tasks.folders": foldersRoute(store.db),
         "tasks.folders-remove": folderRemoveRoute(store.db),
@@ -236,6 +245,7 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
         }),
         "tasks.stop": stopRoute(control),
         "tasks.continue": continueRoute(control),
+        "tasks.thinking": thinkingRoute(control),
         "tasks.message": messageRoute(control),
         "tasks.open-file": openFileRoute({ store, home, row, open: deps.openFile ?? openWrittenMacOS }),
       },

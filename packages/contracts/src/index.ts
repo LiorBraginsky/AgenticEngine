@@ -13,3 +13,4 @@ export * from "./screen-helper.js";
 export * from "./plan-step.js";
 export * from "./second-look.js";
 export * from "./go-on.js";
+export * from "./thinking.js";

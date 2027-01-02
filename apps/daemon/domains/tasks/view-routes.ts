@@ -1,4 +1,4 @@
-import type { TaskMode, TaskModel, TaskPause, TaskRefusal, TaskRow, TasksReply, TaskStepLine, TaskViewReply } from "@agentic/contracts";
+import type { TaskMode, TaskModel, TaskPause, TaskRefusal, TaskRow, TasksReply, TaskStepLine, TaskViewReply, ThinkingLevel } from "@agentic/contracts";
 import type { Handler } from "@agentic/kernel";
 import { basename } from "node:path";
 import { z } from "zod";
@@ -36,6 +36,8 @@ export interface ViewRoutesDeps {
   model?: (task: Task) => Pick<ModelClient, "taskPlan" | "ref"> | undefined;
   move?: Pick<MoveConsent, "card">;
   aiNames?: (modelRef: string) => AiNames;
+  thinking?: () => ThinkingLevel | undefined;
+  thinksSame?: (modelRef: string) => boolean;
 }
 
 export const Targets = z.object({
@@ -84,6 +86,9 @@ function modelNow(deps: Pick<ViewRoutesDeps, "model">, task: Task): string | und
   return client === undefined ? undefined : refKey(client.ref);
 }
 
+export const taskThinking = (deps: Pick<ViewRoutesDeps, "thinking" | "thinksSame">, { thinking }: Task, model: TaskModel): NonNullable<TaskRow["thinking"]> =>
+  deps.thinksSame?.(model.ref) === true ? "always_same" : (thinking ?? deps.thinking?.() ?? "quick");
+
 export function taskRow(deps: ViewRoutesDeps, task: Task): TaskRow {
   const { id, status, reason, retryAt, createdAt, updatedAt, endedAt } = task;
   const away = deps.awayFrom?.(id);
@@ -95,7 +100,7 @@ export function taskRow(deps: ViewRoutesDeps, task: Task): TaskRow {
     title: visibleText(task.title),
     status,
     ...(deps.store.endedNotAllowed(task) ? { notAllowed: true as const } : {}),
-    ...(model === undefined ? {} : { model }),
+    ...(model === undefined ? {} : { model, thinking: taskThinking(deps, task, model) }),
     reason,
     retryAt,
     pausedBy: deps.pausedBy(id),
@@ -138,12 +143,13 @@ function sourcesOf(steps: readonly TaskStep[]): string[] {
   return [...new Set(addresses)].slice(0, SOURCES_MAX);
 }
 
-export function listRoute(deps: ViewRoutesDeps): Handler {
+export function listRoute(deps: ViewRoutesDeps & { thinkSame?: () => string[] }): Handler {
   return () => {
+    const thinkSame = deps.thinkSame?.() ?? [];
     const open = deps.store.tasks(["working", "waiting"], OPEN_TASKS_MAX);
     const failed = deps.store.tasks(["failed"], OPEN_TASKS_MAX);
     const ended = [...failed, ...deps.store.tasks(["done", "stopped"], ENDED_TASKS_MAX)].sort((a, b) => b.updatedAt - a.updatedAt);
-    return Response.json({ mode: deps.mode(), tasks: [...open, ...ended].map((t) => taskRow(deps, t)) } satisfies TasksReply);
+    return Response.json({ mode: deps.mode(), tasks: [...open, ...ended].map((t) => taskRow(deps, t)), ...(thinkSame.length === 0 ? {} : { thinkSame }) } satisfies TasksReply);
   };
 }
 

@@ -8,6 +8,7 @@ import { serviceIn, voiceServices } from "./service-offer.js";
 import type { PageItem } from "./tabs.js";
 import type { EngineModelsView } from "./types.js";
 import { isListed, voicePageId } from "./voice/cloud-choice.js";
+import { isOffered } from "./voice/load.js";
 
 export interface FindsDeps {
   known: Known;
@@ -43,7 +44,7 @@ export function findsOf({ known, thinking, go, browse }: FindsDeps): Found[] {
     const here = isHere(thinking?.states[m.id]);
     return { id: `download ${m.id}`, name: m.name, where: here ? onMac : whereIs("get-models"), words: MODEL, open: here ? openMac(m.id) : (): void => go("get-models", undefined, { item: `mac ${m.id}` }) };
   });
-  const voices = view.catalog.voiceModels.map((m): Found => {
+  const voices = view.catalog.voiceModels.filter((m) => isOffered(models, m.id)).map((m): Found => {
     const here = isHere(models?.states[m.id]);
     if (m.sizeMb === 0) {
       const page = m.stage === "stt" ? "listens" : "speaks";

@@ -47,7 +47,7 @@ function page(answer: () => Response | Promise<Response>) {
     },
   });
   const words = (at: string): string[] => [...body.querySelectorAll(at)].map((n) => n.textContent);
-  const parts = (at: string): string[][] => [...body.querySelectorAll(at)].map((n) => [...n.children].map((c) => c.textContent).filter((t) => t !== ""));
+  const parts = (at: string): string[][] => [...body.querySelectorAll(at)].map((n) => [...n.children].filter((c) => !c.matches(".us-mark")).map((c) => c.textContent).filter((t) => t !== ""));
   return {
     panel, body, asked, read, words,
     pick: (value: string): void => body.querySelector<HTMLInputElement>(`input[value="${value}"]`)!.click(),
@@ -73,8 +73,8 @@ describe("what is not known", () => {
     await p.panel.refresh();
     p.pick("model");
     expect(p.bars()).toStrictEqual(["December 24: $1.50. big $1.50. plus 1 call with unknown cost"]);
-    expect(p.legend()).toStrictEqual([["big", "100%", "$1.50"], ["blind", "Cost unknown"], ["All", "$1.50"]]);
-    expect(p.words(".us-foot")[0]).toContain(" 1 call in this time has no known price and is not in the sum: blind. ");
+    expect(p.legend()).toStrictEqual([["big", "100%", "$1.50"], ["blind", "No price, not in the limit"], ["All", "$1.50"]]);
+    expect(p.words(".us-foot")[0]).toContain(" 1 call in this time has no known price and is not in the sum or in the limit: blind. ");
     p.pick("list");
     expect(p.words(".us-name small")).toStrictEqual(["Claude · 2 calls · 1,234 tokens · 30 from cache · 4 saved to cache", "Claude · 1 call · tokens unknown"]);
   });
@@ -112,7 +112,7 @@ test("money is about, tiny money is less than a cent, and a plan or this Mac has
   const said = (...rows: UsageDayRow[]) => costOf(sumUsage(rows));
   expect(said(row({ cost: cost(1234.5) }))).toBe("About $1,234.50");
   expect(said(row({ cost: cost(0.004) }))).toBe("Less than $0.01");
-  expect([said(LOCAL), said(PLAN), said(LOCAL, PLAN), said(LOCAL, PLAN, row())]).toStrictEqual(["Free, on this Mac", "In your plan", "In your plan or free", "About $1.50"]);
+  expect([said(LOCAL), said(PLAN), said(LOCAL, PLAN), said(LOCAL, PLAN, row())]).toStrictEqual(["Free, local", "In your plan", "In your plan or free", "About $1.50"]);
 });
 
 test("the dearest comes first, one model from two places has two lines, and what is free keeps its own line", async () => {
@@ -121,9 +121,11 @@ test("the dearest comes first, one model from two places has two lines, and what
   await p.panel.refresh();
   expect(p.legend()).toStrictEqual([["Tasks", "32%", "$1.50"], ["Conversation", "63%", "$3.00"], ["Memory", "5%", "$0.25"], ["All", "$4.75"]]);
   p.pick("model");
-  expect(p.legend()).toStrictEqual([["big, mine", "63%", "$3.00"], ["big, Claude", "37%", "$1.75"], ["small", "Free, on this Mac"], ["planned", "In your plan"], ["All", "$4.75"]]);
+  expect(p.legend()).toStrictEqual([["big, mine", "63%", "$3.00"], ["big, Claude", "37%", "$1.75"], ["small", "Free, local"], ["planned", "In your plan"], ["All", "$4.75"]]);
+  const marks = (): (string | undefined)[][] => [...p.body.querySelectorAll<HTMLElement>(".us-legend .us-mark")].map((n) => [n.querySelector<HTMLElement>(".ds-series-key")?.dataset["tone"], n.children[1]?.tagName.toLowerCase()]);
+  expect(marks()).toStrictEqual([["1", "svg"], ["2", "svg"], [undefined, "svg"], [undefined, "svg"]]);
   p.pick("service");
-  expect(p.legend().map(([name]) => name)).toStrictEqual(["mine", "Claude", "On this Mac", sourceName(PLAN, sampleView().catalog), "All"]);
+  expect(p.legend().map(([name]) => name)).toStrictEqual(["mine", "Claude", "Local", sourceName(PLAN, sampleView().catalog), "All"]);
 });
 
 test("a server Engine offers is called by its name, another by the person's own", () => {
@@ -216,7 +218,7 @@ test("a time in which nothing cost money says that instead of an empty chart", a
   const p = page(reply(LOCAL));
   await p.panel.refresh();
   p.pick("service");
-  expect([p.words(".us-note"), p.legend()[0]]).toStrictEqual([["Nothing cost money in this time."], ["On this Mac", "Free, on this Mac"]]);
+  expect([p.words(".us-note"), p.legend()[0]]).toStrictEqual([["Nothing cost money in this time."], ["Local", "Free, local"]]);
 });
 
 test("before the first call there is one line and nothing to choose", async () => {

@@ -61,7 +61,7 @@ export interface GetModels {
   leave(): void;
 }
 
-const PLACES: Readonly<Record<OfferPlace, string>> = { mac: "Free, on this Mac", services: "From your services" };
+const PLACES: Readonly<Record<OfferPlace, string>> = { mac: "Free, local", services: "From your services" };
 
 export function createGetModels({ api, view, onChange, isForTasks = false, schedule }: GetModelsDeps): GetModels {
   const said = h("p", { className: "error", attrs: { role: "alert", "data-note": "failed" } });

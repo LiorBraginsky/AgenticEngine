@@ -35,7 +35,6 @@
 .em-row { display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; min-height: var(--ds-row-min); padding: 9px 0; border-top: 1px solid var(--ds-line); }
 :is(.em-panel:not([data-shows="all"]), .em-others, [data-kind]) .em-row { display: grid; grid-template-columns: auto auto 1fr auto; align-content: center; gap: 2px 8px; }
 :is(.em-panel:not([data-shows="all"]), .em-others, [data-kind]) .em-row > .em-name { grid-column: 1; overflow-wrap: anywhere; }
-:is(.em-panel:not([data-shows="all"]), .em-others, [data-kind]) .em-row > .em-badge { grid-column: 2; }
 :is(.em-panel:not([data-shows="all"]), .em-others, [data-kind]) .em-row > .hint { grid-area: 2 / 1 / auto / 4; }
 :is(.em-panel:not([data-shows="all"]), .em-others, [data-kind]) .em-row > .error { grid-area: 4 / 1 / auto / 5; }
 :is(.em-panel:not([data-shows="all"]), .em-others, [data-kind]) .em-row > .row { grid-area: 1 / 4 / 3 / auto; }

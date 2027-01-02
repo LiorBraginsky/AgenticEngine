@@ -5,7 +5,7 @@ import { nameOf } from "../index-of-settings.js";
 import type { VoiceLanguage, VoiceModel } from "../types.js";
 import { listed, pickListening, speaksWith, tableLanguages } from "./choices.js";
 import type { Screen } from "./live.js";
-import { type LoadQuery } from "./load.js";
+import { isOffered, type LoadQuery } from "./load.js";
 import { loadControl, modelNote } from "./load-control.js";
 import { inUse, tile } from "./menu.js";
 import { languageName, modelOf } from "./models-text.js";
@@ -21,7 +21,7 @@ const SIDE_NAMES: Readonly<Record<Side, string>> = { listen: "Listens with", spe
 
 function optionsFor(s: Screen, side: Side, row: VoiceLanguage, current: string): VoiceModel[] {
   const models = s.view.catalog.voiceModels;
-  if (side === "speak") return rankFor(models, row, tableLanguages(s.voice));
+  if (side === "speak") return rankFor(models, row, tableLanguages(s.voice)).filter((m) => m.id === current || isOffered(s.models.view(), m.id));
   return offered(rankFor(models, "stt", [row]).filter((m) => m.id === current || m.languages.includes(row)), [row], current);
 }
 
@@ -53,7 +53,7 @@ function modelTile(s: Screen, side: Side, row: VoiceLanguage): HTMLElement {
         note: modelNote(s, m),
         lead: side === "listen" ? "mic" : "wave",
         ...inUse(m.id === current),
-        ...(i === 0 && m.id !== current ? { aside: "Recommended" } : {}),
+        ...(i === 0 && m.id !== current ? { aside: "Good first choice" } : {}),
         pick: () => choose(m.id),
       })) }],
       pinned: [{ id: "all-models", label: `${nameOf("voice-models")}…`, pick: () => s.openLibrary(side === "listen" ? "stt" : "tts", `menu ${key}`) }],

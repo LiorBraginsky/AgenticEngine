@@ -13,6 +13,7 @@ const SVG_NS = "http://www.w3.org/2000/svg";
 const WAY = " · ";
 const TITLE_MARK = 34;
 export const LOCAL = "local";
+const LOCAL_NAME = "Local";
 export const OWN_SERVER = "Your own server";
 const ADD_SERVER = "Add your own server";
 const PATH_DATA = /^[MmZzLlHhVvCcSsQqTtAaEe0-9 ,.+-]{1,8000}$/;
@@ -33,7 +34,7 @@ function serviceName(view: SettingsView, choice: string): string | undefined {
 export function serviceOf(view: SettingsView, ref: string): Service {
   const choice = currentChoice({ agent: "llm", models: { brain: ref, fast: null, memory: null } }, view.catalog.providers, view.catalog.localServers);
   const server = parseRef(ref)?.endpoint ?? "";
-  if (choice === "local") return { name: view.catalog.localServers?.find((l) => l.name === server)?.label ?? "On this Mac", local: true };
+  if (choice === "local") return { name: view.catalog.localServers?.find((l) => l.name === server)?.label ?? LOCAL_NAME, local: true };
   if (choice === CUSTOM_ENDPOINT) return { name: OWN_SERVER };
   const option = optionFor(view, choice);
   return { name: (choice === null ? undefined : serviceName(view, choice)) ?? (server || (parseRef(ref)?.vendor ?? "")), ...(option?.logo !== undefined ? { logo: option.logo } : {}) };
@@ -77,7 +78,7 @@ export const brandOf = (name: string): string => name.split(WAY)[0] ?? name;
 export function connectedBy(view: SettingsView, ref: string): string {
   const { name, local } = serviceOf(view, ref);
   const server = view.settings.endpoints[parseRef(ref)?.endpoint ?? ""];
-  if (local === true || (server !== undefined && isLoopbackUrl(server.baseUrl))) return `${name}, on this Mac`;
+  if (local === true || (server !== undefined && isLoopbackUrl(server.baseUrl))) return (name === LOCAL_NAME ? name : `${name}, local`);
   const brand = brandOf(name);
   if (providerOf(view, ref)?.connection === "sign-in") return `${brand}, in your subscription`;
   return keyOf(view, ref)?.state === "present" ? `${brand}, with your API key` : name;
@@ -133,7 +134,7 @@ export const pageOf = (view: SettingsView, { ref }: Pick<MyModel, "ref">): strin
 };
 
 export function serviceAt(view: SettingsView, id: string): Service {
-  if (id === LOCAL) return { name: "On this Mac", local: true };
+  if (id === LOCAL) return { name: LOCAL_NAME, local: true };
   if (id === CUSTOM_ENDPOINT) return { name: OWN_SERVER };
   if (id === NEW_SERVER) return { name: ADD_SERVER, mark: "plug" };
   const option = optionFor(view, id);

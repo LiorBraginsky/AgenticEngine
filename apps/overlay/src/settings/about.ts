@@ -5,7 +5,7 @@ import { openRow } from "./open-button.js";
 export interface AboutDeps {
   version: () => Promise<string>;
   openLogs: () => Promise<boolean>;
-  openAdvanced: () => void;
+  open: (page: "activity-log" | "licences") => void;
   more?: HTMLElement;
 }
 
@@ -17,7 +17,8 @@ export function mountAbout(host: HTMLElement, deps: AboutDeps): Promise<void> {
   host.replaceChildren(block("This app", [
     row("version", value),
     logsRow(deps.openLogs),
-    openRow("advanced", { onClick: deps.openAdvanced, hint: "For developers: a model for each job, the test agent, the activity log." }),
+    openRow("activity-log", { onClick: () => deps.open("activity-log"), hint: "Which model answered, and when" }),
+    openRow("licences", { onClick: () => deps.open("licences"), hint: "Voices, models and code in Engine" }),
     deps.more ?? null,
   ]));
   return deps.version().then(

@@ -84,9 +84,15 @@ const EASY = { mode: "easy", stt: EAR, tts: { default: "macos-say", languages: {
 
 test("leaving Easy keeps every older pick of Manual but the pressed one, and says so before, also when the older pick is not on this Mac", async () => {
   const p = await open({ voice: structuredClone(EASY) });
-  expect(note(p.speaks(), "moves")).toEndWith("If the voice you choose does not know Ukrainian, HolosTTS will speak it again once you download it.");
+  expect(note(p.speaks(), "moves")).toEndWith("If the voice you choose does not know Ukrainian, HolosTTS will speak it again, but it is no longer offered. Pick another voice.");
   await press(p, p.speaks(), "voice kokoro-en");
   expect(p.voice()).toMatchObject({ mode: "manual", stt: EAR, tts: { languages: { en: "kokoro-en", uk: "holos-uk" } } });
+});
+
+test("chosen voices that are not here: Download names only what can come, and one no longer offered is told apart", async () => {
+  const p = await open({ voice: { mode: "manual", tts: { default: "macos-say", languages: { en: "kokoro-en", uk: "holos-uk" } } }, states: { "kokoro-en": { state: "missing", bytes: 0 } } });
+  expect(p.speaks().querySelector('[data-note="missing"]')?.textContent).toStartWith("Kokoro (English) is chosen, but it is not on this Mac yet.");
+  expect(p.speaks().querySelector('[data-note="lost"]')?.textContent).toBe("HolosTTS (Ukrainian) is chosen, but Engine no longer offers it. Pick another voice.");
 });
 
 test("a language with no older pick keeps the voice Easy used", async () => {

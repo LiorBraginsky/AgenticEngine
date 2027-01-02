@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { closeBrowser, Engine, waitFor } from "./harness.js";
 
-const MODEL = "holos-uk";
+const MODEL = "kokoro-en";
 const T = 60_000;
 
 afterAll(async () => {

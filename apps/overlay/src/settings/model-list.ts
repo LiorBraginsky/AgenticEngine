@@ -63,6 +63,8 @@ export function filterModels(models: readonly ListModel[], f: ModelFilter): List
 const usd = (n: number): string => `$${Number(n.toFixed(n >= 1 ? 2 : 3))}`;
 const size = (n: number): string => (n >= 1e6 ? `${Math.round(n / 1e5) / 10}M` : `${Math.round(n / 1000)}K`);
 
+export const FIRST_CHOICE = "Good first choice";
+
 export function modelFacts(m: ListModel): string {
   if (m.note !== undefined) return m.note;
   return [m.service, m.maker, m.contextTokens !== undefined ? `${size(m.contextTokens)} context` : undefined, m.images === true ? "sees images" : undefined].filter((f) => f !== undefined).join(" · ");
@@ -104,6 +106,7 @@ export function modelList(o: ModelListOptions): ModelList {
   const known = (id: string | undefined): boolean => o.models.some((m) => m.id === id);
   const many = o.many;
   let picked = many !== undefined ? "" : (known(o.selected) ? o.selected : (suggested[0] ?? o.models[0]?.id)) ?? "";
+  const first = many === undefined ? suggested[0] : undefined;
   const split = suggested.length > 0 && o.models.some((m) => !suggested.includes(m.id));
   const now = split && known(o.inUse) && !suggested.includes(o.inUse ?? "") ? o.inUse : undefined;
   let filter: ModelFilter = NO_FILTER;
@@ -141,7 +144,7 @@ export function modelList(o: ModelListOptions): ModelList {
   };
 
   const row = (m: ListModel): HTMLElement => {
-    const facts = modelFacts(m);
+    const facts = [m.id === first ? FIRST_CHOICE : "", modelFacts(m)].filter((f) => f !== "").join(" · ");
     const price = modelPrice(m);
     return pressRow({
       title: h("span", { className: "ml-name", text: m.name }),
@@ -165,8 +168,7 @@ export function modelList(o: ModelListOptions): ModelList {
     const group = (title: string, list: readonly ListModel[]): Node[] => (list.length === 0 ? [] : [...(title !== "" ? [h("p", { className: "ml-group", text: title })] : []), ...list.map(row)]);
     box.replaceChildren(
       ...group("In use now", hits.filter((m) => m.id === now)),
-      ...group(split ? "Suggested" : "", ours),
-      ...group(split ? `All models · ${rest.length}` : "", rest),
+      ...group(now === undefined ? "" : "Other models", [...ours, ...rest]),
       ...(hits.length === 0 && many === undefined ? [h("p", { className: "ml-none", text: "No model fits. Clear a filter or try another word." })] : []),
     );
     mark();

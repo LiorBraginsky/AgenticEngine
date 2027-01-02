@@ -1,8 +1,9 @@
+import { isRetired } from "@agentic/contracts";
 import { VOICE_LANGUAGES } from "@agentic/contracts";
 import type { VoiceModel } from "../types.js";
 import { chip, segments, textField, tooltip } from "../../ui/index.js";
 import { formatSize, LANGUAGE_PACKS } from "../../onboarding/language.js";
-import { block, h, setting } from "../dom.js";
+import { h, setting } from "../dom.js";
 import { hasWords } from "../model-list.js";
 import { listed, tableLanguages } from "./choices.js";
 import { modelsProblem } from "./disk.js";
@@ -26,24 +27,11 @@ function modelRow(s: Screen, m: VoiceModel): HTMLElement {
   ]);
 }
 
-function creditLines(m: VoiceModel): string[] {
-  const voices = m.voices ?? [];
-  const credited = new Map<string, string[]>();
-  for (const v of voices) {
-    if (v.credit === undefined) continue;
-    const words = `${v.credit.replace(/\.$/, "")} (${v.license})`;
-    credited.set(words, [...(credited.get(words) ?? []), v.label]);
-  }
-  const lines = [...credited].map(([words, labels]) => `${labels.length === voices.length ? m.label : labels.join("; ")}: ${words}`);
-  if (lines.some((l) => l.startsWith(`${m.label}: `))) return lines;
-  return [`${m.label}: ${m.credit === undefined ? `licence ${m.license}` : `${m.credit} (${m.license})`}`, ...lines];
-}
-
 export function getVoice(s: Screen): (Node | null)[] {
   const { library: stage, find, mine } = s.ui;
   const languages = tableLanguages(s.voice);
   const all = s.view.catalog.voiceModels.filter((m) => m.stage === stage && m.sizeMb > 0);
-  const fits = all.filter((m) => hasWords(wordsOf(m), find.trim()) && (!mine || languages.every((l) => m.languages.includes(l))));
+  const fits = all.filter((m) => !isRetired(m.id)).filter((m) => hasWords(wordsOf(m), find.trim()) && (!mine || languages.every((l) => m.languages.includes(l))));
   const tabs = segments("Which models", [{ value: "stt", label: "Listening" }, { value: "tts", label: "Speaking" }] as const, (v) => s.set({ library: v }), "voice-library");
   tabs.show(stage);
   const search = textField({ value: find, type: "search", name: "voice-search", placeholder: FIND[stage], label: FIND[stage], attrs: { autocomplete: "off", spellcheck: "false" }, onInput: (v) => s.set({ find: v }) });
@@ -64,6 +52,5 @@ export function getVoice(s: Screen): (Node | null)[] {
         ? h("p", { className: "hint", attrs: { "data-note": "none", role: "status" }, text: "No model fits. Try another word." })
         : h("ul", { className: "v-models" }, fits.map((m) => modelRow(s, m))),
     ])),
-    block("Licences and credits", [h("ul", { className: "v-credits" }, all.flatMap(creditLines).map((text) => h("li", { text })))]),
   ];
 }

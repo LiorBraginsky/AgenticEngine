@@ -209,6 +209,7 @@ async function downloadRoute(req: Request, deps: SettingsHttpDeps): Promise<Resp
   if (typeof model !== "string" || !lib.knows(model)) {
     return Response.json({ error: "unknown_model", detail: "unknown voice model" }, { status: 400 });
   }
+  if (!lib.isOffered(model)) return Response.json({ error: "not_offered", detail: "Engine no longer offers this voice. Pick another one." }, { status: 409 });
   const asked = lib.request(model);
   if (deps.retryVoice?.(model) !== true && !asked) {
     return Response.json({ error: "downloads_off", detail: "downloads are not available on this platform" }, { status: 409 });
@@ -305,8 +306,9 @@ function keepDaemonOwned(body: unknown, current: EngineSettings): unknown {
   const p = (body as Record<string, unknown>)["proactivity"];
   if (p !== undefined && (p === null || typeof p !== "object" || Array.isArray(p))) return body;
   const limits = (body as Record<string, unknown>)["limits"];
+  const tasks = (body as Record<string, unknown>)["tasks"];
   const told = limits === null || typeof limits !== "object" ? {} : { limits: { ...limits, told: current.limits?.told } };
-  return { ...body, ...told, planConsent: current.planConsent, tasks: current.tasks, proactivity: { ...(p ?? {}), ...own } };
+  return { ...body, ...told, planConsent: current.planConsent, tasks: tasks === null || typeof tasks !== "object" ? current.tasks : { ...current.tasks, thinking: (tasks as Record<string, unknown>)["thinking"] }, proactivity: { ...(p ?? {}), ...own } };
 }
 
 function keysFor(s: EngineSettings): { name: ApiKeyName; label: string; provider: string; setCommand: string }[] {

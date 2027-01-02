@@ -391,11 +391,11 @@ export async function f16ModelChange(run: Run, ctx: FlowCtx): Promise<void> {
     ctx.check("before: the brain is scripted-brain", true);
     const s = await h.engine.open("settings", "settings.html");
     await s.getByText("Engine connected").waitFor();
-    await tab(s, "General");
-    await s.locator('[data-setting="advanced"]').getByRole("button").click();
-    const model = s.locator('[data-role="brain"] input[name="model-brain"]');
-    await model.fill("scripted-brain-two");
-    await model.press("Tab");
+    await tab(s, "Models");
+    await s.locator('[data-setting="services"] [data-item$="scripted"]').click();
+    await s.locator('input[name="server-model"]').fill("scripted-brain-two");
+    await s.locator('button[name="add-server-model"]').click();
+    await s.locator(".mm-row", { hasText: "scripted-brain-two" }).click();
     await until("the new brain saved", () => ((settingsOf(h.engine).models as { brain?: string } | undefined)?.brain?.endsWith(":scripted-brain-two@scripted") === true ? true : undefined), 10_000);
     await ctx.shot(s, "1-settings-brain-changed");
     const view = await engineApi<{ status: { restartRequired: boolean } }>(h.engine, "GET", "/settings");

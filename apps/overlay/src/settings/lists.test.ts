@@ -4,6 +4,7 @@ import type { SettingsApiDeps } from "./api.js";
 import { createSettingsController } from "./controller.js";
 import { revisioned, sampleView } from "./fixtures.test-util.js";
 import { REPLY_LANGUAGE_NOTE } from "./voice/answers.js";
+import { serverPages } from "./server-card.test-util.js";
 import { voiceLive } from "./voice/voice-page.test-util.js";
 
 let root: HTMLElement | undefined;
@@ -20,7 +21,7 @@ async function open(view = sampleView()) {
   document.body.appendChild(root);
   const voice = voiceLive(api);
   close = () => voice.destroy();
-  const c = createSettingsController({ api, voice, root, timers: { set: () => 0, clear: () => undefined } });
+  const c = createSettingsController({ api, voice, root, timers: { set: () => 0, clear: () => undefined }, models: serverPages(() => c.draft()) });
   await c.load();
   return { c, root, puts: engine.puts };
 }

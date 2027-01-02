@@ -129,7 +129,7 @@ test("local: lists pulled models; using one points every role at it and turns th
   expect(put.agent).toBe("llm");
   expect(put.models).toEqual({ brain: "openai-compat:qwen3:8b@ollama", fast: "openai-compat:qwen3:8b@ollama", memory: null });
   expect(put.voice).toEqual(sampleView().settings.voice);
-  expect(host.querySelector('[data-note="done"]')?.textContent).toBe("✓ Engine thinks with On this Mac: qwen3:8b.");
+  expect(host.querySelector('[data-note="done"]')?.textContent).toBe("✓ Engine thinks with qwen3:8b on this Mac.");
   expect(host.querySelector('[data-note="live"]')?.textContent).toBe("In use now, no restart needed.");
   expect(host.textContent).not.toContain("quit it");
   expect(done).toEqual([{ choice: "local", brain: "openai-compat:qwen3:8b@ollama", restartRequired: false }]);
@@ -711,7 +711,7 @@ test("remote server: after the key, its tool models are offered, suggested first
   const e = remoteEngine(remoteList);
   await keyFor(e);
   expect(e.reqs.some((r) => r.path === "/settings/remote-models?endpoint=router")).toBe(true);
-  expect([...host.querySelectorAll(".ml-group")].map((g) => g.textContent)).toEqual(["Suggested", "All models · 1"]);
+  expect([...host.querySelectorAll(".ml-group")].map((g) => g.textContent)).toEqual([]);
   expect(rows()).toEqual(["lab/big", "lab/small", "other/free-one"]);
   expect(host.querySelector('[name="remote-tools"]')!.closest<HTMLElement>(".check")!.hidden).toBe(true);
   setup!.submit();

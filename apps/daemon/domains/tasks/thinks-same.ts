@@ -2,6 +2,10 @@ import { background } from "@agentic/kernel";
 import type { ModelClient, ThinkingChoice } from "../models/index.js";
 
 const ASK_AGAIN_MS = 60_000;
+const ANSWER_MS = 2_000;
+
+export const alwaysSame = async (client: Pick<ModelClient, "thinkingChoice"> | undefined): Promise<boolean> =>
+  client !== undefined && ((await client.thinkingChoice?.(AbortSignal.timeout(ANSWER_MS))) ?? "always_same") === "always_same";
 
 export function createThinksSame(client: (ref: string) => Pick<ModelClient, "thinkingChoice"> | undefined, now: () => number): (ref: string) => boolean {
   const heard = new Map<string, { choice: ThinkingChoice; askedAt: number }>();

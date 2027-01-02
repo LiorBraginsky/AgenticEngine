@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { TaskFailure } from "@agentic/contracts";
+import type { TaskFailure, ThinkingLevel } from "@agentic/contracts";
 import type { Database } from "@agentic/kernel";
 import { INTERRUPTED, type Gate, type Prepare, type Prepared } from "./gate.js";
 import { readAnswerNote, writeAnswerNote, type ModelAnswer } from "./model-answer.js";
@@ -23,6 +23,7 @@ export interface NewTask {
   brief: string;
   folder?: string;
   modelRef?: string;
+  thinking?: ThinkingLevel;
   urls: string[];
   asksFirst: boolean;
 }
@@ -44,11 +45,11 @@ export class RunLog {
     return (this.db.query("SELECT id FROM tasks WHERE status = 'working' ORDER BY created_at, id").all() as { id: string }[]).map((r) => r.id);
   }
 
-  create({ threadId, title, brief, folder, modelRef, urls, asksFirst }: NewTask, now: number): Task {
+  create({ threadId, title, brief, folder, modelRef, thinking, urls, asksFirst }: NewTask, now: number): Task {
     const text = folder === undefined ? brief : `${brief}\n\nFolder: ${folder}`;
     return this.db
       .transaction(() => {
-        const { id } = this.store.create({ threadId, title, ...(modelRef === undefined ? {} : { modelRef }) }, { text, urls }, now, asksFirst ? "queued" : "done");
+        const { id } = this.store.create({ threadId, title, ...(modelRef === undefined ? {} : { modelRef }), ...(thinking === undefined ? {} : { thinking }) }, { text, urls }, now, asksFirst ? "queued" : "done");
         if (asksFirst) this.gate.start(id, 1, afterOutsideText("task", brief, folder ?? null), now);
         return this.store.task(id)!;
       })
@@ -179,6 +180,12 @@ export class RunLog {
         .run(modelRef, now, taskId);
       this.renewCard(taskId, modelRef);
     }).immediate();
+  }
+
+  think(taskId: string, thinking: ThinkingLevel): boolean {
+    return this.db
+      .query("UPDATE tasks SET thinking = ? WHERE id = ? AND NOT EXISTS (SELECT 1 FROM task_steps WHERE task_id = tasks.id AND n = 1 AND answer = 'deny')")
+      .run(thinking, taskId).changes > 0;
   }
 
   private renewCard(taskId: string, modelRef: string | null): void {

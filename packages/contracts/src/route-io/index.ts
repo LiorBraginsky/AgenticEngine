@@ -79,6 +79,7 @@ import {
   TaskViewReply,
   type TaskAnswerRequest,
   type TaskContinueRequest,
+  type TaskThinkingRequest,
   type TaskMessageRequest,
   TaskModeReply,
   type TaskModeRequest,
@@ -180,6 +181,7 @@ export interface RouteTypes {
   "tasks.answer": { request: TaskAnswerRequest; reply: TaskReply };
   "tasks.stop": { request: EmptyRequest; reply: TaskReply };
   "tasks.continue": { request: TaskContinueRequest; reply: TaskReply };
+  "tasks.thinking": { request: TaskThinkingRequest; reply: TaskReply };
   "tasks.message": { request: TaskMessageRequest; reply: TaskReply };
   "tasks.open-file": { request: EmptyRequest; reply: TaskReply };
 }
@@ -271,6 +273,7 @@ export const ROUTE_IO = Object.freeze({
   "tasks.answer": tasks({ 200: TaskReply }),
   "tasks.stop": tasks({ 200: TaskReply }),
   "tasks.continue": tasks({ 200: TaskReply }),
+  "tasks.thinking": tasks({ 200: TaskReply }),
   "tasks.message": tasks({ 200: TaskReply }),
   "tasks.open-file": tasks({ 200: TaskReply }),
 } as const satisfies Record<HttpRouteId, RouteIo>);

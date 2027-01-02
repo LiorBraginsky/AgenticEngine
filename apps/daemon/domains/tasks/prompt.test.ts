@@ -70,6 +70,42 @@ describe("what the model is sent", () => {
     expect(all(sent!.messages)).toContain("written");
   });
 
+  describe("the model's own thoughts", () => {
+    const thought = (text: string) => [{ text, afterChars: 0, afterCalls: 0, replay: { vendor: { sig: "s" } } }];
+    const first = (sent: ReturnType<typeof build>) => sent!.messages.find((m) => m.role === "assistant");
+    const bare = (sent: ReturnType<typeof build>) => sent!.messages.map((m) => (m.role === "assistant" ? { ...m, thoughts: undefined } : m));
+
+    test("go back with the step they belong to, but not to another model", () => {
+      const thoughts = new Map([[2, thought("why")]]);
+      expect(first(build(work(1, 10), { thoughts }))).toMatchObject({ thoughts: thought("why") });
+      expect(all(build(work(1, 10), { modelRef: "v:other", thoughts })!.messages)).not.toContain("why");
+    });
+
+    test("are let go in batches, so most calls keep the beginning of the call before them", () => {
+      const thoughts = new Map(Array.from({ length: 40 }, (_, i) => [2 * i + 2, thought(`t${i}-${"y".repeat(600)}`)] as const));
+      let same = 0;
+      let before: ModelMessage[] = [];
+      for (let units = 1; units <= 40; units++) {
+        const { messages } = build(work(units, 50), { thoughts })!;
+        if (JSON.stringify(messages.slice(0, before.length)) === JSON.stringify(before)) same++;
+        before = messages;
+      }
+      expect(all(before)).not.toContain("t0-");
+      expect(same).toBeGreaterThanOrEqual(30);
+    });
+
+    test.each([
+      ["the oldest go first, down to half the room", [2_800, 2_800, 2_800, 2_800], ["t8-"]],
+      ["one that is too large stays out with everything older", [10, 10, 10, 11_000], []],
+      ["a large newest one pushes out only older ones", [3_000, 3_000, 3_000, 8_000], ["t8-"]],
+    ] as [string, number[], string[]][])("take only the room that is left and never hide a step: %s", (_name, sizes, sentBack) => {
+      const thoughts = new Map(sizes.map((size, i) => [2 * i + 2, thought(`t${2 * i + 2}-${"y".repeat(size)}`)] as const));
+      const sent = build(work(4, 10), { thoughts });
+      expect([...all(sent!.messages).matchAll(/t\d-/g)].map(String)).toEqual(sentBack);
+      expect(bare(sent)).toEqual(bare(build(work(4, 10))));
+    });
+  });
+
   test("a message the person did not let through is not sent", () => {
     expect(build([user(1, "b"), { ...user(2, "from a page"), answer: "deny" }])!.messages).toEqual([{ role: "user", content: "b" }]);
   });

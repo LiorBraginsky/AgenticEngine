@@ -1,4 +1,4 @@
-import type { ModelMessage } from "../models/index.js";
+import type { ModelMessage, ModelThought } from "../models/index.js";
 import { parseJson, readAnswerNote, type AnswerProblem } from "./model-answer.js";
 import type { TaskStep } from "./store.js";
 import { readStepText } from "./texts.js";
@@ -16,11 +16,14 @@ const PROBLEM_NOTES: Record<AnswerProblem, string> = {
 
 type Shown = "full" | "pointer" | "dropped";
 
+export type Thoughts = ReadonlyMap<number, readonly ModelThought[]>;
+
 export interface PromptInput {
   steps: readonly TaskStep[];
   modelRef: string;
   budgetChars: number;
   fixedChars: number;
+  thoughts?: Thoughts;
 }
 
 export interface TaskPrompt {
@@ -55,21 +58,29 @@ export function buildPrompt(input: PromptInput): TaskPrompt | undefined {
   let hidden = 0;
   let dropped = 0;
   let unitStart = 0;
+  const kept = new KeptThoughts();
   for (const [i, step] of steps.entries()) {
     if (step.kind !== "tool") unitStart = i;
+    const own = step.kind === "model" && step.modelRef === input.modelRef ? input.thoughts?.get(step.n) : undefined;
+    if (own) kept.add(step.n, own);
     chars += cost(step, "full");
-    if (chars <= budgetChars) continue;
-    for (; chars > target && hidden < i; hidden++) chars += cost(steps[hidden]!, "pointer") - cost(steps[hidden]!, "full");
-    while (chars > target && dropped < unitStart) {
-      do {
-        chars += cost(steps[dropped]!, "dropped") - cost(steps[dropped]!, dropped < hidden ? "pointer" : "full");
-        dropped++;
-      } while (steps[dropped]?.kind === "tool" && dropped < unitStart);
+    if (chars > budgetChars) {
+      for (; chars > target && hidden < i; hidden++) {
+        chars += cost(steps[hidden]!, "pointer") - cost(steps[hidden]!, "full");
+        kept.drop(steps[hidden]!.n);
+      }
+      while (chars > target && dropped < unitStart) {
+        do {
+          chars += cost(steps[dropped]!, "dropped") - cost(steps[dropped]!, dropped < hidden ? "pointer" : "full");
+          dropped++;
+        } while (steps[dropped]?.kind === "tool" && dropped < unitStart);
+      }
     }
+    kept.fit(budgetChars - chars);
   }
   if (chars > budgetChars) return undefined;
   const shown = (i: number): Shown => (i < dropped ? "dropped" : i < hidden ? "pointer" : "full");
-  return { messages: render(steps, input.modelRef, shown, limit), chars };
+  return { messages: render(steps, input.modelRef, shown, limit, kept.byStep), chars };
 }
 
 const argsOf = (step: TaskStep, limit: number): string => ((step.input ?? "").length > limit ? pointer(step.n) : (step.input ?? ""));
@@ -78,7 +89,32 @@ const resultOf = (step: TaskStep): string => readStepText(step.output)?.text ?? 
 
 const textOf = (step: TaskStep): string => readStepText(step.input)?.text ?? "";
 
-function render(steps: readonly TaskStep[], modelRef: string, shown: (i: number) => Shown, limit: number): ModelMessage[] {
+const thoughtChars = (thoughts: readonly ModelThought[]): number => thoughts.reduce((sum, t) => sum + t.text.length + (t.replay ? JSON.stringify(t.replay).length : 0), 0);
+
+class KeptThoughts {
+  readonly byStep = new Map<number, readonly ModelThought[]>();
+  private chars = 0;
+
+  add(step: number, thoughts: readonly ModelThought[]): void {
+    this.byStep.set(step, thoughts);
+    this.chars += thoughtChars(thoughts);
+  }
+
+  drop(step: number): void {
+    this.chars -= thoughtChars(this.byStep.get(step) ?? []);
+    this.byStep.delete(step);
+  }
+
+  fit(room: number): void {
+    if (this.chars <= room) return;
+    for (const step of [...this.byStep.keys()]) {
+      if (this.chars <= room / 2 || (this.byStep.size === 1 && this.chars <= room)) return;
+      this.drop(step);
+    }
+  }
+}
+
+function render(steps: readonly TaskStep[], modelRef: string, shown: (i: number) => Shown, limit: number, thoughts: Thoughts): ModelMessage[] {
   const messages: ModelMessage[] = [];
   const say = (content: string): void => void messages.push({ role: "user", content });
   let saidDropped = false;
@@ -90,7 +126,7 @@ function render(steps: readonly TaskStep[], modelRef: string, shown: (i: number)
       saidDropped = true;
     } else if (step.kind === "model") {
       const tools = toolsAfter(steps, i).map((t, k) => ({ step: t, full: shown(i + 1 + k) === "full" }));
-      messages.push(...unit(step, tools, step.modelRef === modelRef, limit));
+      messages.push(...unit(step, tools, step.modelRef === modelRef, limit, thoughts.get(step.n)));
     }
   }
   return messages;
@@ -101,7 +137,7 @@ function toolsAfter(steps: readonly TaskStep[], model: number): TaskStep[] {
   return steps.slice(model + 1, end === -1 ? undefined : end);
 }
 
-function unit(model: TaskStep, tools: { step: TaskStep; full: boolean }[], own: boolean, limit: number): ModelMessage[] {
+function unit(model: TaskStep, tools: { step: TaskStep; full: boolean }[], own: boolean, limit: number, thoughts?: readonly ModelThought[]): ModelMessage[] {
   const content = model.output ?? "";
   const { problem, replay } = readAnswerNote(model.input);
   const result = (t: { step: TaskStep; full: boolean }): string => (t.full ? capResult(resultOf(t.step), limit, t.step.n) : pointer(t.step.n));
@@ -111,6 +147,7 @@ function unit(model: TaskStep, tools: { step: TaskStep; full: boolean }[], own: 
     messages.push({
       role: "assistant",
       content,
+      ...(thoughts ? { thoughts } : {}),
       toolCalls: tools.map((t, k) => ({
         id: idOf(t.step),
         name: t.step.name ?? "",

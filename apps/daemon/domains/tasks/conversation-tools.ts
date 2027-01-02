@@ -158,8 +158,9 @@ export interface ConversationToolsDeps {
 }
 
 const shortId = (task: Task): string => task.id.slice(0, SHORT_ID);
-const reply = (body: Record<string, unknown>, summary?: string): EngineToolResult => ({ content: JSON.stringify(body), ...(summary === undefined ? {} : { summary }) });
-const fail = (error: string): EngineToolResult => reply({ ok: false, error });
+type Answer = Omit<EngineToolResult, "summary"> & { summary?: string };
+const reply = (body: Record<string, unknown>, summary?: string): Answer => ({ content: JSON.stringify(body), ...(summary === undefined ? {} : { summary }) });
+const fail = (error: string): Answer => reply({ ok: false, error });
 const afterOutsideText = (turn: EngineToolTurn): boolean => turn.untrustedSeen || turn.onlyOwnWords !== true;
 
 export class ConversationTools implements EngineToolPort {
@@ -182,6 +183,7 @@ export class ConversationTools implements EngineToolPort {
   }
 
   async call(name: string, input: unknown, turn: EngineToolTurn): Promise<EngineToolResult> {
+    const tried = TRIED[name] ?? "Tried to use a task";
     try {
       const result =
         name === START ? await this.start(input, turn)
@@ -191,10 +193,10 @@ export class ConversationTools implements EngineToolPort {
         : name === FIND ? this.look(input)
         : fail("unknown tool");
       turn.used.add(name);
-      return { summary: TRIED[name], ...result };
+      return { summary: tried, ...result };
     } catch (err) {
       console.error("[tasks] a conversation tool failed:", err instanceof Error ? err.name : "non-Error thrown");
-      return { summary: TRIED[name], ...fail("internal error") };
+      return { summary: tried, ...fail("internal error") };
     }
   }
 
@@ -214,7 +216,7 @@ export class ConversationTools implements EngineToolPort {
     ].join("\n\n");
   }
 
-  private async start(input: unknown, turn: EngineToolTurn): Promise<EngineToolResult> {
+  private async start(input: unknown, turn: EngineToolTurn): Promise<Answer> {
     const asked = StartInput.safeParse(input);
     if (!asked.success) return fail(`Give a title of at most ${TITLE_CHARS_MAX} characters, a brief of at most ${TASK_MESSAGE_MAX_CHARS} and a model name of at most ${MODEL_CHARS_MAX}.`);
     const named = asked.data.model ? await namedModel(this.deps.named, asked.data.model) : undefined;
@@ -254,7 +256,7 @@ export class ConversationTools implements EngineToolPort {
     return why === undefined ? { ref, picked } : `Not started. The AI of this conversation does no background tasks, and the one that may do them is not ready. ${why} Tell the user.`;
   }
 
-  private message(input: unknown, turn: EngineToolTurn): EngineToolResult {
+  private message(input: unknown, turn: EngineToolTurn): Answer {
     const asked = MessageInput.safeParse(input);
     if (!asked.success) return fail(`Give the task and a text of at most ${TASK_MESSAGE_MAX_CHARS} characters.`);
     const matches = this.toChange(asked.data.task);
@@ -274,7 +276,7 @@ export class ConversationTools implements EngineToolPort {
     return reply({ ok: true, task: shortId(task), ...(needsCard ? { note: "The message waits for the user's answer on a card." } : {}) }, "Wrote to a task");
   }
 
-  private stop(input: unknown): EngineToolResult {
+  private stop(input: unknown): Answer {
     const asked = TaskInput.safeParse(input);
     const matches = asked.success ? this.toChange(asked.data.task) : [];
     const [task] = matches;
@@ -283,7 +285,7 @@ export class ConversationTools implements EngineToolPort {
     return this.deps.runner.stop(task.id) ? reply({ ok: true, task: shortId(task) }, "Stopped a task") : fail(`This task is not running: ${this.stateOf(task)}.`);
   }
 
-  private read(input: unknown): EngineToolResult {
+  private read(input: unknown): Answer {
     const named = TaskInput.safeParse(input);
     const [task, ...others] = named.success ? this.find(named.data.task) : [];
     if (task === undefined) return this.unknown();
@@ -295,7 +297,7 @@ export class ConversationTools implements EngineToolPort {
     };
   }
 
-  private look(input: unknown): EngineToolResult {
+  private look(input: unknown): Answer {
     const asked = FindInput.safeParse(input ?? {});
     if (!asked.success) return fail(`Give \`query\` of at most ${QUERY_CHARS_MAX} characters, \`state\` as one of ${TASK_STATUSES.join(", ")}, a whole number from 0 as \`skip\`, or nothing.`);
     return { untrusted: true, ...reply(this.deps.lookUp.find(asked.data, (t) => this.brief(t)), "Looked through tasks") };
@@ -328,12 +330,12 @@ export class ConversationTools implements EngineToolPort {
     return found.flatMap((t) => this.deps.store.task(t.id) ?? []);
   }
 
-  private several(matches: readonly Task[]): EngineToolResult {
+  private several(matches: readonly Task[]): Answer {
     const tasks = matches.slice(0, RECENT_MAX).map((t) => ({ task: shortId(t), title: t.title, state: this.stateOf(t), started: new Date(t.createdAt).toString() }));
     return reply({ ok: false, error: "Several tasks have this title. Nothing was changed. Use the id of the one the user means; if that is not clear, ask the user.", tasks });
   }
 
-  private unknown(): EngineToolResult {
+  private unknown(): Answer {
     const recent = this.deps.store.tasks(TASK_STATUSES, RECENT_MAX).map((t) => ({ task: shortId(t), title: t.title, state: this.stateOf(t) }));
     return reply({ ok: false, error: "There is no such task.", recent });
   }

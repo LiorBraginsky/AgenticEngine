@@ -54,7 +54,7 @@ test("only a remote model that can use tools and is spoken to is asked for a few
   const port: EngineToolPort = {
     tools: () => [{ name: "look", description: "d", inputSchema: { type: "object" } }],
     handles: (n) => n === "look",
-    call: async () => ({ content: "{}" }),
+    call: async () => ({ content: "{}", summary: "Did it" }),
   };
   const asked = "one spoken sentence of two to five words";
   expect(await systemFor("m", { input: async () => "voice" }, "user", port)).toContain(asked);
@@ -91,6 +91,6 @@ test("with voice off or no listening model on disk the model is told so, and wit
 });
 
 test("adding a language is one of the calls made with no words before", async () => {
-  const port: EngineToolPort = { tools: () => [{ name: "look", description: "d", inputSchema: { type: "object" } }], handles: () => true, call: async () => ({ content: "{}" }) };
+  const port: EngineToolPort = { tools: () => [{ name: "look", description: "d", inputSchema: { type: "object" } }], handles: () => true, call: async () => ({ content: "{}", summary: "Did it" }) };
   expect(await systemFor("m", { input: async () => "voice" }, "user", port)).toMatch(/adding a language[^.]*are the exception: call those with no words before/);
 });

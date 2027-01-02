@@ -307,7 +307,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
       const request = new TurnRequest({ systemText: systemPromptText, fixedSystemChars: fixedSystemText.length, lastingSystemChars: lastingSystemText.length, conversation: past, asked: ahead.question, offered, memoryTools, engineTools }, historyBudget);
       let replyText = "";
       const record = new TurnRecord(turnCtx?.ordinalMap ?? new Map(), connectorTurn);
-      if (settled && settled.kind !== "declined") record.noteApproved(settled.approval.connectorName, settled.approval.toolName, settled.kind === "ran");
+      if (settled && settled.kind !== "declined") record.noteApproved(settled.approval, settled.kind === "ran" && settled.toolFailed !== true);
       let requestTools = true;
       const checkClaim = inbound.trigger === "user" && settled === undefined ? claimCheck(model) : undefined;
       let claimHeard = false;
@@ -488,7 +488,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
             if (enginePort?.handles(tu.name) && engineTools.some((t) => t.name === tu.name)) {
               const r = await unlessAborted(enginePort.call(tu.name, tu.input, engineTurn), phraseWentOn.signal);
               if (r.untrusted) sawOutsideText();
-              results.push({ callId: tu.id, name: tu.name, content: r.content, ...(r.summary === undefined ? {} : { summary: r.summary }) });
+              results.push({ callId: tu.id, name: tu.name, content: r.content, summary: r.summary });
               continue;
             }
             if (!port || !turnCtx) {

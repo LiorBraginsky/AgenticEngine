@@ -32,7 +32,7 @@ function remindPort() {
     handles: (n) => n === "remind",
     call: async (_name, input) => {
       calls.push(input);
-      return { content: '{"ok":true}' };
+      return { content: '{"ok":true}', summary: "Did it" };
     },
   };
   return { port, calls };
@@ -162,7 +162,7 @@ test("a tool that only reads starts before the window ends, and its answer is sp
     onlyReads: (n) => n === "look",
     call: async (name) => {
       calls.push(name);
-      return { content: '{"ok":true}' };
+      return { content: '{"ok":true}', summary: "Did it" };
     },
   };
   const model = scriptedModel([
@@ -185,7 +185,7 @@ test("a tool that only reads starts before the window ends, and its answer is sp
 });
 
 test("the person goes on while a tool that only reads is still at work: the turn ends at once and what it found is dropped", async () => {
-  let find: (r: { content: string; untrusted: boolean }) => void = () => undefined;
+  let find: (r: { content: string; summary: string; untrusted: boolean }) => void = () => undefined;
   const port: EngineToolPort = {
     tools: () => [{ name: "look", description: "d", inputSchema: { type: "object" } }],
     handles: (n) => n === "look",
@@ -210,7 +210,7 @@ test("the person goes on while a tool that only reads is still at work: the turn
   await settle();
   g.decide(false);
   const r = await done;
-  find({ content: "late", untrusted: true });
+  find({ content: "late", summary: "Did it", untrusted: true });
   await settle();
   expect(asked).toBe(1);
   expect(r.nextState.messages).toStrictEqual(PRIOR);

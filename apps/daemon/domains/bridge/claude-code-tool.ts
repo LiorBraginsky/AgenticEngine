@@ -189,7 +189,7 @@ export class ClaudeCodeTool implements EngineToolPort {
       const found = await this.projects.find(parsed.data.project);
       const refusedSince = this.refused(turn);
       if (refusedSince) return refusedSince;
-      if (!found.ok) return { content: JSON.stringify({ ok: false, error: found.error, candidates: found.candidates }), untrusted: found.candidates.length > 0 };
+      if (!found.ok) return { content: JSON.stringify({ ok: false, error: found.error, candidates: found.candidates }), summary: TRIED, untrusted: found.candidates.length > 0 };
       project = found.project;
     } else project = this.projects.current();
     if (!project) return fail("No project chosen yet. Call projects_list and ask the user which project.");
@@ -221,6 +221,7 @@ export class ClaudeCodeTool implements EngineToolPort {
           "Claude Code is working on it now. Tell the user briefly that you handed it to Claude Code; do not guess the result." +
           (voiceOff ? " Voice is off: Claude Code's permission questions will be declined, and its report waits until the user asks you." : ""),
       }),
+      summary: "Gave Claude Code a task",
     };
   }
 
@@ -258,6 +259,7 @@ export class ClaudeCodeTool implements EngineToolPort {
         folder: current?.path ? basename(current.path) : undefined,
         ...(others.length ? { others } : {}),
       }),
+      summary: "Looked at Claude Code's work",
       untrusted,
     };
   }
@@ -332,8 +334,10 @@ export class ClaudeCodeTool implements EngineToolPort {
   }
 }
 
+const TRIED = "Tried to give Claude Code a task";
+
 function fail(message: string): EngineToolResult {
-  return { content: JSON.stringify({ ok: false, error: message }) };
+  return { content: JSON.stringify({ ok: false, error: message }), summary: TRIED };
 }
 
 export function summaryPrompt(lang: SpokenLang): string {

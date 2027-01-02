@@ -20,7 +20,7 @@ export interface EngineToolTurn {
 export interface EngineToolResult {
   content: string;
   untrusted?: boolean;
-  summary?: string;
+  summary: string;
 }
 
 export interface EngineToolPort {

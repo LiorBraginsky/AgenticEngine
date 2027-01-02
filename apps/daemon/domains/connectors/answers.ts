@@ -1,6 +1,6 @@
 import { needsButton, type PendingApproval } from "./approvals.js";
 import { CONNECTOR_TURN_BUDGET_MS, type ApprovalGatePort, type ApprovedCallOutcome } from "./connector-plane.js";
-import { capUtf8, wrapConnectorResult, wrapResultText } from "./results.js";
+import { capUtf8, resultText, wrapConnectorResult, wrapResultText } from "./results.js";
 import { CALL_TIMEOUT_MS, shortReason, withTimeout } from "./manager.js";
 
 export type YesOrNo = "yes" | "no" | "unclear";
@@ -10,6 +10,7 @@ export interface AnsweredApproval {
   kind: "ran" | "failed" | "declined";
   approval: PendingApproval;
   note: string;
+  toolFailed?: true;
 }
 
 export interface OpenApproval {
@@ -39,6 +40,7 @@ export function answerOf(approval: PendingApproval, outcome: ApprovedCallOutcome
   return {
     kind: "ran",
     approval,
+    ...(approval.kind !== "turn_on" && resultText(outcome.result).isError ? { toolFailed: true as const } : {}),
     note: JSON.stringify({
       ...what,
       ...(approval.kind === "turn_on" ? {} : { arguments: approval.arguments }),

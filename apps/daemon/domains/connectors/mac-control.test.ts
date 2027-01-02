@@ -661,3 +661,11 @@ test("Stop closes a card that asks to send, so a later yes sends nothing", async
   expect(await resolveSpokenApproval(manager.approvals, "t", "yes", yes)).toBeUndefined();
   expect(calls()).toEqual(["look_final"]);
 });
+
+test("every action on the Mac that the model can call has its own words for History", async () => {
+  const turn = await ConnectorTurn.open(manager, { threadId: "words" });
+  const names = turn.tools.map((t) => t.name).filter((n) => turn.describe(n) !== undefined);
+  expect(names.length).toBeGreaterThan(8);
+  expect(names.filter((n) => turn.describe(n)?.did === undefined)).toEqual([]);
+  turn.abandon();
+});

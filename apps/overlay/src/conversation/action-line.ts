@@ -17,6 +17,8 @@ interface Group {
   service?: true;
 }
 
+const UNNAMED = new Set<string | undefined>([undefined, "Used a tool", "Used a read-only tool"]);
+const isNamed = (a: FeedAction): boolean => a.kind === "tool" || !UNNAMED.has(a.summary);
 const isService = (a: FeedAction): boolean => a.kind === "connector" || a.kind === "tool";
 const countOf = (a: FeedAction): number => a.count ?? 1;
 const total = (list: readonly FeedAction[]): number => list.reduce((n, a) => n + countOf(a), 0);
@@ -29,7 +31,7 @@ function serviceGroups(actions: readonly FeedAction[], state: "done" | "waiting"
   for (const a of actions) {
     const st = a.failed === true ? "failed" : a.waiting === true ? "waiting" : "done";
     if (!isService(a) || st !== state) continue;
-    const key = `${a.kind}\u0000${a.place ?? ""}\u0000${a.kind === "tool" && state === "done" ? a.summary ?? "" : ""}`;
+    const key = `${a.kind}\u0000${a.place ?? ""}\u0000${isNamed(a) && state === "done" ? a.summary ?? "" : ""}`;
     byPlace.set(key, [...(byPlace.get(key) ?? []), a]);
   }
   return [...byPlace.values()].map((list) => {
@@ -39,7 +41,7 @@ function serviceGroups(actions: readonly FeedAction[], state: "done" | "waiting"
     const label =
       state === "failed" ? `Could not use ${place}${times(n)}`
       : state === "waiting" ? `Waiting for approval: ${place}${times(n)}`
-      : list[0]!.kind === "tool" && one !== undefined ? `${one}${times(n)}`
+      : isNamed(list[0]!) && one !== undefined ? `${one}${times(n)}`
       : `Used ${place}${times(n)}`;
     return { verb: label, actions: list, label, service: true as const };
   });
@@ -66,7 +68,7 @@ export function actionSummary(actions: readonly FeedAction[]): string {
 }
 
 const saysItAll = ([a, ...more]: readonly FeedAction[]): boolean =>
-  a !== undefined && more.length === 0 && a.kind === "tool" && a.link === undefined && a.failed !== true && a.waiting !== true;
+  a !== undefined && more.length === 0 && isNamed(a) && a.link === undefined && a.failed !== true && a.waiting !== true;
 
 type UndoState = "busy" | "undone" | "error";
 
@@ -153,7 +155,8 @@ export function createActionLines(deps: ActionLineDeps, redraw: (key: string, fo
   function serviceItem(a: FeedAction): HTMLLIElement {
     const li = document.createElement("li");
     li.className = `feed-act feed-act-service feed-act-${a.kind}${a.failed === true ? " feed-act-failed" : ""}${a.waiting === true ? " feed-act-waiting" : ""}`;
-    const text = `${a.summary ?? "Used a tool"}${times(countOf(a))}`;
+    const state = UNNAMED.has(a.summary) ? "" : a.failed === true ? " (failed)" : a.waiting === true ? " (waiting)" : "";
+    const text = `${a.summary ?? "Used a tool"}${times(countOf(a))}${state}`;
     const link = a.link !== undefined && isHttpUrl(a.link) ? a.link : undefined;
     if (link !== undefined && deps.openLink !== undefined) {
       const b = document.createElement("button");

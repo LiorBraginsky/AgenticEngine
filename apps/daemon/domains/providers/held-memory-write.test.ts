@@ -49,7 +49,7 @@ function spokenTurn(script: ModelEvent[][], opts: { facts?: string[]; text?: str
   const engineToolPort: EngineToolPort = {
     tools: () => [{ name: "remind", description: "d", inputSchema: { type: "object" } }],
     handles: (n) => n === "remind",
-    call: async (_n, input) => (reminders.push(input), { content: '{"ok":true}' }),
+    call: async (_n, input) => (reminders.push(input), { content: '{"ok":true}', summary: "Did it" }),
   };
   let decide: (kept: boolean) => void = () => {};
   const window = new Promise<boolean>((r) => (decide = r));

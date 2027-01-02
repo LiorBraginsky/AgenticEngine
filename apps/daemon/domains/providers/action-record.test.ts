@@ -51,7 +51,7 @@ test("a connector's action without a good answer is not told in the next turn as
     { callId: "1", name: "m__press", content: '{"ok":false,"error":"the Mac connector failed: no answer"}' },
     { callId: "2", name: "m__do_steps", content: '{"ok":false,"steps":[{"tool":"m__type_text","outcome":"done"},{"tool":"m__press_final","outcome":"unknown"}]}' },
   ]);
-  r.noteApproved("Mac", "delete", false);
+  r.noteApproved({ kind: undefined, connectorId: "mac", connectorName: "Mac", toolName: "delete" }, false);
   const dataDir = mkdtempSync(join(tmpdir(), "action-record-"));
   const store = new MemoryStore({ dataDir });
   try {
@@ -112,7 +112,7 @@ test("the reply carries every tool its turn ran, and a later turn shows them in 
   const engineToolPort: EngineToolPort = {
     tools: () => [{ name: "open_project", description: "d", inputSchema: { type: "object" } }],
     handles: (n) => n === "open_project",
-    call: async () => ({ content: '{"ok":false,"error":"no such project"}' }),
+    call: async () => ({ content: '{"ok":false,"error":"no such project"}', summary: "Did it" }),
   };
   const provider = createLlmAgentProvider({ id: "llm", model, engineToolPort });
   const first = await provider.advance(undefined, { type: "session_start", trigger: "user", text: "open my blog", client_session_id: "c" });
@@ -120,7 +120,7 @@ test("the reply carries every tool its turn ran, and a later turn shows them in 
   expect(first.nextState.messages.at(-1)).toEqual({
     role: "assistant",
     content: "Could not open it.",
-    actions: [{ tool: "open_project", outcome: "failed", label: { kind: "tool", place: "Engine", summary: "Used a tool" } }],
+    actions: [{ tool: "open_project", outcome: "failed", label: { kind: "tool", place: "Engine", summary: "Did it" } }],
   });
   await provider.advance(first.nextState, { type: "session_start", trigger: "user", text: "did it open?", client_session_id: "c" });
   expect(requests[2]!.system).toContain('- Your reply "Could not open it.": open_project (failed, nothing changed)');

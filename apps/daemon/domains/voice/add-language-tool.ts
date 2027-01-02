@@ -91,7 +91,7 @@ function whoAsked(lang: SpokenLang, { untrustedSeen, outsideBefore, said = "" }:
 }
 
 function told(asked: LanguageAsked): EngineToolResult {
-  if (asked === "already") return result({ ok: true, note: "This language was already added. Just say so, in a few words." });
+  if (asked === "already") return result({ ok: true, note: "This language was already added. Just say so, in a few words." }, "Looked at the languages");
   return result({
     ok: false,
     status: "needs_approval",
@@ -101,6 +101,6 @@ function told(asked: LanguageAsked): EngineToolResult {
 
 const refused = (error: string): EngineToolResult => result({ ok: false, error }, "Could not ask to add a language");
 
-function result(content: { ok: true; note: string } | { ok: false; status: "needs_approval"; note: string } | { ok: false; error: string }, summary?: string): EngineToolResult {
-  return { content: JSON.stringify(content), ...(summary === undefined ? {} : { summary }) };
+function result(content: { ok: true; note: string } | { ok: false; status: "needs_approval"; note: string } | { ok: false; error: string }, summary: string): EngineToolResult {
+  return { content: JSON.stringify(content), summary };
 }

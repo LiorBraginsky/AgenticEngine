@@ -4,6 +4,7 @@ export type { AskedFor, UserWords } from "./asked.js";
 export type { AboutToSend } from "./texts.js";
 export { APPROVAL_CARD_HTML, approvalCardApp } from "./approval-card.js";
 export { PendingApprovals } from "./approvals.js";
+export type { PendingApproval } from "./approvals.js";
 export {
   CONNECTOR_CALLS_MAX_PER_TURN,
   CONNECTOR_TURN_BUDGET_MS,
@@ -27,3 +28,4 @@ export { TaskConnectors } from "./task-connectors.js";
 export type { TaskConnectorCall, TaskConnectorTool } from "./task-connectors.js";
 export { Work } from "./work.js";
 export type { WorkState } from "./work.js";
+export { ENGINE_DID } from "./work-tools.js";

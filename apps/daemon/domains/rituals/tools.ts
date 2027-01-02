@@ -103,7 +103,15 @@ export function parseDue(raw: string): number | undefined {
   return Number.isFinite(t) ? t : undefined;
 }
 
-function fail(error: string): EngineToolResult {
+type Answer = Omit<EngineToolResult, "summary">;
+
+const DID: ReadonlyMap<string, { done: string; not: string }> = new Map([
+  [COMMITMENTS_SAVE, { done: "Saved a commitment", not: "Tried to save a commitment" }],
+  [COMMITMENTS_UPDATE, { done: "Changed a commitment", not: "Tried to change a commitment" }],
+  [RITUALS_SET, { done: "Set up a ritual", not: "Tried to set up a ritual" }],
+]);
+
+function fail(error: string): Answer {
   return { content: JSON.stringify({ ok: false, error }) };
 }
 
@@ -158,23 +166,30 @@ export class RitualTools implements EngineToolPort {
   }
 
   call(name: string, input: unknown, turn: EngineToolTurn): Promise<EngineToolResult> {
+    const { ok, ...answer } = this.answer(name, input, turn);
+    const did = DID.get(name);
+    return Promise.resolve({ ...answer, summary: (ok ? did?.done : did?.not) ?? "Tried to use a ritual" });
+  }
+
+  private answer(name: string, input: unknown, turn: EngineToolTurn): Answer & { ok: boolean } {
     try {
-      if (turn.untrustedSeen) return Promise.resolve(fail(TAINTED));
-      if (turn.used.has(name)) return Promise.resolve(fail(`Refused: ${name} already acted this turn; put everything in one call.`));
+      if (turn.untrustedSeen) return { ...fail(TAINTED), ok: false };
+      if (turn.used.has(name)) return { ...fail(`Refused: ${name} already acted this turn; put everything in one call.`), ok: false };
       const r =
         name === COMMITMENTS_SAVE ? this.save(input, turn)
         : name === COMMITMENTS_UPDATE ? this.update(input)
         : name === RITUALS_SET ? this.setRitual(input)
         : fail("unknown tool");
-      if (r.content.startsWith('{"ok":true')) turn.used.add(name);
-      return Promise.resolve(r);
+      const ok = r.content.startsWith('{"ok":true');
+      if (ok) turn.used.add(name);
+      return { ...r, ok };
     } catch (err) {
       console.error("[rituals] tool failed:", err instanceof Error ? err.name : "non-Error thrown");
-      return Promise.resolve(fail("internal error"));
+      return { ...fail("internal error"), ok: false };
     }
   }
 
-  private save(input: unknown, turn: EngineToolTurn): EngineToolResult {
+  private save(input: unknown, turn: EngineToolTurn): Answer {
     const p = SaveInput.safeParse(input);
     if (!p.success) return fail(`Give 1 to ${SAVE_ITEMS_MAX} items, each with a text of at most ${LIMITS.textMax} characters.`);
     const items = p.data.items.map((item) => ({ ...item, text: inTheirWords(item.text, item.quote, turn) }));
@@ -211,7 +226,7 @@ export class RitualTools implements EngineToolPort {
     return matches.length === 1 ? matches[0] : undefined;
   }
 
-  private update(input: unknown): EngineToolResult {
+  private update(input: unknown): Answer {
     const p = UpdateInput.safeParse(input);
     if (!p.success) return fail("Give the commitment's id and a status or a due time.");
     const c = this.resolve(p.data.id);
@@ -227,7 +242,7 @@ export class RitualTools implements EngineToolPort {
     return { content: JSON.stringify({ ok: true, id: shortId(next), text: next.text, status: next.status, ...(next.dueAt !== null ? { due: formatDue(next.dueAt) } : {}) }) };
   }
 
-  private setRitual(input: unknown): EngineToolResult {
+  private setRitual(input: unknown): Answer {
     const p = SetInput.safeParse(input);
     if (!p.success) return fail(`Give a name; times as HH:MM (at most ${LIMITS.timesPerRitual}); days 0-6.`);
     const now = this.now();

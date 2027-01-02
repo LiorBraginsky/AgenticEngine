@@ -487,9 +487,9 @@ export class ConnectorManager implements ConnectorToolPort {
   async listTools(): Promise<ConnectorToolSet[]> {
     const sets = await this.enabledTools();
     return sets.map(({ record, tools }) => {
-      const wholeWork = entryOf(record, this.catalog)?.whole_work;
+      const { whole_work: wholeWork, did } = entryOf(record, this.catalog) ?? {};
       const known = tools.map((t) => ({ ...t, policy: effectivePolicy(record, t) }));
-      return { connectorId: record.id, connectorName: record.name, connectorInstance: this.store.instanceOf(record.id), tools: wholeWork ? withPlanTool(known) : known, wholeWork };
+      return { connectorId: record.id, connectorName: record.name, connectorInstance: this.store.instanceOf(record.id), tools: wholeWork ? withPlanTool(known) : known, wholeWork, did };
     });
   }
 

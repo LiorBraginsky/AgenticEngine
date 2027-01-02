@@ -50,7 +50,8 @@ main[data-tab="memory"] [data-tab]:not([data-tab="memory"]),
 main[data-tab="permissions"] [data-tab]:not([data-tab="permissions"]),
 main[data-tab="spending"] [data-tab]:not([data-tab="spending"]),
 main[data-tab="limits"] [data-tab]:not([data-tab="limits"]),
-main[data-tab="advanced"] [data-tab]:not([data-tab="advanced"]),
+main[data-tab="activity-log"] [data-tab]:not([data-tab="activity-log"]),
+main[data-tab="licences"] [data-tab]:not([data-tab="licences"]),
 main[data-tab="now"] [data-tab]:not([data-tab="now"]),
 main[data-tab="history"] [data-tab]:not([data-tab="history"]),
 main[data-tab="facts"] [data-tab]:not([data-tab="facts"]),
@@ -60,6 +61,7 @@ main[data-tab="speaks"] [data-tab]:not([data-tab="speaks"]) { display: none !imp
 main[data-tab="get-voice"] [data-tab]:not([data-tab="get-voice"]) { display: none !important; }
 
 .card { background: none; border: 0; padding: 0; margin: 0; }
+.card-stack { display: contents; }
 .card-head { display: flex; align-items: center; justify-content: space-between; gap: var(--ds-space-4); min-height: var(--ds-ctl-h); padding-bottom: 4px; }
 .card-body > .card-head { margin-top: var(--ds-space-7); }
 .card-title { font: 600 var(--ds-text-group)/1.3 var(--ds-font); color: var(--ds-text); margin: 0; }

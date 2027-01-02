@@ -46,7 +46,7 @@ async function openPage(e: Engine, id: string): Promise<Page> {
 }
 
 async function openMac(s: Page): Promise<void> {
-  const mac = s.locator('[data-service="On this Mac"]:visible');
+  const mac = s.locator('[data-service="Local"]:visible');
   await mac.getByText("Downloaded models take").waitFor();
   await mac.click();
   await s.locator('#installed-models-root [data-action="more-think"]').click();
@@ -65,7 +65,7 @@ for (const [name, appearance] of Object.entries(LOOKS)) {
       probe.remove();
       return color;
     });
-    const quiet = { studio: '[data-action="change-key"]', "On this Mac": '.mm-add [data-action="engine-download"]' };
+    const quiet = { studio: '[data-action="change-key"]', "Local": '.mm-add [data-action="engine-download"]' };
     for (const [service, button] of Object.entries(quiet)) {
       await s.locator('#settings-sidebar .ds-side-item[data-id="models"]').click();
       if (service === "studio") {
@@ -87,7 +87,7 @@ test("a button that is only words gets a line under the pointer, on every page a
   const e = (engine = await startFull());
   const s = await openPage(e, "models");
   for (const name of ["Connect a service", "Get more", "Browse all models"]) {
-    if (name === "Get more") await s.locator('[data-service="On this Mac"]:visible').click();
+    if (name === "Get more") await s.locator('[data-service="Local"]:visible').click();
     if (name === "Browse all models") {
       await s.locator('#settings-sidebar .ds-side-item[data-id="models"]').click();
       await openInner(s, "get-models");

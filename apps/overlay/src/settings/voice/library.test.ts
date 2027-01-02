@@ -53,7 +53,7 @@ test("search finds a model by its name and by a language, in English or its own 
   expect([(p.named("voice-search") as HTMLInputElement).value, ids(p).length]).toEqual(["", 5]);
 });
 
-test("notes the catalogue keeps for its makers are not on any page; the licence of every model is", async () => {
+test("notes the catalogue keeps for its makers are not on any page, and the list names no licences", async () => {
   const p = await open({ states: Object.fromEntries(VOICE_MODELS.filter((m) => m.sizeMb > 0).map((m) => [m.id, here(1)])) });
   for (const stage of ["stt", "tts"] as const) {
     await p.pick("voice-library", stage);
@@ -61,9 +61,7 @@ test("notes the catalogue keeps for its makers are not on any page; the licence 
     const notes = models.flatMap(({ note }) => note ?? []);
     expect(notes.length).toBeGreaterThan(0);
     for (const note of notes) expect(p.host.textContent).not.toContain(note);
-    const said = p.library().querySelector(".v-credits")?.textContent;
-    for (const m of models.filter((x) => x.sizeMb > 0)) expect(said).toContain(m.label);
-    for (const m of models.filter((x) => x.sizeMb > 0)) expect(said).toContain(m.license);
+    for (const m of models.filter((x) => x.sizeMb > 0)) expect([m.id, p.library().textContent?.includes(m.label), p.library().textContent?.includes(m.license)]).toEqual([m.id, true, false]);
   }
 });
 

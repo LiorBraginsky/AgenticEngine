@@ -45,7 +45,7 @@ function dropdowns(): HTMLElement {
         { options: [{ value: "same", label: "Same as talking", note: "Claude Sonnet 5.6" }] },
         { name: "My models", options: [
           { value: "haiku", label: "Claude Haiku 5.5", note: "Fast and cheap" },
-          { value: "local", label: "Local (Ollama)", note: "On this Mac, free", aside: "8.1 GB" },
+          { value: "local", label: "Local (Ollama)", note: "Free", aside: "8.1 GB" },
           { value: "off", label: "Claude Opus 5.6", note: "No key yet", disabled: true },
         ] },
       ],
@@ -101,10 +101,10 @@ function servicePage(): HTMLElement {
   const rows = h("div", "", { padding: "20px 32px" });
   const name = tooltip(el("span", "ds-row-label", ["Free tier"]), { about: "the free tier", points: [{ title: "Free tier", text: "The service may read what you send." }, { title: "With billing on", text: "It does not." }] });
   const explained = el("div", "ds-row", [el("span", "ds-row-text", [name, el("span", "ds-row-sub", ["People may read what you send"])])]);
-  rows.append(title, explained, pressRow({ look: "door", title: "Studio", sub: "Thinks", lead: letterMark("Studio", 22) }), pressRow({ look: "door", title: "On this Mac", sub: status("Key refused", "warn"), lead: icon("laptop", 22) }));
+  rows.append(title, explained, pressRow({ look: "door", title: "Studio", sub: "Thinks", lead: letterMark("Studio", 22) }), pressRow({ look: "door", title: "Local", sub: status("Key refused", "warn"), lead: icon("laptop", 22) }));
   page.append(jobBand("What does what now", [
     jobRow({ label: "Thinks", name: "Claude Haiku 5.5", lead: letterMark("Studio", 34), problem: "The key was refused", fix: "Change key", onClick: nothing }),
-    jobRow({ label: "Listens", name: "Dictation", lead: icon("laptop", 34), aside: "On this Mac", onClick: nothing }),
+    jobRow({ label: "Listens", name: "Dictation", lead: icon("laptop", 34), aside: "Local", onClick: nothing }),
   ]), rows);
   return page;
 }

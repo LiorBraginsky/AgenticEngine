@@ -33,7 +33,7 @@ test("in every setup Languages is the first row of the page, and the whole row o
 
 test("Listens and Speaks say who does the job now, as Engine reports it, also when that is not the choice", async () => {
   const local = await open({ view: { speech: speaking("Whisper", "macOS system voice") } });
-  expect([row(local, "listens"), row(local, "speaks")]).toEqual([["Listens", "Whisper, on this Mac"], ["Speaks", "macOS system voice, on this Mac"]]);
+  expect([row(local, "listens"), row(local, "speaks")]).toEqual([["Listens", "Whisper, local"], ["Speaks", "macOS system voice, local"]]);
   closePages();
   const away = await open({ services: [NORTH], voice: { mode: "cloud", cloud: CLOUD }, view: { speech: speaking("Northwind", "Ada", "Northwind") } });
   expect([row(away, "listens"), row(away, "speaks")]).toEqual([["Listens", "Northwind"], ["Speaks", "Ada, with Northwind"]]);
@@ -55,8 +55,8 @@ test("names that do not fit one line become a count that still says where they w
     closePages();
     return text;
   };
-  expect(await says({ view: { speech: voices(undefined, undefined) } })).toBe("Pokka, Kokoro, on this Mac");
-  expect(await says({ view: { speech: voices(undefined, undefined, undefined) } })).toBe("3 voices, on this Mac");
+  expect(await says({ view: { speech: voices(undefined, undefined) } })).toBe("Pokka, Kokoro, local");
+  expect(await says({ view: { speech: voices(undefined, undefined, undefined) } })).toBe("3 voices, local");
   expect(await says({ view: { speech: voices(undefined, "Northwind", undefined) } })).toBe("3 voices, some with Northwind");
   expect(await says({ voice: { enabled: false, mode: "manual", tts: { default: "macos-say", languages: { en: "kokoro-en", uk: "holos-uk", pl: "pokka" } } } })).toBe("3 voices, once Voice is on");
 });
@@ -83,7 +83,7 @@ test("the setup says what it really does: a service that can't work is not said 
   expect(says(gone)).toEqual(["north is chosen but can't work", "Not in this Engine version"]);
   closePages();
   const p = await open({ voice: { mode: "easy" } });
-  expect(says(p)).toEqual(["Engine picks the models", "Free, on this Mac"]);
+  expect(says(p)).toEqual(["Engine picks the models", "Free, local"]);
 });
 
 const addPolish = async (p: VoicePageUnderTest): Promise<void> => {

@@ -72,14 +72,16 @@ test("renders the connector list with status, transport, enable state and tool p
   await waitFor(() => el.querySelectorAll(".cx-connector").length === 2);
   const w = q<HTMLElement>(el, '.cx-connector[data-id="weather"]');
   expect(q(w, ".cx-name").textContent).toBe("Weather");
-  expect(q(w, ".cx-state").textContent).toBe("Ready");
-  expect(q(w, ".cx-transport").textContent).toBe("https://mcp.example.com/mcp");
+  expect(w.querySelector(".cx-state")).toBeNull();
+  q<HTMLButtonElement>(w, '[data-key="open"]').click();
+  await waitFor(() => q(w, ".cx-transport").textContent === "https://mcp.example.com/mcp");
   expect(q<HTMLInputElement>(w, ".cx-enable").checked).toBe(true);
   expect(listOn(w, "policy weather forecast").trigger.value).toBe("auto");
   expect(listOn(w, "policy weather set_alert").trigger.value).toBe("ask");
   expect(q(w, '.cx-tool[data-tool="forecast"]').textContent).toContain("read-only");
   const f = q<HTMLElement>(el, '.cx-connector[data-id="files"]');
-  expect(q(f, ".cx-transport").textContent).toBe("npx -y server-fs");
+  q<HTMLButtonElement>(f, '[data-key="open"]').click();
+  await waitFor(() => q(f, ".cx-transport").textContent === "npx -y server-fs");
   expect(q(f, ".cx-source").textContent).toBe("from Claude Desktop");
   expect(f.querySelector(".cx-signin")).not.toBeNull();
   expect(w.querySelector(".cx-signin")).toBeNull();
@@ -117,7 +119,7 @@ test("toggling Enabled sends PATCH {enabled} and re-renders that connector from 
   const box = q<HTMLInputElement>(el, '.cx-connector[data-id="weather"] .cx-enable');
   box.checked = false;
   change(box);
-  await waitFor(() => q(el, '.cx-connector[data-id="weather"] .cx-state').textContent === "Disabled");
+  await waitFor(() => el.querySelector('.cx-connector[data-id="weather"] .cx-state')?.textContent === "Disabled");
   expect(d.reqs.find((r) => r.method === "PATCH")).toEqual({ method: "PATCH", path: "/connectors/weather", body: { enabled: false } });
   const row = q<HTMLElement>(el, '.cx-connector[data-id="weather"]');
   expect(q<HTMLInputElement>(row, ".cx-enable").checked).toBe(false);
@@ -133,7 +135,7 @@ test("a connector is one line until Open, and stays open when it is drawn again"
   const row = () => q<HTMLElement>(el, '.cx-connector[data-id="weather"]');
   const open = () => q<HTMLButtonElement>(row(), "button[aria-expanded]");
   const more = () => document.getElementById(open().getAttribute("aria-controls")!)!;
-  expect(q(row(), ".cx-connector-head").textContent).toBe("Weather2 tools, 1 always allowedReadyOpen");
+  expect(q(row(), ".cx-connector-head").textContent).toBe("Weather2 tools, 1 always allowedOpen");
   expect([more().hidden, open().getAttribute("aria-label")]).toEqual([true, "Open Weather"]);
   open().click();
   await panel!.refresh();
@@ -350,10 +352,10 @@ const catTime: CatalogEntryView = {
   docs_url: "javascript:alert(1)", added_id: null,
 };
 
-function catalogDaemon(routes: Record<string, (r: Req) => Response> = {}) {
+function catalogDaemon(routes: Record<string, (r: Req) => Response> = {}, more: CatalogEntryView[] = []) {
   const added: Record<string, string> = {};
   const d = fakeDaemon({
-    "GET /connectors/catalog": () => json(200, { catalog: [catGithub, catFiles, catBrave, catTime].map((e) => ({ ...e, added_id: added[e.id] ?? null })) }),
+    "GET /connectors/catalog": () => json(200, { catalog: [catGithub, catFiles, catBrave, catTime, ...more].map((e) => ({ ...e, added_id: added[e.id] ?? null })) }),
     ...routes,
   });
   return { ...d, added };
@@ -365,6 +367,32 @@ async function openCatalog(el: HTMLElement): Promise<void> {
   await waitFor(() => el.querySelectorAll(".cx-catalog-entry").length === 4);
 }
 const card = (el: HTMLElement, id: string) => q<HTMLElement>(el, `.cx-catalog-entry[data-id="${id}"]`);
+
+test("an address shows only for a person's own server; one from the catalog shows only what the person chose", async () => {
+  const control: CatalogEntryView = { ...catTime, id: "mac-control", name: "Control this Mac", transport: { type: "stdio", command: "Engine Control (built in)", args: [] } };
+  const d = catalogDaemon({}, [control]);
+  const of = (id: string, e: CatalogEntryView, transport: ConnectorView["transport"]): ConnectorView => ({ ...weather, id, name: e.name, transport });
+  d.state.connectors = [
+    of("github", catGithub, { type: "http", url: "https://api.githubcopilot.com/mcp" }),
+    of("folder", catFiles, { type: "stdio", command: "npx", args: ["-y", "@modelcontextprotocol/server-filesystem", "/Users/me/Notes"] }),
+    of("control", control, { type: "stdio", command: "/Applications/Engine.app/control", args: [] }),
+    of("same-name", catTime, { type: "stdio", command: "/tmp/other", args: ["mcp-server-time"] }),
+    weather,
+  ];
+  const el = mount(d);
+  await waitFor(() => el.querySelectorAll(".cx-connector").length === 5);
+  for (const open of el.querySelectorAll<HTMLButtonElement>('[data-key="open"]')) open.click();
+  const address = (id: string): string => q(el, `.cx-connector[data-id="${id}"] .cx-transport`).textContent;
+  await waitFor(() => address("weather") !== "");
+  expect(["github", "folder", "control", "same-name", "weather"].map(address)).toEqual(["", "/Users/me/Notes", "/Applications/Engine.app/control", "/tmp/other mcp-server-time", "https://mcp.example.com/mcp"]);
+  expect(d.reqs.filter((r) => r.path === "/connectors/catalog")).toHaveLength(1);
+});
+
+test("an opened connector ends with its address", async () => {
+  const el = mount(fakeDaemon());
+  await waitFor(() => el.querySelectorAll(".cx-connector").length === 2);
+  expect(q(el, '[data-id="files"] .cx-server .cx-about').lastElementChild?.className).toBe("cx-transport");
+});
 
 test("catalog: not fetched until opened; then cards with name, description, auth badge, as text", async () => {
   const d = catalogDaemon();
@@ -481,7 +509,7 @@ test("describeChecked and summarize", () => {
   expect(describeChecked(t, t + 4 * 86_400_000)).toBe("checked 4 d ago");
   expect(describeChecked(t + 5000, t)).toBe("checked just now");
   const off = { ...weather, enabled: false, status: "disabled" as const };
-  expect(summarize([weather, { ...weather, status: "error" }, { ...weather, status: "needs_auth" }, off])).toBe("1 ready · 1 needs sign-in · 1 not working");
+  expect(summarize([weather, { ...weather, status: "error" }, { ...weather, status: "needs_auth" }, off])).toBe("1 needs sign-in · 1 not working");
   expect(summarize([off])).toBe("");
 });
 
@@ -536,7 +564,7 @@ test("Check again posts /check, shows Checking… meanwhile, then re-renders the
   expect(btn.disabled).toBe(true);
   expect(btn.textContent).toBe("Checking…");
   release(json(200, { connector: weather }));
-  await waitFor(() => q(el, ".cx-state").textContent === "Ready");
+  await waitFor(() => el.querySelector('.cx-connector[data-status="ready"]') !== null);
   expect(el.querySelector(".cx-hint")).toBeNull();
   expect(status(el)).toBe("Weather is working: 2 tools.");
   expect(q(el, ".cx-check").textContent).toBe("Check");
@@ -594,7 +622,7 @@ test("while a connector is connecting the panel re-lists until it settles, then 
   await waitFor(() => d.reqs.filter((r) => r.method === "GET").length === 2 && settle.queue.length === 1);
   d.state.connectors = [weather];
   settle.runNext();
-  await waitFor(() => q(el, ".cx-state").textContent === "Ready");
+  await waitFor(() => el.querySelector('.cx-connector[data-status="ready"]') !== null);
   expect(settle.queue).toHaveLength(0);
 });
 
@@ -636,7 +664,7 @@ test("Check again that replies \"connecting\" starts the settle loop and updates
   expect(q(el, ".cx-summary").textContent).toBe("1 connecting");
   d.state.connectors = [weather];
   settle.runNext();
-  await waitFor(() => q(el, ".cx-state").textContent === "Ready");
+  await waitFor(() => el.querySelector('.cx-connector[data-status="ready"]') !== null);
 });
 
 test("the settle budget starts again after a user action (a stuck connector does not starve a new one)", async () => {
@@ -678,28 +706,28 @@ test("a re-list that resolves after destroy schedules nothing", async () => {
 test("a failed PATCH after a settle re-list keeps the row and summary as last listed", async () => {
   const d = fakeDaemon({ "PATCH /connectors/weather": () => json(400, { error: "bad_body" }) });
   const settle = manualSettle();
-  d.state.connectors = [{ ...weather, status: "connecting" }];
+  d.state.connectors = [{ ...weather, status: "connecting" }, { ...files, enabled: true }];
   const el = mount(d, { scheduleSettle: settle.schedule });
   await waitFor(() => settle.queue.length === 1);
   const box = q<HTMLInputElement>(el, ".cx-enable");
-  d.state.connectors = [weather];
+  d.state.connectors = [weather, { ...files, enabled: true }];
   settle.runNext();
-  await waitFor(() => q(el, ".cx-state").textContent === "Ready");
+  await waitFor(() => el.querySelector('.cx-connector[data-status="ready"]') !== null);
   const staleBox = box;
   expect(staleBox.isConnected).toBe(false);
   const fresh = q<HTMLInputElement>(el, ".cx-enable");
   fresh.checked = false;
   change(fresh);
   await waitFor(() => d.reqs.some((r) => r.method === "PATCH") && q<HTMLElement>(el, ".cx-status").dataset.kind === "error");
-  expect(q(el, ".cx-state").textContent).toBe("Ready");
-  expect(q(el, ".cx-summary").textContent).toBe("1 ready");
+  expect(el.querySelector('.cx-connector[data-status="ready"]')).not.toBeNull();
+  expect(q(el, ".cx-summary").textContent).toBe("1 needs sign-in");
 });
 
 test("a failed re-list clears the summary with the list", async () => {
   let fail = false;
-  const d = fakeDaemon({ "GET /connectors": () => (fail ? json(500, { error: "x" }) : json(200, { connectors: [weather] })) });
+  const d = fakeDaemon({ "GET /connectors": () => (fail ? json(500, { error: "x" }) : json(200, { connectors: [{ ...weather, status: "needs_auth" }] })) });
   const el = mount(d);
-  await waitFor(() => q(el, ".cx-summary").textContent === "1 ready");
+  await waitFor(() => q(el, ".cx-summary").textContent === "1 needs sign-in");
   fail = true;
   await panel!.refresh();
   expect(q(el, ".cx-summary").textContent).toBe("");

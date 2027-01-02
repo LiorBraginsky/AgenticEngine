@@ -32,17 +32,17 @@ test("Get more voice models lists the catalogue, listening and speaking apart, w
   expect([stateOf(p, EAR), row(p, EAR)?.textContent?.includes("1.6 GB"), line(p, EAR), line(p, "engine-parakeet")]).toEqual(["here", true, "All 40 languages", "9 languages, yours included"]);
   expect([control(p, "parakeet-tdt-0.6b-v3").textContent, control(p, "parakeet-tdt-0.6b-v3").disabled]).toEqual(["Download", false]);
   await p.pick("voice-library", "tts");
-  expect(ids(p)).toEqual(["holos-uk", "kokoro-en", "qwen3-tts-ru", "zonos3-mini", "pokka"]);
+  expect(ids(p)).toEqual(["kokoro-en", "qwen3-tts-ru", "zonos3-mini", "pokka"]);
   expect([line(p, "kokoro-en"), line(p, "qwen3-tts-ru")]).toEqual(["English. Ukrainian not listed", "10 languages. Ukrainian not listed"]);
 });
 
 test("search finds a model by its name and by a language, in English or its own name; the filter keeps those that know all your languages", async () => {
   const p = await open({ voice: { tts: { default: "macos-say", languages: { en: "pokka", uk: "pokka" } } } });
   await p.pick("voice-library", "tts");
-  await p.type("voice-search", "holos");
-  expect(ids(p)).toEqual(["holos-uk"]);
+  await p.type("voice-search", "zonos");
+  expect(ids(p)).toEqual(["zonos3-mini"]);
   await p.type("voice-search", "Українська");
-  expect(ids(p)).toEqual(["holos-uk", "zonos3-mini", "pokka"]);
+  expect(ids(p)).toEqual(["zonos3-mini", "pokka"]);
   expect(document.activeElement).toBe(p.named("voice-search"));
   await p.click("voice-mine");
   expect([p.named("voice-mine").textContent, ids(p)]).toEqual(["Knows English and Ukrainian", ["zonos3-mini", "pokka"]]);
@@ -50,7 +50,7 @@ test("search finds a model by its name and by a language, in English or its own 
   expect([ids(p), p.library().querySelector('[data-note="none"]')?.textContent]).toEqual([[], "No model fits. Try another word."]);
   p.live.left();
   p.live.browse("tts");
-  expect([(p.named("voice-search") as HTMLInputElement).value, ids(p).length]).toEqual(["", 5]);
+  expect([(p.named("voice-search") as HTMLInputElement).value, ids(p).length]).toEqual(["", 4]);
 });
 
 test("notes the catalogue keeps for its makers are not on any page; the licence of every model is", async () => {

@@ -84,7 +84,7 @@ const EASY = { mode: "easy", stt: EAR, tts: { default: "macos-say", languages: {
 
 test("leaving Easy keeps every older pick of Manual but the pressed one, and says so before, also when the older pick is not on this Mac", async () => {
   const p = await open({ voice: structuredClone(EASY) });
-  expect(note(p.speaks(), "moves")).toEndWith("If the voice you choose does not know Ukrainian, HolosTTS will speak it again once you download it.");
+  expect(note(p.speaks(), "moves")).toEndWith("If the voice you choose does not know Ukrainian, HolosTTS will speak it again, but it is no longer offered. Pick another voice.");
   await press(p, p.speaks(), "voice kokoro-en");
   expect(p.voice()).toMatchObject({ mode: "manual", stt: EAR, tts: { languages: { en: "kokoro-en", uk: "holos-uk" } } });
 });

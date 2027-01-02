@@ -193,7 +193,7 @@ export function createVoiceLive(deps: VoiceLiveDeps): VoiceLive {
   function fetch(ids: readonly string[]): void {
     const view = models.view();
     if (view?.canDownload !== true) return;
-    const missing = ids.filter((id) => ["missing", "failed"].includes(view.states[id]?.state ?? ""));
+    const missing = ids.filter((id) => ["missing", "failed"].includes(loadOf(view, { ids: [id] }).at));
     if (missing.length > 0) background(models.download(missing), "settings/voice");
   }
 

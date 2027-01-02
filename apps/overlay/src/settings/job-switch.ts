@@ -1,4 +1,4 @@
-import { DEFAULT_STT, recommendedVoice, voiceMode, type MyModel, type VoiceMode, type VoiceServiceView } from "@agentic/contracts";
+import { DEFAULT_STT, isRetired, recommendedVoice, voiceMode, type MyModel, type VoiceMode, type VoiceServiceView } from "@agentic/contracts";
 import { formatSize } from "../onboarding/language.js";
 import type { TroubleOf } from "./answers-now.js";
 import { isOfProvider, keyOf, losesKey, myModels, pausedText, talkingRef, talkWith } from "./my-models.js";
@@ -216,7 +216,7 @@ export function downloadsFor(k: Known, before: VoiceSettings, after: VoiceSettin
   const helpers = part === "listens" ? helpersOf(k) : [];
   const states = k.models?.states ?? {};
   const load = loadOf(k.models, { ids: wanted, helpers });
-  const isLacking = (id: string): boolean => ["missing", "failed"].includes(states[id]?.state ?? "");
+  const isLacking = (id: string): boolean => ["missing", "failed"].includes(states[id]?.state ?? "") && !isRetired(id);
   return { ids: wanted.filter(isLacking), helpers: helpers.filter(isLacking), size: load.at === "missing" || load.at === "failed" ? formatSize(load.mb) : undefined, isGoing: load.at === "going" };
 }
 

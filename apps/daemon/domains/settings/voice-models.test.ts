@@ -662,14 +662,14 @@ test("stop: a running download ends and reads as missing, not failed; the next o
   const d = manualDownloader();
   const lib = new VoiceModelLibrary({ env: { HF_HUB_CACHE: dir }, downloader: d });
   lib.request("kokoro-en");
-  lib.request("holos-uk");
+  lib.request("pokka");
   await until(() => d.calls.length === 1);
   expect(lib.stop("kokoro-en")).toBe(true);
   expect(lib.state("kokoro-en").state).toBe("missing");
   lib.request("kokoro-en");
   expect(lib.state("kokoro-en").state).toBe("queued");
   await until(() => d.calls.length === 2);
-  expect(lib.state("holos-uk").state).toBe("downloading");
+  expect(lib.state("pokka").state).toBe("downloading");
   d.finish(new Error("no network"));
   await until(() => d.calls.length === 3);
   expect(d.calls[2]?.repo).toBe("mlx-community/Kokoro-82M-bf16");
@@ -682,10 +682,10 @@ test("stop: a waiting model leaves the queue; an idle one is left alone; an unkn
   const d = manualDownloader();
   const lib = new VoiceModelLibrary({ env: { HF_HUB_CACHE: dir }, downloader: d });
   lib.request("kokoro-en");
-  lib.request("holos-uk");
+  lib.request("pokka");
   await until(() => d.calls.length === 1);
-  expect(lib.stop("holos-uk")).toBe(true);
-  expect(lib.state("holos-uk").state).toBe("missing");
+  expect(lib.stop("pokka")).toBe(true);
+  expect(lib.state("pokka").state).toBe("missing");
   expect(lib.stop("qwen3-tts-ru")).toBe(true);
   expect(lib.stop("nope")).toBe(false);
   expect(lib.state("kokoro-en").state).toBe("downloading");
@@ -778,12 +778,12 @@ test("close stops the running download and forgets the waiting ones", async () =
   const d = hubLikeDownloader();
   const lib = new VoiceModelLibrary({ env: { HF_HUB_CACHE: dir }, downloader: d });
   lib.request("kokoro-en");
-  lib.request("holos-uk");
+  lib.request("pokka");
   await until(() => d.runs === 1);
   await lib.close();
   expect(lib.request("kokoro-en")).toBe(false);
   expect(d.runs).toBe(1);
-  expect(lib.state("holos-uk").state).toBe("missing");
+  expect(lib.state("pokka").state).toBe("missing");
 });
 
 test("stopping the only model does not go on to fetch the voice libraries", async () => {
@@ -866,4 +866,16 @@ test("parts of a download that was cut off are dropped at start, unless the mode
   new VoiceModelLibrary({ env: { HF_HUB_CACHE: dir } }).dropForgottenParts([models[1]!.id]);
   expect(ids.filter((id) => existsSync(part(id)))).toEqual(["chosen", "fresh", "foreign"]);
   expect(ids.filter((id) => existsSync(join(repoDir(dir, repoOf[id]), "blobs", "aaa")))).toEqual([...ids]);
+});
+
+test("a voice Engine no longer offers is not downloaded, and one that is already on the disk keeps working", async () => {
+  const d = manualDownloader();
+  const lib = new VoiceModelLibrary({ env: { HF_HUB_CACHE: dir }, downloader: d });
+  expect([lib.isOffered("holos-uk"), lib.request("holos-uk"), lib.state("holos-uk").state]).toEqual([false, false, "missing"]);
+  const { repo, include = [] } = VOICE_MODELS.find((m) => m.id === "holos-uk")!.source!;
+  fakeRepo(dir, repo, { files: false });
+  putFiles(repo, SHA, include);
+  expect([lib.isOffered("holos-uk"), lib.request("holos-uk"), lib.state("holos-uk").state]).toEqual([true, true, "installed"]);
+  expect(d.calls).toEqual([]);
+  await lib.close();
 });

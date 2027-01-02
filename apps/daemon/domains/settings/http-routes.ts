@@ -209,6 +209,7 @@ async function downloadRoute(req: Request, deps: SettingsHttpDeps): Promise<Resp
   if (typeof model !== "string" || !lib.knows(model)) {
     return Response.json({ error: "unknown_model", detail: "unknown voice model" }, { status: 400 });
   }
+  if (!lib.isOffered(model)) return Response.json({ error: "not_offered", detail: "Engine no longer offers this voice. Pick another one." }, { status: 409 });
   const asked = lib.request(model);
   if (deps.retryVoice?.(model) !== true && !asked) {
     return Response.json({ error: "downloads_off", detail: "downloads are not available on this platform" }, { status: 409 });

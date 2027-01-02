@@ -2,7 +2,7 @@ import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSy
 import { basename, join, resolve } from "node:path";
 import { addedLanguages, isKeptLocal, type ModelState } from "@agentic/contracts";
 import { background, homeDir, startProcessGroup, tempDir, type ProcessGroup } from "@agentic/kernel";
-import { VOICE_HELPERS, VOICE_LIBRARIES, VOICE_MODELS, VOICE_PRINTS, usesCloud, voicePlan, type HfSource, type VoiceHelper } from "./catalog.js";
+import { isRetired, VOICE_HELPERS, VOICE_LIBRARIES, VOICE_MODELS, VOICE_PRINTS, usesCloud, voicePlan, type HfSource, type VoiceHelper } from "./catalog.js";
 import type { EngineSettings } from "./schema.js";
 
 export function voiceModelsInUse(s: EngineSettings): string[] {
@@ -276,8 +276,12 @@ export class VoiceModelLibrary {
     return Object.fromEntries([...shown, ...(this.deps.libraries ? [VOICE_LIBRARIES.id] : [])].map((id) => [id, this.state(id)]));
   }
 
+  isOffered(id: string): boolean {
+    return !isRetired(id) || this.absent([id]).length === 0;
+  }
+
   request(id: string): boolean {
-    if (this.closed || !this.deps.downloader || !this.knows(id)) return false;
+    if (this.closed || !this.deps.downloader || !this.knows(id) || !this.isOffered(id)) return false;
     this.cutShort.delete(id);
     if (this.sources.get(id) === null) return true;
     if (id !== VOICE_LIBRARIES.id) {

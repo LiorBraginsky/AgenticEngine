@@ -6,6 +6,7 @@ export {
 export { controlOf, dropdown, hasOpenList, plain, type Dropdown, type DropdownGroup, type DropdownOption, type DropdownOptions, type SavingDropdownOptions } from "./dropdown/dropdown.js";
 export { pickList, type PickContent, type PickGroup, type PickList, type PickListOptions, type PickRow, type PickTrigger } from "./dropdown/pick-list.js";
 export { actionList, type ActionList, type ActionListOptions, type ActionRow } from "./dropdown/action-list.js";
+export { findBar, shortList, SHORT_LIST_ROWS, type FindBar, type FindBarOptions, type ShortList, type ShortListOptions } from "./find-list/find-list.js";
 export { dimLine, type DimLine } from "./dim-line/dim-line.js";
 export { disclosure, type DisclosureOptions } from "./disclosure/disclosure.js";
 export { pressEnds, pressRow, pressWith, type PressRowOptions } from "./press-row/press-row.js";

@@ -4,6 +4,8 @@ import { barChart } from "./bar-chart/bar-chart.js";
 import { dimLine } from "./dim-line/dim-line.js";
 import { disclosure } from "./disclosure/disclosure.js";
 import { dropdown, type DropdownOption, type DropdownOptions } from "./dropdown/dropdown.js";
+import { findBar, shortList } from "./find-list/find-list.js";
+import { chip } from "./chip/chip.js";
 import { icon } from "./icon/icon.js";
 import { jobBand, jobRow } from "./job-band/job-band.js";
 import { letterMark } from "./letter-mark/letter-mark.js";
@@ -65,6 +67,21 @@ function listIn(title: string, density: "compact" | "roomy"): HTMLElement {
   ]);
   list.dataset["density"] = density;
   return list;
+}
+
+function findModels(): HTMLElement {
+  const page = pictured({ width: "820px", padding: "20px 32px", boxSizing: "border-box", display: "flex", flexDirection: "column", gap: "14px" });
+  page.dataset["density"] = "roomy";
+  const names = Array.from({ length: 12 }, (_, i) => `Model ${i + 1}`);
+  const list = shortList({ many: "models", none: "No model fits. Clear a filter or try another word." });
+  const draw = (text: string): void => list.show(names.filter((n) => n.toLowerCase().includes(text.toLowerCase())).map((title) => pressRow({ title, sub: "From a service", aside: "Add" })), text !== "");
+  const bar = findBar({
+    label: "Search models", name: "gallery-find", onSearch: draw, filters: [chip("Free"), chip("Sees images")],
+    source: { label: "Where from", name: "gallery-source", options: [{ value: "all", label: "All" }, { value: "here", label: "Local" }, { value: "away", label: "Cloud" }], value: "all", onChange: () => undefined },
+  });
+  draw("");
+  page.append(bar.el, list.el);
+  return page;
 }
 
 function h(tag: string, className: string, style: Partial<CSSStyleDeclaration> = {}): HTMLElement {
@@ -167,7 +184,7 @@ export function mountDsGallery(root: HTMLElement, theme: Theme): void {
   longTextWindow.append(longTexts());
 
   const windows = h("div", "", { display: "flex", flexDirection: "column", gap: "24px" });
-  windows.append(win, servicePage(), longTextWindow);
+  windows.append(win, servicePage(), findModels(), longTextWindow);
   stage.append(windows, h("div", "", { display: "flex", flexDirection: "column", gap: "24px" }));
   stage.lastElementChild?.append(compact, glass);
 }

@@ -48,6 +48,7 @@ async function opened(tasks: TaskRow[], taskId?: string, view: Partial<TaskViewR
       openFile: () => Promise.resolve(true),
       message: async (id, text) => { const worked = act("message", id, text); await t.onTheWay; return worked; },
       resume: (id, model) => act("continue", id, model),
+      think: (id, level) => act("think", id, level),
     },
     ais: aisOf(settings),
     folded: foldedGroups({ getItem: () => t.saved, setItem: (_, v) => { t.saved = v; } }),
@@ -489,4 +490,28 @@ test("Continue of a task that never began names the AI that rests; one that bega
   began.works = false;
   await began.press("Continue");
   expect(began.text()).toContain("That didn’t work. Try again.");
+});
+
+const strength = (): HTMLElement | null => document.querySelector<HTMLElement>(".tk-thinking .dd-trigger");
+
+test("a task shows how hard it thinks, a choice goes to this task only, and a refused one is said", async () => {
+  const { t } = await opened([task(1, { model: THREE, thinking: "quick" })], idOf(1));
+  expect(strength()!.textContent).toBe("Quick");
+  strength()!.click();
+  await flush();
+  expect(document.body.textContent).toContain("Only for this task. Starts with its next step.");
+  expect([...document.querySelectorAll(".dd-option")].map((o) => o.textContent)).toContain("CarefulSlowest, costs most");
+  t.set([task(1, { model: THREE, thinking: "careful" })]);
+  [...document.querySelectorAll<HTMLElement>(".dd-option")].find((o) => o.textContent?.startsWith("Careful"))!.click();
+  await flush();
+  expect(t.calls).toEqual([["think", idOf(1), "careful"]]);
+  expect(strength()!.textContent).toBe("Careful");
+});
+
+test("a task on a model with no choice says so, and gets the choice back with another model", async () => {
+  const { t } = await opened([task(1, { model: THREE, thinking: "always_same" })], idOf(1));
+  expect([strength(), document.querySelector(".tk-thinking")?.textContent]).toEqual([null, "Always thinks the same"]);
+  t.set([task(1, { model: THREE, thinking: "balanced" })]);
+  await t.poll();
+  expect(strength()?.textContent).toBe("Balanced");
 });

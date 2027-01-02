@@ -69,6 +69,7 @@ const SAMPLES: Readonly<Record<string, readonly string[]>> = {
   "tasks.answer": [UUID],
   "tasks.stop": [UUID],
   "tasks.continue": [UUID],
+  "tasks.thinking": [UUID],
   "tasks.message": [UUID],
   "tasks.open-file": [UUID],
 };

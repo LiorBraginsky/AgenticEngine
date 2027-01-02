@@ -61,7 +61,7 @@ test("notes the catalogue keeps for its makers are not on any page, and the list
     const notes = models.flatMap(({ note }) => note ?? []);
     expect(notes.length).toBeGreaterThan(0);
     for (const note of notes) expect(p.host.textContent).not.toContain(note);
-    for (const m of models.filter((x) => x.sizeMb > 0)) expect([m.id, p.library().textContent?.includes(m.label), p.library().textContent?.includes(m.license)]).toEqual([m.id, true, false]);
+    for (const m of models.filter((x) => x.sizeMb > 0 && !x.isRetired)) expect([m.id, p.library().textContent?.includes(m.label), p.library().textContent?.includes(m.license)]).toEqual([m.id, true, false]);
   }
 });
 

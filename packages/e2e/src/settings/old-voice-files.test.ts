@@ -20,8 +20,9 @@ const LOCAL_EARS = { en: PARAKEET, uk: TUNED };
 const LOCAL_VOICES = { en: "kokoro-en, bm_george", uk: "zonos3-mini" };
 
 interface Case {
-  voice: object;
+  voice: { cloud?: object; [field: string]: unknown };
   hears: Record<string, string>;
+  hearsFirst?: string;
   speaks: Record<string, string>;
 }
 
@@ -41,9 +42,20 @@ const FILES: Record<string, Case> = {
     hears: LOCAL_EARS,
     speaks: LOCAL_VOICES,
   },
-  "Manual": {
-    voice: { ...PICKED, mode: "manual" },
+  "no mode, a service chosen once": {
+    voice: { ...PICKED, cloud: { ...SERVER, hear: HEAR, speak: ADA } },
     hears: LOCAL_EARS,
+    speaks: LOCAL_VOICES,
+  },
+  "the oldest shape, one voice per language and no list of languages": {
+    voice: { stt: PARAKEET, tts: { uk: "holos-uk", en: "macos-say" } },
+    hears: { en: PARAKEET, ru: PARAKEET, uk: PARAKEET },
+    speaks: { en: "macos-say", ru: "qwen3-tts-ru, serena", uk: "holos-uk" },
+  },
+  "Manual": {
+    voice: { ...PICKED, stt: WHISPER, listen: { en: PARAKEET }, mode: "manual" },
+    hearsFirst: WHISPER,
+    hears: { en: PARAKEET, uk: WHISPER },
     speaks: LOCAL_VOICES,
   },
   "Manual, left from a time in Cloud": {
@@ -95,7 +107,7 @@ function shownBySettings(voice: VoiceSettings): Pick<Case, "hears" | "speaks"> {
 const isLocal = (name: string): boolean => !name.startsWith(SERVICE);
 const model = (name: string): string => name.split(", ")[0] ?? name;
 
-for (const [name, { voice, hears, speaks }] of Object.entries(FILES)) {
+for (const [name, { voice, hears, hearsFirst = hears["en"], speaks }] of Object.entries(FILES)) {
   test(`${name}: opens with the same hearing model and the same voices, also after a save and a restart`, async () => {
     inst.writeData("settings.json", JSON.stringify({ version: 1, voice }));
     for (const when of ["opened", "saved and opened again"]) {
@@ -106,7 +118,8 @@ for (const [name, { voice, hears, speaks }] of Object.entries(FILES)) {
         const { inUse } = (await d.api<VoiceModelsView>("GET", "/settings/voice-models")).body;
         expect({ when, error: view.status.loadError, ...shownBySettings(view.settings.voice) }).toEqual({ when, error: null, hears, speaks });
         const used = [...Object.values(hears), ...Object.values(speaks)].filter(isLocal).map(model);
-        expect({ when, hears: Object.values(hears).includes(turns.stt), speaks: { en: turns.tts["en"], uk: turns.tts["uk"] } }).toEqual({ when, hears: true, speaks: { en: model(speaks["en"] ?? ""), uk: model(speaks["uk"] ?? "") } });
+        expect({ when, hearsFirst: turns.stt, speaks: Object.fromEntries(Object.keys(speaks).map((l) => [l, turns.tts[l]])) }).toEqual({ when, hearsFirst: hearsFirst ?? "", speaks: Object.fromEntries(Object.entries(speaks).map(([l, by]) => [l, model(by)])) });
+        expect(view.settings.voice.cloud).toEqual(voice.cloud as never);
         expect(inUse).toEqual(expect.arrayContaining(used));
         expect(inUse.filter((id) => id !== "macos-say" && !used.includes(id))).toEqual([]);
         expect((await d.api("PUT", "/settings", view.settings)).status).toBe(200);

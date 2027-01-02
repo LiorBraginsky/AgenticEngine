@@ -157,7 +157,9 @@
         "name": { "type": "string", "maxLength": 200, "description": "The field's name, exactly as read_window gave it." },
         "element": { "type": "string", "maxLength": 32, "description": "The field's id from read_window." },
         "text": { "type": "string", "maxLength": 4000, "description": "What to type." },
-        "replace": { "type": "boolean", "description": "true replaces what is in the field; otherwise the text goes where the cursor is." },
+        "replace": { "type": "boolean", "description": "true erases everything that is in the field and types instead of it: for a search, an address or a short draft. It is refused for a longer text, such as a note or a document. Without replace, at_end and old_text the text goes where the cursor is." },
+        "at_end": { "type": "boolean", "description": "true adds the text after everything that is in the field. Use it to add to a note, a list or a document. Begin the text with a line break when it belongs on a new line." },
+        "old_text": { "type": "string", "maxLength": 4000, "description": "Only this part of the field's text is replaced; all the rest stays. Give it exactly as it stands there. Use it to correct a longer text. To remove something, give it with the words around it, and in text those words without it." },
         "take": { "type": "boolean", "description": "true also makes the field take what was typed, as Tab does: for a recipient, a tag or a value in a form. Afterwards check what the field took: the app may choose a suggestion." }
       },
       "required": ["app", "name", "element", "text"],

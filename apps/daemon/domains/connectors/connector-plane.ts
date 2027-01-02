@@ -116,6 +116,8 @@ function notRun(e: Entry, code: string, message: string): string {
   return refusal(message);
 }
 
+const cutShort = (e: Entry, since: Since | undefined): string => (since?.ended() ? notRun(e, "stopped", STOPPED) : notRun(e, "overtaken", OVERTAKEN));
+
 export interface ConnectorTurnOpts {
   budgetMs?: number;
   budget?: ConnectorTurnBudget;
@@ -291,7 +293,7 @@ export class ConnectorTurn {
   }
 
   private async decide(e: Entry, input: unknown, asked: Since | undefined, step?: Step): Promise<string> {
-    if (this.overtaken) return notRun(e, "overtaken", OVERTAKEN);
+    if (this.overtaken) return cutShort(e, this.since);
     if (asked?.ended()) return notRun(e, "stopped", STOPPED);
     const gate = this.port.approvals;
     const whole = e.wholeWork !== undefined;
@@ -302,7 +304,7 @@ export class ConnectorTurn {
       const wanted = this.wanted.work(e.connectorId, e.wholeWork.ask);
       if (!e.tool.readOnly || !this.mayRead) {
         const wasAsked = await wanted;
-        if (this.since?.saidMore()) return notRun(e, "overtaken", OVERTAKEN);
+        if (this.since?.saidMore()) return cutShort(e, this.since);
         if (asked?.ended()) return notRun(e, "stopped", STOPPED);
         if (wasAsked) this.budget.extendTo(WORK_BUDGET_MS);
         if (wasAsked && e.tool.readOnly) lookAsked = true;
@@ -314,7 +316,7 @@ export class ConnectorTurn {
     if (!allowed && (e.tool.policy === "ask" || (whole && e.tool.destructive))) {
       const since = gate?.work.mark();
       const judged = await this.judged(e, input, step?.inPlan);
-      if (since?.saidMore()) return notRun(e, "overtaken", OVERTAKEN);
+      if (since?.saidMore()) return cutShort(e, since);
       if (step && since?.beganToSpeak()) return notRun(e, "speaking", REST_WAITS);
       if (judged.card) return this.askApproval(e, input, judged);
       if (judged.does === "stops") return this.notLookedAt(e, judged.told);

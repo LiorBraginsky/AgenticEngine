@@ -94,9 +94,7 @@ function about(c: ConnectorView): HTMLElement {
 function toolRow(c: ConnectorView, t: ConnectorView["tools"][number], { patch, onClosed }: ConnectorRowDeps): HTMLLIElement {
   const row = h("li", "cx-tool");
   row.dataset["tool"] = t.name;
-  const name = h("span", "cx-tool-name", t.title ?? t.name);
-  if (t.description !== undefined) name.title = t.description;
-  row.append(name);
+  row.append(h("span", "cx-tool-name", t.title ?? t.name));
   if (t.read_only) row.append(h("span", "cx-badge cx-readonly", "read-only"));
   if (t.has_app) row.append(h("span", "cx-badge cx-hasapp", "app"));
   const policy = dropdown<Policy | "default">({

@@ -30,7 +30,7 @@
 .em-others > .hint { padding: 14px 0 9px; }
 .em-size { color: var(--ds-text-2); font-size: var(--ds-text-ctl); font-variant-numeric: tabular-nums; }
 .em-row > .row { gap: 14px; }
-[data-kind] .card-body > .hint, [data-kind] .card-body > div > .hint { padding: 11px 0; border-top: 1px solid var(--ds-line); }
+[data-kind] .card-body > .hint, [data-kind] .card-body > div > .hint { max-width: none; padding: 11px 0; border-top: 1px solid var(--ds-line); }
 [data-kind] .em-panel[data-shows] { gap: 0; }
 .em-row { display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; min-height: var(--ds-row-min); padding: 9px 0; border-top: 1px solid var(--ds-line); }
 :is(.em-panel:not([data-shows="all"]), .em-others, [data-kind]) .em-row { display: grid; grid-template-columns: auto auto 1fr auto; align-content: center; gap: 2px 8px; }

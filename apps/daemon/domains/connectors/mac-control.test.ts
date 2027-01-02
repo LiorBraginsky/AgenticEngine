@@ -242,7 +242,7 @@ test("steps the model asked for at once run one after another, and Stop ends the
   const second = call("type_text", { ...NEXT, text: "hi" });
   expect(await first).toContain("Pressed");
   await stopped;
-  expect(await second).toContain("said something new");
+  expect(await second).toContain("The work was stopped");
   expect(calls()).toEqual(["press"]);
   expect(manager.status(id).status).not.toBe("ready");
   expect(await (await open()).call("press", NEXT)).toContain("needs_approval");
@@ -392,7 +392,7 @@ test.each(["turned off", "removed"])("control that is %s in Settings loses its p
   expect(work.active).toBe(false);
   expect(lights).toEqual(["on", "off"]);
   expect(pending.take(asked.turn.pendingApproval!.id)).toBeUndefined();
-  expect(await midway.call("press", NEXT)).toContain("said something new");
+  expect(await midway.call("press", NEXT)).toContain("The work was stopped");
 
   if (how === "turned off") {
     expect(await settings("connectors.update", { enabled: true })).toBe(200);
@@ -547,6 +547,15 @@ test("what the user asked for is done and sent without a card, also after outsid
   const again = await asking("again");
   expect(await again.call("press_enter_final", TEXT)).toContain("Pressed");
   expect(await again.call("press_enter_final", TEXT)).toContain("say yes");
+});
+
+test("the check before a send is told which part of a draft was corrected", async () => {
+  judged(() => ({ does: "sends", line: "Ann" }));
+  const { about } = asks(true, true);
+  const { call } = await asking("write Ann that I come at 5, not at 4");
+  await call("type_text", { ...TEXT, text: "5", old_text: "4" });
+  await call("press_final", IN_CHAT);
+  expect(about.at(-1)?.wrote).toEqual([{ app: "Chats", field: "Message", text: "5", in_place_of: "4" }]);
 });
 
 test("what the user did not ask for takes a yes each time, and a yes to one send allows no other", async () => {

@@ -147,7 +147,7 @@ function leaveCloud(voice: VoiceSettings, before: VoiceMode | undefined): void {
   voice.mode = before === "easy" && !same(neededModels(voice, "manual"), neededModels(voice, "easy")) ? "manual" : before;
 }
 
-const followsInto = ({ models }: EngineSettings, view: SettingsView, ref: string): boolean => models.memory === null && talkingRef(view) === ref;
+const followsInto = ({ models }: EngineSettings, view: SettingsView, ref: string): boolean => models.memory === null && thinkingNow(view) === ref;
 
 function switchOn(next: EngineSettings, k: Known, offer: Offer, part: Part, earlier: Earlier): string | undefined {
   if (part === "listens" || part === "speaks") voiceOn(next.voice, k, offer, part, earlier);

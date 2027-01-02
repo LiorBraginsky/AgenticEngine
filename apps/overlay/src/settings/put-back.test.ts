@@ -163,6 +163,7 @@ test("a voice picked for a language here goes back with the rest, in the words o
   await tick();
   await p.press(...p.job("remembers"));
   expect([p.short(), p.facts().includes("Northwind's voice Ada instead of HolosTTS.")]).toEqual(["Speaks and Remembers go back", true]);
+  expect(p.facts()).toContain("Its setting goes back to Same as talking.");
   await p.press(BACK);
   expect(plain(p.engine.get())).toEqual(plain(before));
 });

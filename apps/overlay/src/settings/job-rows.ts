@@ -65,6 +65,7 @@ export function downloadText(part: Part, { size, isGoing }: ReturnType<typeof do
 }
 
 export const memoryToo = (label: string): string => `Thinks turns Remembers on too, so talks and facts go to ${label}.`;
+const memoryLeaves = (doer: string): string => `If off, ${doer} remembers too, so talks and facts go to it.`;
 
 function ifOff(part: Part, doer: string): string {
   const text = `If off, ${doer} ${doer.includes(" and ") ? part.slice(0, -1) : part}`;
@@ -83,9 +84,11 @@ function switchRow(k: Known, offer: Offer, part: Part, simulate: Simulate): JobR
   const load = downloadsFor(k, k.view.settings.voice, next.voice, part);
   const { label, keyProvider = "" } = offer.service;
   const isMemoryToo = part === "thinks" && !isOn && !offer.uses.has("remembers") && offerOf(after, keyProvider)?.uses.has("remembers") === true;
+  const isMemoryLeaving = part === "thinks" && isOn && next.models.memory === null && doerOf(k, "remembers") !== doerOf(after, "remembers");
   const notes = [
     dropped === undefined ? "" : `${TITLES[part]} drops your ${dropped}.`,
     isMemoryToo ? memoryToo(label) : "",
+    isMemoryLeaving ? memoryLeaves(bare(then) ?? "nothing") : "",
     !isOn && partsOnPlan(k.view, keyProvider).includes(part) ? `${TITLES[part]} moves from your plan to your key.` : "",
   ].filter((t) => t !== "");
   const what = `${capital(then ?? "nothing")}${now === undefined ? "" : ` instead of ${now}`}.`;

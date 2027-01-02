@@ -319,6 +319,23 @@ test("a model that is forced from outside has no switch, and the row says why", 
   expect(row(k, "thinks")).not.toHaveProperty("isOn");
 });
 
+test("Remembers moves to the service for real when a variable decides which other model thinks", () => {
+  const view = viewWith({}, { models: { brain: BIG, fast: BIG, memory: null }, myModels: [{ ref: BIG, name: "North Big" }, { ref: TALKING, name: "Sonnet" }] });
+  view.status.overriddenByEnv = ["AGENTIC_MODEL_BRAIN"];
+  view.status.running.brain.ref = TALKING;
+  const k = known(view);
+  expect(row(k, "remembers")?.isOn).toBe(false);
+  expect(pressed(k, { part: "remembers", on: true }).models.memory).toBe(BIG);
+});
+
+test("turning Thinks off says in sight that talks and facts go to the next model", () => {
+  const k = turnOn(known(viewWith()), "thinks");
+  expect(row(k, "thinks")?.note).toMatch(/^If off, .+ remembers too, so talks and facts go to it\.$/);
+  const own = structuredClone(k.view.settings);
+  own.models.memory = BIG;
+  expect(row({ ...k, view: { ...k.view, settings: own } }, "thinks")?.note).toBeUndefined();
+});
+
 test("a voice that is not on this Mac is named with the macOS voice that speaks until then, in Easy too", () => {
   const states = { pokka: { state: "missing" as const, bytes: 0 } };
   const on = turnOn(known(viewWith(), [service()], states), "speaks");
@@ -379,6 +396,7 @@ test.each(["easy", "manual"] as const)("whatever is pressed and taken back from 
       const at = [...path, `${id} ${what}`];
       const [was, is] = [doers(k), doers(after)];
       expect([at, PARTS.filter((p, i) => was[i] !== is[i] && p !== part && !(p === "remembers" && part === "thinks" && k.view.settings.models.memory === null))]).toEqual([at, []]);
+      if (part === "thinks" && k.view.settings.models.memory === null) expect([at, doerOf(after, "remembers")]).toEqual([at, doerOf(after, "thinks")]);
       if (part !== "remembers") expect([at, offerFor(after, provider)!.uses.has(part)]).toEqual([at, press.on]);
       const earlier = structuredClone(context.earlier);
       seeView(earlier, k.view, after.view);

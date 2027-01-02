@@ -1,3 +1,4 @@
+import { characterOf } from "../characters.js";
 import { ACTIVITIES, MOODS, mountAvatar, type AvatarHandle } from "./index.js";
 
 const unit = (raw: string | null, fallback: number): number => {
@@ -6,6 +7,7 @@ const unit = (raw: string | null, fallback: number): number => {
 };
 
 export function mountAvatarGallery(root: HTMLElement, params: URLSearchParams): AvatarHandle[] {
+  const mount = characterOf(params.get("who") ?? "")?.mount ?? mountAvatar;
   const state = ACTIVITIES.find((s) => s === params.get("state")) ?? "idle";
   const mood = MOODS.find((m) => m === params.get("mood")) ?? "neutral";
   const theme = params.get("theme") === "light" ? "light" : "dark";
@@ -31,7 +33,7 @@ export function mountAvatarGallery(root: HTMLElement, params: URLSearchParams): 
     caption.textContent = `${size} px`;
     cell.append(canvas, caption);
     row.appendChild(cell);
-    const handle = mountAvatar(canvas, {
+    const handle = mount(canvas, {
       initial: state,
       theme,
       onFirstDraw: () => { cell.dataset.drawn = "true"; },

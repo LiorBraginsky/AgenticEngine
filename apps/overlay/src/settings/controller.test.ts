@@ -87,7 +87,6 @@ function pick(r: HTMLElement, name: string, value: string): void {
   s.checked = true;
   s.dispatchEvent(new window.Event("change") as unknown as Event);
 }
-const picked = (r: HTMLElement, name: string): string | undefined => r.querySelector<HTMLInputElement>(`[name="${name}"]:checked`)?.value;
 function flip(r: HTMLElement, name: string, on: boolean): void {
   const s = q<HTMLInputElement>(r, `input[type="checkbox"][role="switch"][name="${name}"]`);
   s.checked = on;
@@ -266,13 +265,6 @@ test("coming-soon providers are shown but not selectable", async () => {
   expect([provider.isOpen(), provider.trigger.value]).toEqual([true, ""]);
 });
 
-test("presence offers only Orb and Voice only: no character picker (characters removed)", async () => {
-  const { root: r } = await loaded();
-  expect(r.querySelector('[name="presence-character"]')).toBeNull();
-  const opts = [...r.querySelectorAll<HTMLInputElement>('[name="presence-mode"]')].map((o) => o.value);
-  expect(opts).toEqual(["orb", "voice-only"]);
-});
-
 test("the reply-language note says input is never locked", async () => {
   const { root: r } = await loaded();
   expect(q<HTMLElement>(r, '[data-setting="reply-language"] .hint').textContent).toBe(REPLY_LANGUAGE_NOTE);
@@ -395,7 +387,7 @@ test("a refused change, edited again while Engine was away, is sent once Engine 
   listOn(root, "replyLanguage").pick("Ukrainian");
   await c.flush();
   isDown = true;
-  pick(root, "presence-mode", "voice-only");
+  c.edit((d) => { d.presence.mode = "voice-only"; });
   await c.flush();
   expect(states.at(-1)).toBe("unreachable");
   isDown = false;
@@ -461,14 +453,14 @@ test("onSaved reports what the Engine stored (presence repaints live), and not o
   const saved: EngineSettings[] = [];
   const ok = setup({ onSaved: (st) => saved.push(st) });
   await ok.c.load();
-  change(ok.root, "presence-mode", "voice-only");
+  ok.c.edit((d) => { d.presence.mode = "voice-only"; });
   await ok.c.flush();
   expect(saved.map((x) => x.presence.mode)).toEqual(["voice-only"]);
   ok.root.remove();
 
   const bad = setup({ putStatus: 400, putIssues: ["nope"], onSaved: (st) => saved.push(st) });
   await bad.c.load();
-  change(bad.root, "presence-mode", "voice-only");
+  bad.c.edit((d) => { d.presence.mode = "voice-only"; });
   await bad.c.flush();
   expect(saved.length).toBe(1);
 });
@@ -601,17 +593,6 @@ test("when every try is refused the edit stays in the form, nothing is overwritt
   await s.c.load();
   expect(e.get().voice.replyLanguage).toBe("uk");
   expect(e.get().presence.character).toBe("bit");
-});
-
-test("an Engine still on the removed character look shows it, and picking Orb saves the orb", async () => {
-  const view = sampleView();
-  view.settings.presence = { mode: "character", character: "bit" };
-  const s = setup({ view });
-  await s.c.load();
-  expect(picked(s.root, "presence-mode")).toBe("character");
-  change(s.root, "presence-mode", "orb");
-  await settle(s.c);
-  expect(s.puts.at(-1)!.body.presence).toEqual({ mode: "orb", character: "bit" });
 });
 
 test("a choice made on segments is saved, and the picked segment keeps the keyboard focus after the repaint", async () => {

@@ -140,3 +140,32 @@ test("a source longer than the window shows its beginning, the name of the site"
   });
   expect(seen).toEqual({ startCut: 0, tooLong: true });
 }, T);
+
+test("Deny stays in one place from card to card, and no button that allows something comes under the pointer there", async () => {
+  const folder: TaskRow["card"] = { n: 7, hash: "hash-b", answers: ["deny", "always", "task"], ask: { kind: "folder", path: "/Users/dana/Desktop", cloud: false } };
+  const command: TaskRow["card"] = { n: 8, hash: "hash-c", answers: ["deny", "task", "once"], ask: { kind: "command", argv: ["ls"], folder: "/Users/dana/Desktop", cwd: "/Users/dana/Desktop", internet: false } };
+  const internet: TaskRow["card"] = { n: 9, hash: "hash-d", answers: ["deny", "task"], ask: { kind: "internet", folder: "/Users/dana/Desktop", lasting: false } };
+  const shown: Shown = { tasks: [] };
+  const shownNow = (card: TaskRow["card"]): void => { shown.tasks = [row(1, "Compare three note apps", { status: "waiting", card })]; };
+  const { e } = await daemon(shown);
+  for (const [label, page, size] of [["tasks", "tasks.html", { width: 384, height: 700 }], [`task-${idOf(1)}`, "task.html", { width: 384, height: 560 }]] as const) {
+    const places: { left: number; up: number; right: number; yes: number }[] = [];
+    for (const card of [CARD, folder, command, internet]) {
+      shownNow(card);
+      const w = await e.open(label, page);
+      await w.setViewportSize(size);
+      const deny = w.getByRole("button", { name: "Deny" });
+      await deny.waitFor();
+      places.push(await deny.evaluate((b) => {
+        const box = b.getBoundingClientRect();
+        const end = (b.closest(".tk-answer") ?? b).getBoundingClientRect().bottom;
+        const others = [...(b.closest(".tk-answer")?.querySelectorAll("button") ?? [])].filter((o) => o !== b).map((o) => o.getBoundingClientRect().left);
+        return { left: box.left, up: end - box.bottom, right: box.right, yes: Math.min(...others) };
+      }));
+      await e.shot(w, `deny-${label}-${card!.n}`);
+      await w.close();
+    }
+    expect(new Set(places.map((p) => `${p.left} ${p.up}`)).size).toBe(1);
+    expect(Math.min(...places.map((p) => p.yes))).toBeGreaterThan(Math.max(...places.map((p) => p.right)));
+  }
+}, T);

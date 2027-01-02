@@ -1,0 +1,29 @@
+{
+  "from": "engine-avatars/avatars/chibi",
+  "commit": "28bc9425c1fbc0b9e86e5c7a7f7d54f2d66b217d",
+  "date": "2027-01-01",
+  "files": {
+    "LICENSE": "8c3f1b781221c04f9f3f293c29d506174ffa4585ad99fe8bc1e136e3ff87654b",
+    "body.ts": "8e2cbee2a390ee83d3377b4d9e5f1e015baa90783fc3f8a8c61e27d8afec7b89",
+    "data.ts": "37d10abdc9a8cd161725b4ffc94cd951b6089a6f0eb7f271219fca6c6881936e",
+    "face.ts": "135afa347b55021e90851cd2c034da2df05b3a78213796cb1c3909456d99f138",
+    "fx.ts": "7f383f7f4882a25f1ff8da27e3cc73ad73a5b331b4637746d13d12d411d8fefa",
+    "index.ts": "ab540bc2248f46bfcad2085975fbddb2d0359f3a42de58cbe5106bf8650f9bd8",
+    "model/chibi.json": "c51f6fb8cd0b37897ba51a2fe0cae64da2ca7c57985fd64686018343411b2ede",
+    "model/chibi.webp": "54181b5958565d2069081c2ff29f3f204b15fa36d5502e8e735b91c9d6ba2c12",
+    "motion.ts": "8e1f0fb82894f98d2b2d8f0f0de9a50117704b693edbd8e4faae2333c96b5ddc",
+    "mount.ts": "269750a985844ecd456c4b610f31b23660ee4f6eb49917ed2644ff74c4e6620a",
+    "moves.ts": "5b53d609a953475f8549ffa8c9b712f5f22ab738f2dc7ee0633622584c6e2458",
+    "num.ts": "b719f468a3305c8e36d433ce2fb558566bd93c869b00d7454e6dd9cb0c1515c9",
+    "puppet.ts": "964580ac854e582e8ee2938bcc159e8acf8fc43be9d5e2446bed75a74313b3c1",
+    "shape.ts": "5c042526ddbfcc12a56dde335d0e37ca98bfd9b46a7178654ae8d5697a66bcc5",
+    "stage.ts": "dafee9015b53c51d6cb67272d5c2d25c7d0d47e7388662c676e26cc202ec7fb9",
+    "stills/idle.webp": "c29655abd6b1ea27a5c0777fe6219c66c72f8eea5cd2603c6d033cf02da13d6c",
+    "stills/listening.webp": "0370452528365ceb6945a263e0a4d0427126384d69e0f366041f71f5899ff867",
+    "stills/muted.webp": "9ddd3d4b40c9711d890c8474e664dc5377e6dac9b5f915134af63bc30917c900",
+    "stills/speaking.webp": "e8864f76cdf4469c51dde8fe6555e9c33623c110235b616d957377b028851632",
+    "stills/thinking.webp": "220970aaf6f3e28a08ea9030d07d61cba16d252efb15c98538e95f8f184ef6ab",
+    "stills/working.webp": "9946b1ed9e67652ba122b03a856d27113c94a11d2eb7b7815b2538db4011b99f",
+    "types.ts": "f57c15394d1a0712f33a790c3089f2686a1f4028c73d800575d94738cc33ce53"
+  }
+}

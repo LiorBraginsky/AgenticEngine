@@ -176,6 +176,20 @@ test("a long history opens at the latest message and scrolls inside its page; a 
   expect([await title(s), await opened.locator(".fact-text").innerText(), await focused(opened)]).toEqual(["Facts", expect.stringContaining("Prefers trains to planes."), true]);
 }, T);
 
+test("History is never wider than its window, also in the moment it opens beside a scroll bar", async () => {
+  const e = (engine = await startFull());
+  const s = await openMemory(e);
+  await s.setViewportSize({ width: 640, height: 480 });
+  await s.locator("#settings-main[data-bar]").waitFor();
+  const sideways = await s.evaluate(`(() => {
+    const main = document.getElementById("settings-main"), wide = () => main.scrollWidth - main.clientWidth;
+    document.querySelector('button[data-setting="history"]').click();
+    const atOnce = wide();
+    return new Promise((done) => requestAnimationFrame(() => setTimeout(() => done({ atOnce, drawn: wide() }))));
+  })()`);
+  expect(sideways).toEqual({ atOnce: 0, drawn: 0 });
+}, T);
+
 test("the results of a search can be scrolled when it starts on the History page", async () => {
   const e = (engine = await startFull());
   const s = await openMemory(e);

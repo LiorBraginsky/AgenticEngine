@@ -55,4 +55,4 @@ The first run asks for your languages, which turns voice on, then for a model, a
 ## What comes next
 Not in Engine yet: seeing the screen and using the Mac for you, a signed app you can simply download, and later a phone and cloud version.
 
-Engine is open source under the [Apache 2.0](LICENSE) license.
+Engine is open source under the [Apache 2.0](LICENSE) license, except the characters: the forest spirit, the pixel mage and the chibi belong to their author and may be used only as part of Engine, see [NOTICE](NOTICE).

@@ -1,8 +1,7 @@
 import type { WindowKind } from "@agentic/contracts";
 import type { PillPref, PillPosition } from "../appearance/prefs.js";
 import { CONVERSATION_TITLE } from "../palette/commands.js";
-import type { PresenceMode } from "../presence/presets.js";
-import { DEFAULT_PRESENCE } from "../presence/prefs.js";
+import { DEFAULT_PRESENCE, type PresencePref } from "../presence/prefs.js";
 import { mountPresence } from "../presence/render.js";
 import { h, setting } from "./dom.js";
 import { nameOf } from "./index-of-settings.js";
@@ -46,7 +45,7 @@ function miniPalette(): HTMLElement {
 
 export interface LookPreview {
   readonly el: HTMLElement;
-  show(pill: PillPref, mode: PresenceMode): void;
+  show(pill: PillPref, pref: PresencePref): void;
 }
 
 export function mountLookPreview(host: HTMLElement, onPlace: (at: Spot) => void): LookPreview {
@@ -66,11 +65,11 @@ export function mountLookPreview(host: HTMLElement, onPlace: (at: Spot) => void)
   const el = setting("pill-position", h("div", { className: "lk-top" }, [desk, hint]));
   el.hidden = true;
   host.prepend(el);
-  const presence = mountPresence(orb, DEFAULT_PRESENCE, "lg");
+  const presence = mountPresence(orb, DEFAULT_PRESENCE, "lg", "idle", { tiny: true });
 
   return {
     el,
-    show({ position, custom, style }, mode) {
+    show({ position, custom, style }, pref) {
       el.hidden = false;
       const dragged = position === "custom" ? custom : null;
       if (dragged) put(pill, dragged, NO_EDGE);
@@ -78,7 +77,7 @@ export function mountLookPreview(host: HTMLElement, onPlace: (at: Spot) => void)
       for (const spot of spots) spot.setAttribute("aria-pressed", String(spot.dataset["place"] === position));
       hint.textContent = dragged ? DRAGGED_HINT : SPOT_HINT;
       pill.dataset["style"] = style;
-      presence.setPref({ ...DEFAULT_PRESENCE, mode });
+      presence.setPref(pref);
       presence.update({ state: "idle", label: "", elapsedMs: 0 });
     },
   };

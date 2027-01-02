@@ -54,5 +54,5 @@ test("a person's own server is never taken for a catalogue one", () => {
     stdio("npx", FILES, { PATH: "/tmp/bin" }),
     stdio("npx", FILES, {}, "/tmp"),
     stdio("npx", BRAVE, { BRAVE_API_KEY: "k", NODE_OPTIONS: "--require /tmp/x.js" }),
-  ]) expect([own, from(own)]).toEqual([own, undefined]);
+  ]) expect([own, from(own)]).toStrictEqual([own, undefined]);
 });

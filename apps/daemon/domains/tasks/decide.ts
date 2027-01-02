@@ -3,7 +3,7 @@ import { dirname } from "node:path";
 import { z } from "zod";
 import { isKnownAddress, isPrivateHost, pageAddress } from "./addresses.js";
 import { inCloudFolder, inDataDir, isClosedFile, isClosedFolder, isUnder, type Place, type Surroundings } from "./places.js";
-import { permissionsOf, type Given, type Scope } from "./saved.js";
+import { permissionsOf, readAsk, type Given, type Scope } from "./saved.js";
 import type { TaskStep } from "./store.js";
 import { readStepText } from "./texts.js";
 
@@ -49,6 +49,7 @@ export const REFUSALS = {
   engine: "Engine's own data folder is closed to tasks.",
   closed: "This folder is closed to tasks: it is a system folder, the whole home folder or a hidden one.",
   off: "The person turned this tool off.",
+  denied: "Not done: the person has denied this task access there. Do not ask for it again or for a folder around it. Go on without it and say so; only a new message from the person changes this.",
 } as const;
 export type RefusalReason = keyof typeof REFUSALS;
 
@@ -197,7 +198,30 @@ function decideConnector(action: Extract<Action, { kind: "connector" }>, mode: T
   return mode === "manual" ? card("manual", ["deny", "always", "once"]) : RUN;
 }
 
+const folderAskedFor = (request: TaskAsk): string | undefined => (request.kind === "folder" ? request.path : request.kind === "file" ? dirname(request.path) : undefined);
+
+export function foldersDenied(steps: readonly TaskStep[]): string[] {
+  const wroteAt = Math.max(...steps.map((s) => (s.kind === "user" && s.status === "done" && s.answer !== "deny" ? s.createdAt : -Infinity)));
+  return steps.flatMap((s) => {
+    const saved = s.answer === "deny" && (s.endedAt ?? s.createdAt) >= wroteAt ? readAsk(s.ask) : undefined;
+    return (saved && folderAskedFor(saved.ask)) ?? [];
+  });
+}
+
+function wasDenied(request: TaskAsk, { n, steps, around }: Situation): boolean {
+  const wanted = folderAskedFor(request);
+  if (wanted === undefined) return false;
+  return foldersDenied(steps.filter((s) => s.n !== n)).some(
+    (denied) => wanted === denied || (isUnder(wanted, denied) && !isClosedFolder(denied, around.home)) || (request.kind === "folder" && isUnder(denied, wanted)),
+  );
+}
+
 export function decide(action: Action, mode: TaskMode, situation: Situation): Decision {
+  const decision = decideAlone(action, mode, situation);
+  return decision.do === "ask" && wasDenied(decision.ask, situation) ? refuse("denied") : decision;
+}
+
+function decideAlone(action: Action, mode: TaskMode, situation: Situation): Decision {
   switch (action.kind) {
     case "search":
       return RUN;

@@ -267,6 +267,7 @@ describe("answering a card", () => {
     start(first, command);
     const { hash } = card()!;
     press("deny");
+    store.addStep(task, { kind: "user", status: "done", said: { text: "go on" } }, NOW + 2);
     const second = queue();
     start(second, command);
     expect(press("task", { hash })).toStrictEqual({ ok: false, error: "changed" });
@@ -310,6 +311,33 @@ describe("answering a card", () => {
     expect(states(n)).toStrictEqual({ task: "working", step: "done", answer: "deny", attempts: 0 });
     expect(readStepText(store.step(task, n)!.output)).toStrictEqual({ text: DENIED });
     expect(start(n, command)).toBe("not_ready");
+  });
+
+  test("after Deny for a file, a wider request for its folder shows no card: the step counts as not allowed", () => {
+    const first = queue("write_file");
+    start(first, write);
+    press("deny");
+    const wider = queue();
+    expect(start(wider, command)).toBe("refused");
+    expect(states(wider)).toStrictEqual({ task: "working", step: "done", answer: "deny", attempts: 0 });
+    expect(readStepText(store.step(task, wider)!.output)).toStrictEqual({ text: REFUSALS.denied });
+    db.query("UPDATE tasks SET status = 'done'").run();
+    expect(store.endedNotAllowed(store.task(task)!)).toBe(true);
+  });
+
+  test("words written before Deny was pressed do not lift it", () => {
+    start(queue("write_file"), write);
+    store.addStep(task, { kind: "user", status: "done", said: { text: "and be quick" } }, NOW);
+    press("deny");
+    expect(start(queue(), command)).toBe("refused");
+  });
+
+  test("a call that fails by itself in a denied folder counts as not allowed too", () => {
+    start(queue("write_file"), write);
+    press("deny");
+    const n = queue("write_file");
+    expect(gate.start(task, n, () => ({ refused: "no such text", place: place(at("demo", "b.md")) }), NOW).do).toBe("refused");
+    expect(states(n).answer).toBe("deny");
   });
 
   test("a card on a stopped task takes no answer", () => {

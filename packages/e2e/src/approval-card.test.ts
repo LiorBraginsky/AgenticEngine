@@ -34,3 +34,22 @@ test("the approval card holds the whole letter: names first, the rest by scrolli
   expect({ atEnd: box.atEnd, scrolled: box.scrolled }).toEqual({ atEnd: true, scrolled: true });
   expect(await frame.locator("#allow").isVisible()).toBe(true);
 }, T);
+
+test("Deny stands in one column from card to card, and every button that allows something is to its right", async () => {
+  const e = (engine = await Engine.start());
+  const widget = await e.open("widget", "widget.html");
+  await settled(widget);
+  const places: { left: number; right: number; yes: number }[] = [];
+  for (const kind of [undefined, "send", "turn_on", "work"]) {
+    const card = approvalCardArgs({ id: `a-${kind}`, connectorName: "Mail", toolName: "send_mail", arguments: { to: "ana@example.com" }, ...(kind === undefined ? {} : { kind, card: { ask: `Ask ${kind}?`, note: "" } }) });
+    await widget.evaluate((payload) => (globalThis as unknown as { __TAURI_INTERNALS__: { invoke(c: string, a: object): Promise<void> } }).__TAURI_INTERNALS__.invoke("plugin:event|emit", { event: "show-app", payload }), card);
+    const frame = widget.frameLocator("#widget-content iframe").last();
+    await frame.getByRole("heading", { name: kind === undefined ? "Send mail?" : `Ask ${kind}?` }).waitFor();
+    await frame.locator("#allow:enabled").waitFor();
+    await e.shot(widget, `approval-${kind ?? "once"}`);
+    const [deny, ...yes] = await frame.locator("button:visible").evaluateAll((all) => all.map((b) => b.getBoundingClientRect()).map(({ left, right }) => ({ left, right })));
+    places.push({ ...deny!, yes: Math.min(...yes.map((b) => b.left)) });
+  }
+  expect(new Set(places.map((p) => p.left)).size).toBe(1);
+  expect(Math.min(...places.map((p) => p.yes))).toBeGreaterThan(Math.max(...places.map((p) => p.right)));
+}, T);

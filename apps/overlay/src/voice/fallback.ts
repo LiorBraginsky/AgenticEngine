@@ -1,6 +1,7 @@
 import type { VoiceFallbackView, VoiceModelsView } from "@agentic/contracts";
 import { background } from "../lifecycle/background.js";
 import type { VoiceModelsResult } from "../settings/api.js";
+import { isGone } from "../settings/voice/load.js";
 import { button, el } from "../ui/ds.js";
 import { closeButton } from "../widgets/card-chrome.js";
 
@@ -23,7 +24,8 @@ export function fallbackText(view: VoiceModelsView, f: VoiceFallbackView): { sta
   const label = f.label ?? labelOf(view, f.model);
   const files = view.states[f.model]?.state;
   const trouble = f.label === undefined ? undefined : serviceTrouble(label, f.why);
-  const reason = files !== undefined && !ON_DISK.has(files) ? `${label} is not downloaded yet.`
+  const reason = isGone(view, f.model) ? `${label} is no longer offered. Pick another voice in Settings.`
+    : files !== undefined && !ON_DISK.has(files) ? `${label} is not downloaded yet.`
     : trouble !== undefined ? trouble
     : f.during === "speaking" ? `${label} stopped while speaking (${f.why}).`
     : `${label} did not load (${f.why}).`;
@@ -61,7 +63,8 @@ export function createFallbackSlots(retry: (model: string) => void, languageOf?:
       ]),
       again,
     );
-    if (focused) again.focus({ preventScroll: true });
+    again.hidden = view !== undefined && isGone(view, f.model);
+    if (focused && !again.hidden) again.focus({ preventScroll: true });
   }
 
   return {
@@ -151,7 +154,7 @@ export async function createFallbackCard(model: string, deps: FallbackCardDeps):
   };
   const again = button("Try again", { onClick: () => background(press(), "voice/fallback") });
   const actions = el("div", "rule-note-actions", [again]);
-  card.append(head, text, problem, actions, closeButton(deps.leave, "Close"));
+  card.append(head, text, problem, ...(isGone(first.view, model) ? [] : [actions]), closeButton(deps.leave, "Close"));
   background(watch(), "voice/fallback");
   return card;
 }

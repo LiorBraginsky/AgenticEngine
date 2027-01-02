@@ -2,7 +2,7 @@ import { voiceMode, type VoiceChoices } from "@agentic/contracts";
 import { background } from "../lifecycle/background.js";
 import type { VoiceModelsView } from "../settings/types.js";
 import { listed, neededModels } from "../settings/voice/choices.js";
-import { progressText } from "../settings/voice/load.js";
+import { isGone, progressText } from "../settings/voice/load.js";
 import { button } from "../ui/ds.js";
 import { allHere, partOf, type Part, type VoiceLoad } from "./voice-load.js";
 import { band, el, row } from "./voice-rows.js";
@@ -29,7 +29,8 @@ interface Line {
 }
 
 function linesOf(deps: VoiceStatusDeps, load: VoiceLoad, view: VoiceModelsView): Line[] {
-  const { hear, speak } = neededModels(deps.voice(), voiceMode(deps.voice()));
+  const { hear, speak: voices } = neededModels(deps.voice(), voiceMode(deps.voice()));
+  const speak = voices.filter((id) => !isGone(view, id));
   const names = (ids: readonly string[]): string => listed(ids.map((id) => view.models.find((m) => m.id === id)?.label ?? id));
   const line = (key: string, ids: string[], name: string, sub: string): Line[] =>
     ids.length === 0 ? [] : [{ key, ids, name, sub, part: partOf(view, ids, load.asked()) }];

@@ -13,13 +13,14 @@ import { stateText, workingOn } from "./model-state.js";
 import { pressQueue } from "./press-queue.js";
 import { ignoreSecondPress } from "./second-press.js";
 import type { SettingsView } from "./types.js";
-import { press, UNDO, undoing, undoLine, UNDONE, type Done } from "./undo-line.js";
+import { isFocusLost, isInNotice, press, shownOf, UNDO, undoing, undone, undoNotice, type Done, type Tell } from "./undo-notice.js";
 
 export interface MyModelsDeps {
   api: SettingsApiDeps;
   onSaved(): void;
   onAnswer(now: AnswersNow): void;
   onMore(): void;
+  tell: Tell;
   troubleOf?: TroubleOf;
   tasks?(): readonly TaskRow[];
   schedule?: (run: () => void) => () => void;
@@ -47,10 +48,12 @@ export function mountMyModels(el: HTMLElement, deps: MyModelsDeps): MyModelsPane
   let shown = "";
   let done: Done | undefined;
   const tasks = (): readonly TaskRow[] => deps.tasks?.() ?? [];
-  const line = undoLine((d) => guard(UNDO, () => change(deps.api, undoing(d)).then((r) => {
-    if (r.kind === "ok") done = UNDONE;
+  let isLeft = false;
+  const notice = undoNotice(deps.tell);
+  const undo = (d: Done): void => guard(UNDO, () => change(deps.api, undoing(d)).then((r) => {
+    if (r.kind === "ok" && !isLeft) done = undone();
     return r;
-  }), d.at)());
+  }), d.at)();
   const more = setting("get-models", h("div", {}, [button(nameOf("get-models"), { onClick: deps.onMore, attrs: { name: "get-models", "data-item": "get-models", "data-action": "get-models" } })]));
   const part = setting("my-models", h("div", { className: "mm-part" }));
   const screen = createGetModels({
@@ -92,7 +95,7 @@ export function mountMyModels(el: HTMLElement, deps: MyModelsDeps): MyModelsPane
   };
 
   async function run(task: () => Promise<ListChange>, isNext: boolean, back: string | undefined): Promise<void> {
-    const from = focused();
+    const from = focused() ?? (isInNotice(document.activeElement) ? UNDO : undefined);
     const earlier = isNext ? failed : undefined;
     busy = true;
     draw();
@@ -102,14 +105,17 @@ export function mountMyModels(el: HTMLElement, deps: MyModelsDeps): MyModelsPane
       failed ??= earlier;
     } finally {
       busy = false;
-      const lost = document.activeElement === document.body || document.activeElement === null;
+      const lost = isFocusLost();
       draw();
       secondPress.moved();
       if (from !== undefined && (lost || document.activeElement === document.body)) focusOn(back ?? from);
     }
   }
 
-  const guard = (key: string, task: () => Promise<ListChange>, back?: string) => (): void => queue.add(key, (isNext) => run(task, isNext, back));
+  const guard = (key: string, task: () => Promise<ListChange>, back?: string) => (): void => {
+    isLeft = false;
+    queue.add(key, (isNext) => run(task, isNext, back));
+  };
 
   function stateOf(v: SettingsView, m: ModelRow, now: AnswersNow): HTMLElement | null {
     if (m.problem !== undefined) return h("span", { className: "mm-problem", text: m.problem });
@@ -121,8 +127,8 @@ export function mountMyModels(el: HTMLElement, deps: MyModelsDeps): MyModelsPane
   function links(v: SettingsView, m: ModelRow): HTMLElement[] {
     const rests = m.paused === true;
     const link = (text: string, key: string, onClick: () => void): HTMLElement =>
-      button(text, { kind: "link", tone: text === "Remove" ? "danger" : "quiet", className: "link", onClick, attrs: { "aria-label": `${text} ${m.name}`, "data-action": text.toLowerCase(), "data-focus": `${key} ${m.ref}` } });
-    const act = (key: string, edit: Parameters<typeof press>[1], said: string): (() => void) => guard(`${key} ${m.ref}`, () => press(deps.api, edit, said, (d) => { done = d === undefined ? undefined : { ...d, at: `${key} ${m.ref}` }; }));
+      button(text, { kind: "link", tone: text === "Remove" ? "danger" : "quiet", className: "link", onClick, attrs: { "aria-label": `${text} ${m.name}`, "data-action": text.toLowerCase(), "data-focus": `${key} ${m.ref}`, name: `${key} ${m.ref}` } });
+    const act = (key: string, edit: Parameters<typeof press>[1], said: string): (() => void) => guard(`${key} ${m.ref}`, () => press(deps.api, edit, said, (d) => { done = d === undefined || isLeft ? undefined : { ...d, at: `${key} ${m.ref}` }; }));
     return [
       ...(rests || !mustStayOn(v, m.ref) ? [link(rests ? "Resume" : "Pause", "pause", act("pause", pausing(m, !rests), rests ? `${m.name} works again.` : `${m.name} is paused.`))] : []),
       ...(m.inUse || workingOn(tasks(), m.ref) > 0 ? [] : [link("Remove", "remove", act("remove", listing(m, false), `${m.name} is off your list.`))]),
@@ -175,7 +181,7 @@ export function mountMyModels(el: HTMLElement, deps: MyModelsDeps): MyModelsPane
   }
 
   function focusOn(key: string): void {
-    ([...el.querySelectorAll<HTMLElement>("[data-focus]")].find((n) => n.dataset["focus"] === key) ?? part.querySelector(`button[name="${UNDO}"]`) ?? more.querySelector("button"))?.focus({ preventScroll: true });
+    ([...el.querySelectorAll<HTMLElement>("[data-focus]")].find((n) => n.dataset["focus"] === key) ?? part.querySelector<HTMLElement>('[aria-checked="true"]') ?? more.querySelector("button"))?.focus({ preventScroll: true });
   }
 
   function draw(): void {
@@ -184,12 +190,12 @@ export function mountMyModels(el: HTMLElement, deps: MyModelsDeps): MyModelsPane
     const now = answersNow(v, local, deps.troubleOf);
     deps.onAnswer(now);
     const rows = modelRows(v);
-    line.show(v, done, busy);
+    if (!busy) notice(shownOf(v, done, undo));
     const next = JSON.stringify([rows.map((r) => [r, connectedBy(v, r.ref), stateText(v, r, tasks()), mustStayOn(v, r.ref)]), now.ok, asksForTools(v), busy, failed]);
     if (next === shown) return;
     shown = next;
     const focus = focused();
-    refill(part, [rows.length === 0 ? h("p", { className: "hint", attrs: { "data-note": "none" }, text: "No model yet. Get one, or connect a service first." }) : list(v, rows, now), rows.length === 0 ? null : line.el, note(), ...toolsRow(v, rows.find((r) => r.inUse))].filter((n) => n !== null));
+    refill(part, [rows.length === 0 ? h("p", { className: "hint", attrs: { "data-note": "none" }, text: "No model yet. Get one, or connect a service first." }) : list(v, rows, now), note(), ...toolsRow(v, rows.find((r) => r.inUse))].filter((n) => n !== null));
     if (focus !== undefined) focusOn(focus);
   }
 
@@ -206,6 +212,7 @@ export function mountMyModels(el: HTMLElement, deps: MyModelsDeps): MyModelsPane
       screen.leave();
     },
     left() {
+      isLeft = true;
       done = undefined;
       draw();
     },

@@ -13,6 +13,7 @@ import { SETUPS } from "./voice/setup.js";
 
 const NOT_READ = "Engine can't read this key now.";
 const NO_ONE = "No other model can answer you. Choose one on the page Thinks first.";
+const NO_MEMORY = "No other model can remember. Get one on the page Thinks first.";
 
 const VOICE_PARTS = ["listens", "speaks"] as const;
 
@@ -66,7 +67,7 @@ function speakAsEasy(voice: VoiceSettings): void {
   for (const l of tableLanguages(voice)) if (speaksWith(voice, l) !== recommendedVoice(l)) voice.tts.languages[l] = recommendedVoice(l);
 }
 
-function voiceOn(voice: VoiceSettings, { service }: Offer, part: VoicePart): void {
+function voiceOn(voice: VoiceSettings, k: Known, { service }: Offer, part: VoicePart, earlier: Earlier): void {
   const was = voiceMode(voice);
   if (part === "listens") {
     if (was === "easy") speakAsEasy(voice);
@@ -76,7 +77,8 @@ function voiceOn(voice: VoiceSettings, { service }: Offer, part: VoicePart): voi
     if (was === "easy") hearHere(voice, DEFAULT_STT);
     if (was !== "cloud") hearWith(voice, null);
     const start = voiceToStart(voice, service);
-    speakWith(voice, start === undefined ? null : { service: service.id, voice: start.id, name: start.name });
+    const before = latestFirst(earlier, "speaks").find((s) => doerId(k.view, "speaks", s) === service.id)?.voice.cloud?.speak;
+    speakWith(voice, before ?? (start === undefined ? null : { service: service.id, voice: start.id, name: start.name }));
   }
   voice.mode = "cloud";
 }
@@ -123,9 +125,10 @@ export function thinksInstead(view: SettingsView, provider: string, { earlier, t
   return mine.find((m) => m.ref === before) ?? mine[0];
 }
 
-function remembersInstead(view: SettingsView, provider: string, { earlier, troubleOf }: Context): string | null {
-  const before = latestFirst(earlier, "remembers").map((settings) => rememberingNow({ ...view, settings }))
-    .find((ref) => ref !== null && canAnswer(view, provider, ref, troubleOf) && !isOff(earlier, "remembers", ownerOf(view, ref)));
+function remembersInstead(view: SettingsView, provider: string, { earlier, troubleOf }: Context): string | null | undefined {
+  const isFree = (ref: string): boolean => canAnswer(view, provider, ref, troubleOf) && !isOff(earlier, "remembers", ownerOf(view, ref));
+  const before = latestFirst(earlier, "remembers").map((settings) => rememberingNow({ ...view, settings })).find((ref) => ref !== null && isFree(ref));
+  if (isOfProvider(view, provider, thinkingNow(view))) return before ?? myModels(view).find((m) => isFree(m.ref))?.ref;
   return before === undefined || before === talkingRef(view) ? null : before;
 }
 
@@ -151,19 +154,22 @@ function leaveCloud(voice: VoiceSettings, before: VoiceMode | undefined): void {
   voice.mode = before === "easy" && !same(neededModels(voice, "manual"), neededModels(voice, "easy")) ? "manual" : before;
 }
 
-function switchOn(next: EngineSettings, { view }: Known, offer: Offer, part: Part): string | undefined {
-  if (part === "listens" || part === "speaks") voiceOn(next.voice, offer, part);
+function switchOn(next: EngineSettings, k: Known, offer: Offer, part: Part, earlier: Earlier): string | undefined {
+  if (part === "listens" || part === "speaks") voiceOn(next.voice, k, offer, part, earlier);
   else if (offer.model === undefined) return NOT_READ;
   else if (offer.model.paused === true) return pausedText(offer.model.name);
   else if (part === "remembers") next.models.memory = offer.model.ref;
-  else return thinkWith(next, view, offer.model);
+  else return thinkWith(next, k.view, offer.model);
   return undefined;
 }
 
 function switchOff(next: EngineSettings, k: Known, provider: string, part: Part, context: Context): string | undefined {
   if (part === "listens" || part === "speaks") voiceOff(next.voice, k, part, context.earlier);
-  else if (part === "remembers") next.models.memory = remembersInstead(k.view, provider, context);
-  else {
+  else if (part === "remembers") {
+    const ref = remembersInstead(k.view, provider, context);
+    next.models.memory = ref ?? null;
+    return ref === undefined ? NO_MEMORY : undefined;
+  } else {
     const model = thinksInstead(k.view, provider, context);
     return model === undefined ? NO_ONE : thinkWith(next, k.view, model);
   }
@@ -176,10 +182,9 @@ export function pressJob(next: EngineSettings, k: Known, provider: string, press
   const ready = { ...k, view: { ...k.view, settings: structuredClone(next) } };
   const offer = offerOf(ready, provider);
   if (offer === undefined) return NOT_READ;
-  if (on) return switchOn(next, ready, offer, part);
   const { last } = context;
-  const exact = last?.press.part === part && last.press.on ? undoOf(ready, { parts: [part], touched: last.touched }) : undefined;
-  const refused = switchOff(next, ready, provider, part, context);
+  const exact = last?.press.part === part && last.press.on !== on ? undoOf(ready, { parts: [part], touched: last.touched }) : undefined;
+  const refused = on ? switchOn(next, ready, offer, part, context.earlier) : switchOff(next, ready, provider, part, context);
   if (refused !== undefined || exact === undefined) return refused;
   if (doerId(k.view, part, exact) === doerId(k.view, part, next)) Object.assign(next, exact);
   return undefined;

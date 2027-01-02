@@ -33,7 +33,7 @@ const SWITCHES: readonly string[] = ["local", "custom", "sign-in", "remote"];
 
 export interface ServicePageDeps {
   api: SettingsApiDeps;
-  oneKey: Pick<OneKey, "draw" | "known" | "hasServices" | "reload" | "ask" | "endAsk" | "leaving" | "stop" | "release">;
+  oneKey: Pick<OneKey, "draw" | "known" | "hasServices" | "reload" | "ask" | "endAsk" | "left" | "leaving" | "stop" | "release">;
   retention: RetentionWatch;
   macModels: HTMLElement;
   open(page: PageId, item?: PageItem): void;
@@ -514,6 +514,7 @@ export function createServicePage({ api, oneKey, retention, macModels, open: ope
       if (at?.part !== part) return;
       voicePage.leave(part);
       oneKey.endAsk();
+      if (part === "service") oneKey.left();
       at = undefined;
       if (!isRunning()) setup.reset();
       bodies[part].replaceChildren();

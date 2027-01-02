@@ -42,7 +42,6 @@
 }
 .lk-words { display: flex; flex-direction: column; min-width: 0; }
 .lk-asked { color: var(--ds-text-3); }
-.lk-pill[data-style="compact"] .lk-asked { display: none; }
 
 .lk-desk .lk-palette {
   position: absolute; top: 76px; left: calc(50% - 125px); width: 250px; height: 99px;

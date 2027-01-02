@@ -9,7 +9,7 @@ import { useModel } from "./voice/pick.js";
 const SOUTH = "model:south";
 const SOUTHERN = service({ id: "south", label: "Southwind", keyProvider: SOUTH, starter: { id: "s1", name: "Sol", languages: ["en"] } });
 const BACK = "one-key-put-back";
-const UNDO = "one-key-back";
+const UNDO = "toast-undo";
 
 let open: ModelsHarness | undefined;
 afterEach(() => { open?.close(); open = undefined; });
@@ -38,7 +38,7 @@ async function start(view = two(), states: Record<string, ModelState> = {}) {
   });
   open = m;
   const box = (): HTMLElement => m.root.querySelector<HTMLElement>("[data-one-key]")!;
-  const find = (name: string): HTMLElement | null => box().querySelector<HTMLElement>(`[name="${name}"]`);
+  const find = (name: string): HTMLElement | null => (name === UNDO ? m.root : box()).querySelector<HTMLElement>(`[name="${name}"]`);
   const row = (): HTMLElement | null => find(BACK)?.closest<HTMLElement>(".field") ?? null;
   const go = async (provider: string): Promise<void> => {
     m.open(provider);
@@ -57,7 +57,7 @@ async function start(view = two(), states: Record<string, ModelState> = {}) {
     short: () => row()?.querySelector(".hint")?.textContent,
     facts: () => pointsIn(row()).map((x) => x.text),
     sight: () => [...box().querySelectorAll(".sp-before")].map((n) => n.textContent),
-    said: () => box().querySelector('[data-note="said"]')?.textContent,
+    said: () => m.root.querySelector('[data-toast] .st-toast-text')?.textContent ?? "",
     elsewhere: async (edit: (s: EngineSettings) => void): Promise<void> => {
       const now = structuredClone(engine.get());
       edit(now);
@@ -87,7 +87,7 @@ test("after several presses one button puts back all they changed, says it befor
   const saves = p.engine.puts.length;
   await p.press(BACK);
   expect([plain(p.engine.get()), p.engine.puts.length]).toEqual([plain(before), saves + 1]);
-  expect([p.said(), p.find(BACK) === null, document.activeElement === p.find(UNDO)]).toEqual(["All four jobs are back.", true, true]);
+  expect([p.said(), p.find(BACK) === null, document.activeElement === p.find("one-key thinks")]).toEqual(["All four jobs are back.", true, true]);
   await p.press(UNDO);
   expect(plain(p.engine.get())).toEqual(plain(tried));
   await p.press(BACK);

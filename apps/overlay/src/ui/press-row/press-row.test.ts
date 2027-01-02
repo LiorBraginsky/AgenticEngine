@@ -29,7 +29,7 @@ test("a row that opens a page ends with an arrow and keeps its line even when it
   const row = pressRow({ title: "Studio", sub: "Thinks", look: "door" });
   expect([row.className, row.lastElementChild?.tagName.toLowerCase(), row.textContent]).toEqual(["ds-press ds-press-door", "svg", "StudioThinks"]);
   expect(pressRow({ title: "Studio" }).querySelector("svg")).toBeNull();
-  expect(CSS).toContain(":first-child:not(.ds-press-bare, .ds-press-tile, .ds-press-door)");
+  expect(CSS).toContain(":first-child:not(.ds-press-door)::before { content: none; }");
 });
 
 test("the mark is filled for a chosen row and for one of several rows in use at once", () => {

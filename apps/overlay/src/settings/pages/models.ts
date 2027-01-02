@@ -67,6 +67,7 @@ export const models: SettingsPage = {
       openThinks: () => open("thinks"),
       openSpeaks: () => open("speaks"),
       troubleOf,
+      tell: (notice) => ctx.controller().tell("service", notice),
       onSaved: () => { refreshMine(); return ctx.controller().load(); },
     });
     let offersFrom: OfferPlace | undefined;
@@ -134,8 +135,8 @@ export const models: SettingsPage = {
       onFix: (fix, at = "") => fixes[fix](at),
       serviceOf: (model) => (view === undefined ? { name: model.via ?? "On this Mac", ...(model.via === undefined ? { local: true as const } : {}) } : speechService(view, oneKey.known(view).services, model)),
     });
-    const mine = mountMyModels(mineRoot, { api, onSaved: load, onAnswer: band.show, onMore: () => openOffers(), troubleOf, tasks: () => tasks });
-    const forTasks = mountTaskModels({ api, tasks: () => tasks, onSaved: () => { refreshMine(); load(); }, onAdd: () => open("add-for-tasks") });
+    const mine = mountMyModels(mineRoot, { api, onSaved: load, onAnswer: band.show, onMore: () => openOffers(), tell: (notice) => ctx.controller().tell("thinks", notice), troubleOf, tasks: () => tasks });
+    const forTasks = mountTaskModels({ api, tasks: () => tasks, onSaved: () => { refreshMine(); load(); }, onAdd: () => open("add-for-tasks"), tell: (notice) => ctx.controller().tell("tasks", notice) });
     const tasksApi = createTasksApi(api);
     const drawTasks = (): void => {
       if (view !== undefined) band.give(tasksNow(view, tasks));

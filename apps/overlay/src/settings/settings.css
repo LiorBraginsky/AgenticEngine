@@ -65,10 +65,11 @@ main[data-tab="get-voice"] [data-tab]:not([data-tab="get-voice"]) { display: non
 .card-title { font: 600 var(--ds-text-group)/1.3 var(--ds-font); color: var(--ds-text); margin: 0; }
 
 .st-toast {
+  box-sizing: border-box;
   position: fixed;
-  right: var(--ds-space-5);
+  left: calc(var(--ds-sidebar-w) + 20px);
   bottom: var(--ds-space-4);
-  max-width: min(420px, calc(100vw - var(--ds-sidebar-w) - 40px));
+  max-width: min(420px, calc(100vw - var(--ds-sidebar-w) - 170px));
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -94,6 +95,7 @@ h3 { font: 600 var(--ds-text-body)/1.3 var(--ds-font); margin: 0; }
   display: flex; flex-wrap: wrap; align-items: center; gap: 8px var(--ds-space-4);
   min-height: var(--ds-row-min); padding: 11px 0; border-top: 1px solid var(--ds-line);
 }
+.ds-press:hover + .field, .ds-press-with:hover + .field, .ds-press-with:hover + [data-setting] > .field { border-color: transparent; }
 .field-text, .field > .field-label { flex: 1 1 220px; min-width: 0; }
 .field-text { display: flex; flex-direction: column; gap: 2px; }
 .field-label { font-size: var(--ds-text-body); line-height: 1.35; overflow-wrap: anywhere; }

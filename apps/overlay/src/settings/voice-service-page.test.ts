@@ -49,7 +49,7 @@ async function open({ services = [{ ...LARK, key: "missing" }], voice = {}, key,
 const find = <T extends HTMLElement = HTMLElement>(selector: string): T | null => m.card().querySelector<T>(selector);
 const field = (name: string): HTMLInputElement => find<HTMLInputElement>(`[name="${name}"]`)!;
 const type = (name: string, value: string): void => { field(name).value = value; };
-const press = async (name: string): Promise<void> => { find(`[name="${name}"]`)!.click(); await tick(); };
+const press = async (name: string): Promise<void> => { (name === "toast-undo" ? m.root : m.card()).querySelector<HTMLElement>(`[name="${name}"]`)!.click(); await tick(); };
 const save = async (): Promise<void> => {
   find("form")!.dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true }));
   await tick();
@@ -83,8 +83,8 @@ test("right after a key a service only for voice gets both its jobs with one pre
   await save();
   await press("set voice");
   expect(p.engine.get().voice).toMatchObject({ mode: "cloud", cloud: { services: ["lark"], hear: { service: "lark" }, speak: { service: "lark", voice: "l1" } } });
-  expect([find("[data-set]") === null, find('[data-note="said"]')?.textContent]).toEqual([true, "Larkspur listens and speaks now."]);
-  await press("one-key-back");
+  expect([find("[data-set]") === null, m.root.querySelector('[data-toast] .st-toast-text')?.textContent ?? ""]).toEqual([true, "Larkspur listens and speaks now."]);
+  await press("toast-undo");
   expect(p.cloud()).toEqual({ services: ["lark"] });
 });
 

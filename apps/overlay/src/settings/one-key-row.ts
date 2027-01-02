@@ -14,6 +14,7 @@ import { notesBefore, readySets, type ReadySet } from "./ready-sets.js";
 import { ignoreSecondPress } from "./second-press.js";
 import { named, offerOf, partsOf, payerLine } from "./service-offer.js";
 import type { EngineSettings, SettingsView, VoiceLanguage, VoiceModelsView } from "./types.js";
+import { isFocusLost, undoNotice, type Shown, type Tell } from "./undo-notice.js";
 import { LANGUAGE_PACKS } from "../onboarding/language.js";
 import { speakHere, tableLanguages } from "./voice/choices.js";
 import { loadControl, type LoadScreen } from "./voice/load-control.js";
@@ -24,10 +25,10 @@ import { isInUse, whatStops } from "./voice/what-stops.js";
 const CHANGED_ELSEWHERE = "These settings changed meanwhile. Look at the list again.";
 const JOB_ICONS: Readonly<Record<string, IconName>> = { thinks: "brain", listens: "mic", speaks: "wave", remembers: "book" };
 const USED_ICON = 16;
-const UNDO = "one-key-back";
 const SETS = ["set voice", "set all", "set think"] as const;
 const PUT_BACK = "one-key-put-back";
 const BACK = "back";
+const JOBS = PARTS.map((p) => `one-key ${p}`);
 const STOP = "stop";
 const RELEASE = "release";
 
@@ -40,6 +41,7 @@ export interface OneKeyDeps {
   openThinks(): void;
   openSpeaks(): void;
   troubleOf: TroubleOf;
+  tell: Tell;
   onChange?(): void;
 }
 
@@ -50,6 +52,7 @@ export interface OneKey {
   release(provider: string, seen: SettingsView, remove: (way: Leave) => Promise<boolean>): Promise<string | undefined>;
   ask(provider: string): void;
   endAsk(): void;
+  left(): void;
   known(view: SettingsView): Known;
   readonly loads: LoadScreen;
   hasServices(): boolean;
@@ -94,9 +97,9 @@ function setRowOf(id: string, row: HTMLButtonElement, about: HTMLElement): HTMLE
 
 const isSetRow = (row: Edit["row"]): row is SetRow => SETS.some((s) => s === row);
 
-export function createOneKey({ api, onSaved, onModels, openThinks, openSpeaks, troubleOf, onChange }: OneKeyDeps): OneKey {
+export function createOneKey({ api, onSaved, onModels, openThinks, openSpeaks, troubleOf, tell, onChange }: OneKeyDeps): OneKey {
   const box = setting("services", h("section", { className: "card" }));
-  const said = h("p", { className: "hint", attrs: { "data-note": "said", role: "status" } });
+  const notice = undoNotice(tell);
   const list = h("div", { attrs: { role: "group", tabindex: "-1" } });
   const once = keeper();
   const applied = new Map<string, Applied>();
@@ -107,7 +110,8 @@ export function createOneKey({ api, onSaved, onModels, openThinks, openSpeaks, t
   let view: SettingsView | undefined;
   let provider = "";
   let browse: BrowseModels | undefined;
-  let undone = "";
+  let fresh: { of: object; said: string } | undefined;
+  let pressedAt: string | undefined;
   let asked: string | undefined;
   let running: Waiting | undefined;
   let busy = false;
@@ -195,7 +199,7 @@ export function createOneKey({ api, onSaved, onModels, openThinks, openSpeaks, t
     } finally {
       running = undefined;
       busy = false;
-      const isLost = document.activeElement === document.body || document.activeElement === null;
+      const isLost = isFocusLost();
       redraw();
       if (isLost && at === provider && isSetRow(row)) list.focus({ preventScroll: true });
       else if (isLost && at === provider) focusOn(...focus);
@@ -220,7 +224,7 @@ export function createOneKey({ api, onSaved, onModels, openThinks, openSpeaks, t
       return next();
     }
     background(saveEdit({
-      at, row: set ?? first, focus: set !== undefined ? [] : [`one-key ${first}`, UNDO],
+      at, row: set ?? first, focus: set !== undefined ? [] : [`one-key ${first}`],
       change: (settings, latest) => (set !== undefined ? giveJobs(settings, known(latest), at, parts, contextOf(at)) : pressJob(settings, known(latest), at, { part: first, on }, contextOf(at))),
       done: (saved, before, lostReply) => {
         if (!on) sawOff(earlier, saved, first, before);
@@ -233,7 +237,9 @@ export function createOneKey({ api, onSaved, onModels, openThinks, openSpeaks, t
   }
 
   function remember(at: string, what: Omit<Applied, "touched">, saved: SettingsView, before: EngineSettings, lostReply: Touched[] | undefined): void {
-    applied.set(at, { ...what, touched: lostReply ?? touchedBy(before, saved.settings) });
+    const now = { ...what, touched: lostReply ?? touchedBy(before, saved.settings) };
+    applied.set(at, now);
+    if (at === pressedAt) fresh = { of: now, said: now.said };
     download(what.parts, saved, before);
   }
 
@@ -249,12 +255,12 @@ export function createOneKey({ api, onSaved, onModels, openThinks, openSpeaks, t
   function stop(at: string): void {
     if (busy || view === undefined) return;
     if (wayOut(view, at, false).isAnswerless) return openThinks();
-    undone = "";
+    pressedAt = provider;
     failed.clear();
     let way: Leave | undefined;
     let was: Known | undefined;
     background(saveEdit({
-      at, row: STOP, focus: [UNDO],
+      at, row: STOP, focus: JOBS,
       change: (settings, latest) => {
         [way, was] = [wayOut(latest, at, false), known(latest)];
         return way.isAnswerless ? CHANGED_ELSEWHERE : void Object.assign(settings, way.next);
@@ -272,7 +278,7 @@ export function createOneKey({ api, onSaved, onModels, openThinks, openSpeaks, t
     applied.delete(at);
     steps.delete(at);
     if (asked === at) asked = undefined;
-    undone = "";
+    fresh = undefined;
   }
 
   async function saveRelease(at: string, shown: EngineSettings, remove: (way: Leave) => Promise<boolean>): Promise<string | undefined> {
@@ -326,7 +332,7 @@ export function createOneKey({ api, onSaved, onModels, openThinks, openSpeaks, t
       openThinks();
       return;
     }
-    undone = "";
+    pressedAt = provider;
     if (!busy) failed.clear();
     const isSame = (w: Waiting | undefined): w is Waiting => w?.at === provider && w.parts.includes(part);
     for (const w of waiting.filter((x) => isSame(x) && x.set === undefined)) waiting.splice(waiting.indexOf(w), 1);
@@ -340,7 +346,7 @@ export function createOneKey({ api, onSaved, onModels, openThinks, openSpeaks, t
 
   function choose({ id, gives }: ReadySet): void {
     if (isSaving()) return;
-    undone = "";
+    pressedAt = provider;
     if (!busy) failed.clear();
     if (id === "none") {
       closeSets(provider);
@@ -355,7 +361,7 @@ export function createOneKey({ api, onSaved, onModels, openThinks, openSpeaks, t
 
   function speakIn(l: VoiceLanguage, value: string): void {
     if (busy) return;
-    undone = "";
+    pressedAt = provider;
     const model = value === BY_SERVICE ? null : value.slice(HERE.length);
     const at = provider;
     background(saveEdit({
@@ -371,13 +377,14 @@ export function createOneKey({ api, onSaved, onModels, openThinks, openSpeaks, t
   function undo(at: string, { touched, parts, on }: Applied): void {
     const [first] = parts;
     if (busy) return;
+    pressedAt = at;
     background(saveEdit({
-      at, row: first ?? BACK, focus: [`one-key ${first ?? ""}`, PUT_BACK, ...PARTS.map((p) => `one-key ${p}`)],
+      at, row: first ?? BACK, focus: [`one-key ${first ?? ""}`, ...JOBS],
       change: (settings, latest) => (undoOf(known(latest), { parts, touched }) !== undefined ? void putBack(settings, touched) : CHANGED_ELSEWHERE),
       done: (saved, before) => {
         if (on === true) for (const part of parts) sawOff(earlier, saved, part, before);
         applied.delete(at);
-        if (at === provider) undone = "Undone.";
+        if (at === pressedAt) fresh = { of: {}, said: "Undone" };
       },
     }), "settings/one-key");
   }
@@ -386,11 +393,11 @@ export function createOneKey({ api, onSaved, onModels, openThinks, openSpeaks, t
 
   function goBack(at: string): void {
     if (busy) return;
-    undone = "";
+    pressedAt = provider;
     failed.clear();
     let way: WayBack | undefined;
     background(saveEdit({
-      at, row: BACK, focus: [UNDO],
+      at, row: BACK, focus: JOBS,
       change: (settings, latest) => {
         way = wayBackNow(known(latest), at);
         return way === undefined ? CHANGED_ELSEWHERE : void Object.assign(settings, way.next);
@@ -406,7 +413,7 @@ export function createOneKey({ api, onSaved, onModels, openThinks, openSpeaks, t
 
   function backRow(k: Known, last: Applied | undefined): HTMLElement[] {
     const way = wayBackNow(k, provider);
-    const undoes = last === undefined ? undefined : undoOf(k, last);
+    const undoes = last?.parts.length === 1 ? undoOf(k, last) : undefined;
     if (way === undefined || (undoes !== undefined && touchedBy(undoes, way.next).length === 0)) return [];
     const { short, facts, notes } = aboutBack(k, way);
     return [once("back", [provider, short, facts, busy], () => field("What you had before", button("Put back what I had", { disabled: busy, onClick: () => goBack(provider), attrs: { name: PUT_BACK } }), short, false, facts)), ...notes.map(noteLine)];
@@ -503,6 +510,14 @@ export function createOneKey({ api, onSaved, onModels, openThinks, openSpeaks, t
     box.style.minHeight = isSameWidth && width > 0 ? `${box.getBoundingClientRect().height}px` : "";
   }
 
+  function shownNow(k: Known, last: Applied | undefined): Shown | undefined {
+    if (fresh === undefined) return undefined;
+    const { of, said: text } = fresh;
+    if (of !== applied.get(provider)) return { of, text };
+    if (of !== last) return undefined;
+    return { of, text, ...(undoOf(k, last) === undefined ? {} : { undo: () => undo(provider, last) }) };
+  }
+
   function fill(): void {
     if (view === undefined) return;
     keepHeight();
@@ -513,15 +528,13 @@ export function createOneKey({ api, onSaved, onModels, openThinks, openSpeaks, t
     const isPressed = isSaving();
     const sets = offer === undefined ? [] : setsNow(k, offer);
     const isAsking = sets.length > 0;
-    const back = last === undefined || isPressed || undoOf(k, last) === undefined ? null : button("Undo", { kind: "plain", tight: true, onClick: () => undo(provider, last), attrs: { name: UNDO } });
-    const text = isPressed ? "" : last?.said ?? undone;
+    if (!isPressed) notice(shownNow(k, last));
     const rows = offer === undefined || isAsking ? [] : rowsOf(k, offer);
     const problems = [...SETS, BACK, STOP, ...PARTS].flatMap((p) => { const why = failed.get(`${provider} ${p}`); return why !== undefined ? [once(`problem ${p}`, [provider, why], () => h("p", { className: "error", attrs: { role: "alert", "data-note": "one-key-failed" }, text: why }))] : []; });
     const name = offer?.service.label ?? "";
     const title = isAsking ? `What should ${name} do?` : `What ${name} does for you`;
     list.setAttribute("aria-label", title);
     put(list, isAsking ? sets.map(setRow) : rows.map(rowOf));
-    const row = said.parentElement ?? h("div", { className: "sp-said" }, [said]);
     const payer = offer === undefined ? null : h("p", { className: "hint sp-before", text: payerLine(k.view, provider, offer.service.label) });
     if (isAsking) payer?.classList.add("sp-payer");
     const above = offer === undefined ? [] : [once("title", title, () => heading(title)), isAsking ? payer : null, list];
@@ -532,11 +545,8 @@ export function createOneKey({ api, onSaved, onModels, openThinks, openSpeaks, t
       ...(isAsking ? notesBefore(k, sets).map(noteLine) : beforePress(k, rows)),
       isAsking ? null : payer,
     ];
-    put(box, [...above, row, ...problems, ...below].filter((n) => n !== null));
-    for (const n of [...row.childNodes]) if (n !== said) n.remove();
-    if (back !== null) said.after(back);
-    if (said.textContent !== text) said.textContent = text;
-    box.hidden = offer === undefined && back === null && wayRow.length === 0 && problems.length === 0;
+    put(box, [...above, ...problems, ...below].filter((n) => n !== null));
+    box.hidden = offer === undefined && wayRow.length === 0 && problems.length === 0;
   }
 
   return {
@@ -545,7 +555,7 @@ export function createOneKey({ api, onSaved, onModels, openThinks, openSpeaks, t
       browse = onBrowse;
       if (at !== provider) {
         provider = at;
-        undone = "";
+        pressedAt = fresh = undefined;
         failed.clear();
         box.dataset["oneKey"] = at;
         fill();
@@ -560,12 +570,15 @@ export function createOneKey({ api, onSaved, onModels, openThinks, openSpeaks, t
       secondPress.moved();
     },
     endAsk() { asked = undefined; },
+    left() {
+      pressedAt = fresh = undefined;
+      redraw();
+    },
     known,
     loads,
     hasServices: () => services.loaded(),
     reload: () => services.refresh(),
     refresh() {
-      undone = "";
       background(services.refresh().finally(() => {
         if (isSettled) return;
         isSettled = true;

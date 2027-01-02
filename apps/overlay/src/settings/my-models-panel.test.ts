@@ -3,12 +3,13 @@ import { ENGINE_LOCAL_SERVER } from "./local-servers.js";
 import type { AnswersNow } from "./answers-now.js";
 import type { OfferPlace } from "./get-models.js";
 import { mountMyModels, type MyModelsPanel } from "./my-models-panel.js";
-import { A, B, DEFAULT, OURS, fakeEngine, flush, routerView, type FakeEngine } from "./my-models.test-util.js";
+import { A, B, DEFAULT, OURS, fakeEngine, flush, noticeIn, routerView, type FakeEngine } from "./my-models.test-util.js";
 
 let host: HTMLElement;
 let now: AnswersNow | undefined;
 let panel: MyModelsPanel;
 let calls: string[];
+let notice: ReturnType<typeof noticeIn>;
 afterEach(() => host.remove());
 
 async function mount(e: FakeEngine): Promise<void> {
@@ -18,7 +19,8 @@ async function mount(e: FakeEngine): Promise<void> {
   now = undefined;
   const mine = document.createElement("div");
   host.append(mine);
-  panel = mountMyModels(mine, { api: e.api, onSaved: () => calls.push("saved"), onAnswer: (a) => { now = a; }, onMore: () => calls.push("more"), schedule: () => () => undefined });
+  notice = noticeIn(host);
+  panel = mountMyModels(mine, { api: e.api, tell: notice.tell, onSaved: () => calls.push("saved"), onAnswer: (a) => { now = a; }, onMore: () => calls.push("more"), schedule: () => () => undefined });
   await panel.refresh();
   await flush();
 }
@@ -238,14 +240,14 @@ test("leaving Get more models before the saves finish: the list still shows them
   expect(q('[data-note="failed"]').textContent).toContain("unreachable");
 });
 
-test("keyboard focus stays on the tools switch, and goes to Undo after Remove", async () => {
+test("keyboard focus stays on the tools switch, and goes to the model in use after Remove", async () => {
   await mount(fakeEngine(two()));
   q('[name="my-model-tools"]').focus();
   await click('[name="my-model-tools"]');
   expect((document.activeElement as HTMLElement).getAttribute("name")).toBe("my-model-tools");
   q('[data-action="remove"]').focus();
   await click('[data-action="remove"]');
-  expect((document.activeElement as HTMLElement).textContent).toBe("Undo");
+  expect((document.activeElement as HTMLElement).dataset["model"]).toBe(A);
 });
 
 test("after the last model is removed the focus goes to Get more models, where no Undo stands", async () => {
@@ -308,8 +310,8 @@ test("Pause on Thinks rests a model: its row says so and can't be picked, until 
   expect([q(`${row(OURS)} .mm-now`).textContent, q(row(OURS)).getAttribute("aria-disabled"), (document.activeElement as HTMLElement).dataset["action"]]).toEqual(["Paused", "true", "resume"]);
   await click(row(OURS));
   expect(inUse()).toEqual([A]);
-  await click('[name="models-back"]');
-  expect([e.view.settings.myModels?.[1], q('[data-note="said"]').textContent]).toEqual([{ ref: OURS, name: "Ours" }, "Undone."]);
+  await click('[name="toast-undo"]');
+  expect([e.view.settings.myModels?.[1], notice.said()]).toEqual([{ ref: OURS, name: "Ours" }, "Undone"]);
   await click('[data-action="pause"]');
   await click('[data-action="resume"]');
   expect(e.view.settings.myModels?.[1]).toEqual({ ref: OURS, name: "Ours" });
@@ -330,9 +332,9 @@ test("Undo of Resume is gone once the model answers, so nothing tries to pause i
   const e = fakeEngine(v);
   await mount(e);
   await click('[data-action="resume"]');
-  expect(q('[name="models-back"]').textContent).toBe("Undo");
+  expect(q('[name="toast-undo"]').textContent).toBe("Undo");
   await click(row(OURS));
-  expect([inUse(), host.querySelector('[name="models-back"]') === null, q('[data-note="said"]').textContent]).toEqual([[OURS], true, ""]);
+  expect([inUse(), host.querySelector('[name="toast-undo"]') === null, notice.said()]).toEqual([[OURS], true, ""]);
 });
 
 test("quick presses on two rows of Thinks both count, and after Undo the keyboard is on the row pressed last", async () => {
@@ -347,8 +349,8 @@ test("quick presses on two rows of Thinks both count, and after Undo the keyboar
   await flush();
   expect(e.view.settings.myModels?.map((m) => m.paused)).toStrictEqual([undefined, true, true]);
   expect((document.activeElement as HTMLElement).dataset["focus"]).toBe(`pause ${B}`);
-  q('[name="models-back"]').focus();
-  await click('[name="models-back"]');
+  q('[name="toast-undo"]').focus();
+  await click('[name="toast-undo"]');
   expect(e.view.settings.myModels?.map((m) => m.paused)).toStrictEqual([undefined, true, undefined]);
   expect((document.activeElement as HTMLElement).dataset["focus"]).toBe(`pause ${B}`);
 });

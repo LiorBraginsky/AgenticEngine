@@ -1,7 +1,7 @@
-import type { PillPref, PillStyle } from "../appearance/prefs.js";
+import type { PillPref } from "../appearance/prefs.js";
 import { PILL_HEIGHT, PILL_MARGIN, PILL_WIDTH, type MonitorLike } from "./quick-voice.js";
 
-export const PILL_COMPACT_HEIGHT = 86;
+export const PILL_SIZE = { width: PILL_WIDTH, height: PILL_HEIGHT } as const;
 
 export interface Rect {
   x: number;
@@ -27,14 +27,10 @@ function workArea(m: MonitorLike): Area {
   };
 }
 
-export function pillSize(style: PillStyle): { width: number; height: number } {
-  return { width: PILL_WIDTH, height: style === "compact" ? PILL_COMPACT_HEIGHT : PILL_HEIGHT };
-}
-
 const clamp01 = (v: number): number => Math.min(1, Math.max(0, v));
 
 export function pillRect(m: MonitorLike, pill: PillPref): Rect {
-  return placeRect(m, pill, pillSize(pill.style));
+  return placeRect(m, pill, PILL_SIZE);
 }
 
 export function placeRect(m: MonitorLike, pill: PillPref, size: { width: number; height: number }): Rect {
@@ -64,8 +60,8 @@ export function placeRect(m: MonitorLike, pill: PillPref, size: { width: number;
   return { x: Math.round(x), y: Math.round(y), width, height };
 }
 
-export function customFromPoint(m: MonitorLike, style: PillStyle, x: number, y: number): { x: number; y: number } {
-  return customFromPointFor(m, pillSize(style), x, y);
+export function customFromPoint(m: MonitorLike, x: number, y: number): { x: number; y: number } {
+  return customFromPointFor(m, PILL_SIZE, x, y);
 }
 
 export function customFromPointFor(

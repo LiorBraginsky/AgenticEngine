@@ -8,7 +8,7 @@ import { touchedBy } from "./one-key.js";
 import { BIG, modelsView, NORTH, service, TALKING, viewWith } from "./one-key.test-util.js";
 import { openModels, tick, type ModelsHarness } from "./service-page.test-util.js";
 import type { EngineSettings, ModelState, SettingsView } from "./types.js";
-import { undoing } from "./undo-line.js";
+import { undoing } from "./undo-notice.js";
 
 const YES = "Disconnect and delete key";
 const SOUTH = "model:south";
@@ -73,7 +73,7 @@ async function start(v = view(), { at = NORTH, tasks = [], services = [service()
     await tick();
   };
   await go(at);
-  const find = (name: string): HTMLButtonElement | null => m.card().querySelector<HTMLButtonElement>(`[name="${name}"]`);
+  const find = (name: string): HTMLButtonElement | null => (name === "toast-undo" ? m.root : m.card()).querySelector<HTMLButtonElement>(`[name="${name}"]`);
   const press = async (name: string): Promise<void> => {
     const button = find(name)!;
     button.focus();
@@ -83,6 +83,7 @@ async function start(v = view(), { at = NORTH, tasks = [], services = [service()
   return {
     m, api, engine, sent, on, go, find, press, setKey,
     has: (...names: string[]): boolean[] => names.map((name) => find(name) !== null),
+    said: () => m.root.querySelector("[data-toast] .st-toast-text")?.textContent,
     note: (name: string) => m.card().querySelector(`[data-note="${name}"]`)?.textContent,
     asks: () => [...document.querySelectorAll("dialog[open] h2, dialog[open] .ds-ask-text > p")].map((n) => n.textContent),
     say: async (word: string): Promise<void> => {
@@ -140,13 +141,13 @@ test("no Undo and no Put back gives a job to a service whose key was deleted", a
   await p.press("one-key thinks");
   await p.press("one-key speaks");
   const south = structuredClone(p.engine.get());
-  expect(p.has("one-key-back")).toEqual([true]);
+  expect(p.has("toast-undo")).toEqual([true]);
   await p.go(NORTH);
   await p.press("disconnect");
   await p.say(YES);
-  expect([p.has("one-key-back", "one-key-put-back"), p.m.controller.undo(), jobs()]).toEqual([[false, false], false, false]);
+  expect([p.has("toast-undo", "one-key-put-back"), p.m.controller.undo(), jobs()]).toEqual([[false, false], false, false]);
   await p.go(SOUTH);
-  for (const name of ["one-key-back", "one-key-put-back"]) {
+  for (const name of ["toast-undo", "one-key-put-back"]) {
     p.find(name)?.click();
     await tick();
     expect(jobs()).toBe(false);
@@ -161,12 +162,12 @@ test("a job another service took over does not go back to one without its key: n
   await p.go(SOUTH);
   await p.press("one-key listens");
   await p.press("one-key thinks");
-  expect(p.has("one-key-back")).toEqual([true]);
+  expect(p.has("toast-undo")).toEqual([true]);
   await p.go(NORTH);
   await p.press("disconnect");
   await p.say(YES);
   await p.go(SOUTH);
-  expect([p.has("one-key-back"), p.jobs()]).toStrictEqual([[false], ["south:big", TALKING, "south", undefined]]);
+  expect([p.has("toast-undo"), p.jobs()]).toStrictEqual([[false], ["south:big", TALKING, "south", undefined]]);
   await p.press("one-key listens");
   await p.press("one-key thinks");
   expect(p.jobs()).toStrictEqual([null, TALKING, undefined, undefined]);
@@ -175,13 +176,13 @@ test("a job another service took over does not go back to one without its key: n
 test("a key pasted again starts afresh: nothing from before Disconnect can be undone", async () => {
   const p = await start();
   await p.press("stop-using");
-  expect(p.has("one-key-back")).toEqual([true]);
+  expect(p.has("toast-undo")).toEqual([true]);
   await p.press("disconnect");
   await p.say(YES);
   p.setKey(NORTH, "present");
   await p.m.controller.load();
   await tick();
-  expect(p.has("disconnect", "one-key-back", "one-key-put-back")).toEqual([true, false, false]);
+  expect(p.has("disconnect", "toast-undo", "one-key-put-back")).toEqual([true, false, false]);
 });
 
 test("a switch pressed while the key is being deleted gives no job back to the service, even if the key stays", async () => {
@@ -307,8 +308,8 @@ test("Stop using is one save: every job and the tasks go, the key and the models
   await p.press("stop-using");
   expect([p.sent, p.jobs()]).toStrictEqual([["save"], [null, null, undefined, undefined]]);
   expect(p.engine.get().myModels).toEqual([{ ref: BIG, name: "North Big", tasks: false }, { ref: TALKING, name: "Sonnet" }, { ref: SMALL, name: "North Small", paused: true }]);
-  expect([p.note("said"), p.has("stop-using", "disconnect")]).toEqual(["Northwind is not used now. Sonnet answers you and remembers for you. Listening and speaking went back to this Mac.", [false, true]]);
-  await p.press("one-key-back");
+  expect([p.said(), p.has("stop-using", "disconnect")]).toEqual(["Northwind is not used now. Sonnet answers you and remembers for you. Listening and speaking went back to this Mac.", [false, true]]);
+  await p.press("toast-undo");
   expect(JSON.parse(JSON.stringify(p.engine.get()))).toEqual(JSON.parse(JSON.stringify(before)));
 });
 
@@ -494,10 +495,10 @@ test("no Undo gives a job to a server that was removed, even one Engine knows fr
   v.catalog.localServers = [{ name: "ollama", label: "Ollama", ...v.settings.endpoints["ollama"]! }];
   const p = await start(v, { at: SOUTH });
   await p.press("one-key thinks");
-  expect(p.has("one-key-back")).toEqual([true]);
+  expect(p.has("toast-undo")).toEqual([true]);
   await p.go("compat:ollama");
   await p.press("endpoint-remove-ollama");
   await p.say("Remove");
   await p.go(SOUTH);
-  expect([p.has("one-key-back"), Object.hasOwn(p.engine.get().endpoints, "ollama")]).toEqual([[false], false]);
+  expect([p.has("toast-undo"), Object.hasOwn(p.engine.get().endpoints, "ollama")]).toEqual([[false], false]);
 });

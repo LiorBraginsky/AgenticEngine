@@ -1,6 +1,6 @@
 import { block, row } from "./dom.js";
 import { logsRow } from "./logs-row.js";
-import { openButton } from "./open-button.js";
+import { openRow } from "./open-button.js";
 
 export interface AboutDeps {
   version: () => Promise<string>;
@@ -17,7 +17,7 @@ export function mountAbout(host: HTMLElement, deps: AboutDeps): Promise<void> {
   host.replaceChildren(block("This app", [
     row("version", value),
     logsRow(deps.openLogs),
-    row("advanced", openButton("Open", deps.openAdvanced), "For developers: a model for each job, the test agent, the activity log."),
+    openRow("advanced", { onClick: deps.openAdvanced, hint: "For developers: a model for each job, the test agent, the activity log." }),
     deps.more ?? null,
   ]));
   return deps.version().then(

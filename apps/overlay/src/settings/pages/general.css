@@ -1,5 +1,6 @@
 .st-lead { margin-top: calc(6px - var(--ds-space-7)); color: var(--ds-text-2); }
 .st-shell .ds-btn.st-open { gap: 6px; padding: 0; color: var(--ds-text-2); font-weight: 400; }
+.st-goes { flex: none; display: flex; align-items: center; gap: 6px; margin-left: var(--ds-press-gap); color: var(--ds-text-2); font-size: var(--ds-text-small); }
 .st-open[aria-expanded="true"] .ds-icon { transform: rotate(90deg); }
 .st-about-version { font-size: var(--ds-text-ctl); color: var(--ds-text-2); font-variant-numeric: tabular-nums; }
 .hotkeys > .hint { margin-top: 14px; text-align: center; }
@@ -14,6 +15,7 @@
 .hotkey-cell .hint.error { color: var(--ds-bad); }
 .hotkey-cell .hint.error:empty { display: none; }
 .hotkey { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 54px; max-width: 100%; padding: 4px; border: 0; border-radius: var(--ds-radius-window); background: transparent; color: var(--ds-text); font: 500 var(--ds-text-ctl)/1.3 var(--ds-font); }
+.hotkey:hover .ds-key { box-shadow: 0 0 0 1.5px var(--ds-accent); }
 .hotkey .ds-keys { flex-wrap: wrap; justify-content: center; gap: 5px; }
 .hotkey .ds-key { min-width: 46px; height: 46px; padding: 0 14px; border-radius: var(--ds-radius-group); font-size: var(--ds-text-large); color: var(--ds-text); }
 .hotkey.recording { padding: 4px 14px; outline: 2px solid var(--ds-accent); outline-offset: 1px; }

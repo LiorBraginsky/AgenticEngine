@@ -39,7 +39,7 @@ function toast(ui: UiState, cb: Callbacks): HTMLElement {
     if (t.kind === "saved") box.appendChild(button("Undo", { kind: "plain", tight: true, onClick: () => cb.undo(), attrs: { name: "toast-undo", "data-action": "undo" } }));
     if (t.discard) box.appendChild(button("Discard", { kind: "danger", size: "small", onClick: () => cb.discard(), attrs: { "data-action": "discard" } }));
   }
-  if (ui.issues.length) {
+  if (ui.issues.length && t?.own === undefined) {
     box.appendChild(h("ul", { className: "issues", attrs: { "data-issues": "" } }, ui.issues.map((i) => h("li", { text: i }))));
   }
   box.hidden = !t && !ui.issues.length;
@@ -76,11 +76,22 @@ function keepInSight(root: HTMLElement, notice: HTMLElement, isNewPage: boolean)
 }
 
 export function updateToast(root: HTMLElement, ui: UiState, cb: Callbacks, isNewPage = false): void {
-  const old = root.querySelector("[data-toast]");
-  const next = toast(ui, cb);
+  const old = root.querySelector<HTMLElement>("[data-toast]");
+  const now = toast(ui, cb);
   const held = old?.contains(document.activeElement) === true ? document.activeElement?.getAttribute("name") : undefined;
-  if (old) old.replaceWith(next);
-  else root.appendChild(next);
+  const next = old ?? now;
+  const size = old?.matches(":hover") === true && !now.hidden ? old.getBoundingClientRect() : undefined;
+  if (old === null) root.appendChild(now);
+  else {
+    for (const key of ["kind", "more"]) {
+      if (now.dataset[key] === undefined) delete old.dataset[key];
+      else old.dataset[key] = now.dataset[key];
+    }
+    old.hidden = now.hidden;
+    old.replaceChildren(...now.childNodes);
+    old.style.minWidth = size === undefined ? "" : `${size.width}px`;
+    old.style.minHeight = size === undefined ? "" : `${size.height}px`;
+  }
   keepInSight(root, next, isNewPage);
   if (held === undefined) return;
   const buttons = [...next.querySelectorAll("button")];

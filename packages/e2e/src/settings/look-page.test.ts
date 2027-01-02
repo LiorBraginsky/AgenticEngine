@@ -77,8 +77,8 @@ test("the preview shows every choice of the page before anything is saved, and n
   await s.getByRole("button", { name: "How Engine appears" }).click();
   await pick("Voice only");
   await s.locator("#settings-back").click();
-  await pick("One line");
-  expect([await orb.isVisible(), await asked.isVisible(), await pill.getByText("Two meetings").isVisible()]).toEqual([false, false, true]);
+  expect([await orb.isVisible(), await asked.isVisible(), await pill.getByText("Two meetings").isVisible()]).toEqual([false, true, true]);
+  expect(await s.getByText("One line").count()).toBe(0);
   expect([saved(engine!), await below()]).toEqual([LOOK, distance]);
 }, T);
 

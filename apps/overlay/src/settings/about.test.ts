@@ -35,9 +35,9 @@ test("the Advanced row opens the Advanced page and does not promise servers, whi
 });
 
 const logs = () => host!.querySelector<HTMLElement>('[data-setting="logs"]')!;
-const note = () => logs().querySelector('[data-note="failed"]')?.textContent;
+const note = () => host!.querySelector('[data-note="failed"]')?.textContent;
 
-test("Show logs says in its own row that the folder did not open, and a good try clears it", async () => {
+test("Show logs says under its own row that the folder did not open, and a good try clears it", async () => {
   let opens = false;
   await mount(() => Promise.resolve("0.1.0"), undefined, () => Promise.resolve(opens));
   expect(note()).toBeUndefined();

@@ -1,6 +1,7 @@
 import type { SettingsApiDeps } from "./api.js";
 import { sampleView } from "./fixtures.test-util.js";
 import type { EngineSettings, KeyState, SettingsView } from "./types.js";
+import type { Tell } from "./undo-notice.js";
 
 const base = sampleView();
 const [cloud, compat] = base.catalog.providers;
@@ -69,4 +70,26 @@ export function fakeEngine(view: SettingsView): FakeEngine {
     },
   };
   return e;
+}
+
+export function noticeIn(host: HTMLElement): { tell: Tell; said(): string } {
+  const box = document.createElement("div");
+  box.dataset["toast"] = "";
+  host.append(box);
+  return {
+    tell(notice) {
+      box.replaceChildren();
+      if (notice === null) return;
+      const said = document.createElement("span");
+      said.textContent = notice.text;
+      box.append(said);
+      if (notice.undo === undefined) return;
+      const back = document.createElement("button");
+      back.name = "toast-undo";
+      back.textContent = "Undo";
+      back.addEventListener("click", notice.undo);
+      box.append(back);
+    },
+    said: () => box.querySelector("span")?.textContent ?? "",
+  };
 }

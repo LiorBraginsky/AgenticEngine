@@ -868,6 +868,17 @@ test("parts of a download that was cut off are dropped at start, unless the mode
   expect(ids.filter((id) => existsSync(join(repoDir(dir, repoOf[id]), "blobs", "aaa")))).toEqual([...ids]);
 });
 
+test("parts of a voice that is no longer offered are dropped at start even when it is chosen: no download can finish it", () => {
+  const { repo } = VOICE_MODELS.find((m) => m.id === "holos-uk")!.source!;
+  fakeRepo(dir, repo, { incomplete: true });
+  const at = repoDir(dir, repo);
+  writeFileSync(join(at, ".engine-unfinished"), "");
+  const long = new Date(Date.now() - 60 * 60 * 1000);
+  utimesSync(join(at, "blobs", "bbb.incomplete"), long, long);
+  new VoiceModelLibrary({ env: { HF_HUB_CACHE: dir } }).dropForgottenParts(["holos-uk"]);
+  expect(existsSync(join(at, "blobs", "bbb.incomplete"))).toBe(false);
+});
+
 test("a voice Engine no longer offers is not downloaded, and one that is already on the disk keeps working", async () => {
   const d = manualDownloader();
   const lib = new VoiceModelLibrary({ env: { HF_HUB_CACHE: dir }, downloader: d });

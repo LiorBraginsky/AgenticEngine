@@ -29,7 +29,7 @@ test("a chosen voice Engine no longer offers says so, and has no Try again that 
   expect(slots.slot("uk").querySelector("button")?.hidden).toBe(true);
   const load = (): Promise<VoiceModelsResult> => Promise.resolve({ kind: "ok", view: now });
   const shown = await createFallbackCard("holos-uk", { load, retry: load, leave: () => undefined, onChange: () => undefined, wait: () => new Promise(() => undefined) });
-  expect(shown?.querySelector<HTMLElement>(".rule-note-actions")?.hidden).toBe(true);
+  expect([shown?.querySelector(".rule-note-head")?.textContent, shown?.querySelector(".rule-note-actions")]).toEqual(["macOS speaks for now", null]);
 });
 
 test("a service that stopped is named with its own trouble, and the card says who speaks now", async () => {

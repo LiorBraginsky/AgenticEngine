@@ -154,8 +154,7 @@ export async function createFallbackCard(model: string, deps: FallbackCardDeps):
   };
   const again = button("Try again", { onClick: () => background(press(), "voice/fallback") });
   const actions = el("div", "rule-note-actions", [again]);
-  actions.hidden = isGone(first.view, model);
-  card.append(head, text, problem, actions, closeButton(deps.leave, "Close"));
+  card.append(head, text, problem, ...(isGone(first.view, model) ? [] : [actions]), closeButton(deps.leave, "Close"));
   background(watch(), "voice/fallback");
   return card;
 }

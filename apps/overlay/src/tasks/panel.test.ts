@@ -494,7 +494,7 @@ test("Continue of a task that never began names the AI that rests; one that bega
 
 const strength = (): HTMLElement | null => document.querySelector<HTMLElement>(".tk-thinking .dd-trigger");
 
-test("a task shows how hard it thinks, a choice goes to this task only, and a refused one is said", async () => {
+test("a task shows how hard it thinks, and a choice goes to this task only", async () => {
   const { t } = await opened([task(1, { model: THREE, thinking: "quick" })], idOf(1));
   expect(strength()!.textContent).toBe("Quick");
   strength()!.click();
@@ -506,6 +506,16 @@ test("a task shows how hard it thinks, a choice goes to this task only, and a re
   await flush();
   expect(t.calls).toEqual([["think", idOf(1), "careful"]]);
   expect(strength()!.textContent).toBe("Careful");
+});
+
+test("a strength that could not be saved says so and keeps the old one", async () => {
+  const { t } = await opened([task(1, { model: THREE, thinking: "quick" })], idOf(1));
+  t.works = false;
+  strength()!.click();
+  [...document.querySelectorAll<HTMLElement>(".dd-option")].find((o) => o.textContent?.startsWith("Careful"))!.click();
+  await flush();
+  expect(document.querySelector(".tk-thinking [role=alert]")?.textContent).toBe("That didn’t work. Try again.");
+  expect(strength()!.textContent).toBe("Quick");
 });
 
 test("a task on a model with no choice says so, and gets the choice back with another model", async () => {

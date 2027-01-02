@@ -1,4 +1,4 @@
-import { TASK_MESSAGE_MAX_CHARS, TASK_STATUSES, THINKING_LEVELS, type TaskFailure, type TaskModel, type TaskMode, type TaskStatus, type ThinkingLevel } from "@agentic/contracts";
+import { TASK_MESSAGE_MAX_CHARS, TASK_STATUSES, THINKING_LEVELS, type TaskFailure, type TaskModel, type TaskMode, type TaskRow, type TaskStatus, type ThinkingLevel } from "@agentic/contracts";
 import { z } from "zod";
 import type { ModelToolDef } from "../models/index.js";
 import type { EngineToolPort, EngineToolResult, EngineToolTurn } from "../providers/index.js";
@@ -164,6 +164,7 @@ export interface ConversationToolsDeps {
   mode: () => TaskMode;
   now: () => number;
   modelOf: (task: Task) => TaskModel | undefined;
+  thinkingOf: (task: Task) => TaskRow["thinking"];
   thinksSame: (modelRef: string) => Promise<boolean>;
   named: NamedModelDeps;
   usual: () => UsualModel;
@@ -286,7 +287,9 @@ export class ConversationTools implements EngineToolPort {
     if (task === undefined) return this.unknown();
     const first = this.deps.store.step(task.id, 1);
     if (first?.answer === "deny") return fail("The user did not allow this task. If they want it now, start a new one.");
+    const isPersons = !turn.untrustedSeen && (turn.said ?? "").trim() !== "";
     if (text === "" && thinking !== undefined) {
+      if (!isPersons) return fail("Not changed. Only the user's own words change how hard a task thinks; they can also choose it on the task in the Tasks window.");
       this.deps.runner.think(task.id, thinking);
       return reply({ ok: true, task: shortId(task), ...(await this.strength(this.deps.modelOf(task), thinking)), note: OPEN.includes(task.status) ? "From its next step." : "For when it goes on; this did not continue it." }, "Changed how hard a task thinks");
     }
@@ -294,12 +297,12 @@ export class ConversationTools implements EngineToolPort {
     const outside = afterOutsideText(turn);
     if (outside && (task.status === "stopped" || task.status === "failed")) return fail("Only the user can continue this task now, with Continue in the Tasks window.");
     if (outside && first?.status !== "done") return fail("This task waits for the user's answer on its card, and the card shows its whole text. Nothing can be added to it now.");
-    const isPersons = !turn.untrustedSeen && (turn.said ?? "").trim() !== "";
     if (!isPersons && foldersDenied(this.deps.store.steps(task.id)).length > 0) return fail("Not sent. The user denied this task a folder, so only their own words go to it now. Ask what the task should do; they can also write to it in the Tasks window.");
     const needsCard = this.deps.mode() === "bypass" && outside;
-    if (thinking !== undefined) this.deps.runner.think(task.id, thinking);
+    const level = isPersons && !needsCard ? thinking : undefined;
+    if (level !== undefined) this.deps.runner.think(task.id, level);
     this.deps.runner.message(task.id, { text, urls: addressesIn(turn.said ?? "") }, needsCard);
-    return reply({ ok: true, task: shortId(task), ...(await this.strength(this.deps.modelOf(task), thinking)), ...(needsCard ? { note: "The message waits for the user's answer on a card." } : {}) }, "Wrote to a task");
+    return reply({ ok: true, task: shortId(task), ...(await this.strength(this.deps.modelOf(task), level)), ...(level === thinking ? {} : { thinking: "not changed: only the user's own words change it" }), ...(needsCard ? { note: "The message waits for the user's answer on a card." } : {}) }, "Wrote to a task");
   }
 
   private stop(input: unknown): Answer {
@@ -332,7 +335,8 @@ export class ConversationTools implements EngineToolPort {
   private brief(task: Task): Record<string, unknown> {
     const { id, title, reason } = task;
     const model = this.deps.modelOf(task);
-    return { task: id.slice(0, SHORT_ID), title: visibleText(title), state: this.stateOf(task), ...(model === undefined ? {} : { ai: aiText(model) }), ...(task.thinking === null ? {} : { thinking: task.thinking }), ...(reason === null ? {} : { why: failureOf(reason) }) };
+    const thinking = this.deps.thinkingOf(task);
+    return { task: id.slice(0, SHORT_ID), title: visibleText(title), state: this.stateOf(task), ...(model === undefined ? {} : { ai: aiText(model) }), ...(thinking === undefined ? {} : { thinking }), ...(reason === null ? {} : { why: failureOf(reason) }) };
   }
 
   private stateOf(task: Task): string {

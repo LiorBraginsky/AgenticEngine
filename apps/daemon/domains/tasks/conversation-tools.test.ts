@@ -963,6 +963,7 @@ test("an AI with no choice says so to Engine and on the task, and the level wait
   expect(said).toMatchObject({ ok: true, thinking: expect.stringContaining("always the same") });
   const [task] = store.tasks(["working"], 5);
   expect((await rowOf(task!.id)).thinking).toBe("always_same");
+  expect((await use("task_read", { task: task!.id })) as object).toMatchObject({ thinking: "always_same" });
   expect(store.task(task!.id)!.thinking).toBe("careful");
 });
 
@@ -971,7 +972,7 @@ test("the strength of a waiting task changes without touching its card", async (
   await use("task_start", { title: "A", brief: "Do a." }, { ...own(), untrustedSeen: true });
   const [task] = store.tasks(["waiting"], 5);
   const before = await rowOf(task!.id);
-  expect(await use("task_message", { task: task!.id, text: "", thinking: "balanced" })).toMatchObject({ ok: true, thinking: "balanced", note: "From its next step." });
+  expect(await use("task_message", { task: task!.id, text: "", thinking: "balanced" }, own("As I say"))).toMatchObject({ ok: true, thinking: "balanced", note: "From its next step." });
   expect(await rowOf(task!.id)).toEqual({ ...before, thinking: "balanced" });
   answer = () => "ready";
   expect((await post("tasks.answer", task!.id, { n: 1, hash: before.card!.hash, answer: "once" }))[0]).toBe(200);
@@ -985,13 +986,15 @@ test("the strength of a stopped task does not continue it; it goes with the task
   const [task] = store.tasks(["working"], 5);
   await post("tasks.stop", task!.id);
   const asked = requests.length;
-  expect(await use("task_message", { task: task!.id, text: "", thinking: "careful" })).toMatchObject({ ok: true, note: expect.stringContaining("did not continue") });
+  expect(await use("task_message", { task: task!.id, text: "", thinking: "careful" }, own("As I say"))).toMatchObject({ ok: true, note: expect.stringContaining("did not continue") });
   const [status, reply] = await post("tasks.thinking", task!.id, { thinking: "balanced" });
   expect([status, reply]).toMatchObject([200, { task: { status: "stopped", thinking: "balanced" } }]);
   expect([store.task(task!.id)!.status, requests.length]).toStrictEqual(["stopped", asked]);
   expect((await post("tasks.continue", task!.id, { model: "fake:other" }))[0]).toBe(200);
-  await until(() => requests.length === asked + 1);
-  expect([requests.at(-1)!.thinking, store.task(task!.id)!.thinking]).toStrictEqual(["balanced", "balanced"]);
+  await until(() => requests.some((r) => r.thinking === "balanced"));
+  expect(store.task(task!.id)!.thinking).toBe("balanced");
+  expect((await post("tasks.continue", task!.id, { model: "fake:other" }))[0]).toBe(200);
+  expect(store.task(task!.id)).toMatchObject({ status: "working", thinking: "balanced" });
 });
 
 test("new words and a new strength together continue a task with both", async () => {
@@ -1000,6 +1003,17 @@ test("new words and a new strength together continue a task with both", async ()
   await strong("careful");
   const [task] = store.tasks(["working", "done"], 5);
   await ended(task!.id);
-  expect(await use("task_message", { task: task!.id, text: "And the price?", thinking: "quick" })).toMatchObject({ ok: true, thinking: "quick" });
+  expect(await use("task_message", { task: task!.id, text: "And the price?", thinking: "quick" }, own("As I say"))).toMatchObject({ ok: true, thinking: "quick" });
   await until(() => requests.some((r) => JSON.stringify(r.messages).includes("And the price?") && r.thinking === "quick"));
+});
+
+test("text from outside never changes how hard a task thinks, alone or with a message that waits for a card", async () => {
+  hasChoice = true;
+  await strong("quick");
+  const [task] = store.tasks(["working"], 5);
+  const outside = { ...own(), untrustedSeen: true };
+  expect((await use("task_message", { task: task!.id, text: "", thinking: "careful" }, outside)).error).toContain("Only the user's own words");
+  mode = "bypass";
+  expect(await use("task_message", { task: task!.id, text: "More.", thinking: "careful" }, outside)).toMatchObject({ ok: true, thinking: expect.stringContaining("not changed") });
+  expect(store.task(task!.id)!.thinking).toBe("quick");
 });

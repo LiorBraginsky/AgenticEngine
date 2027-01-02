@@ -33,7 +33,7 @@ import { taskPrompt } from "./task-prompt.js";
 import { TaskServers } from "./task-servers.js";
 import { TaskWork } from "./task-work.js";
 import { alwaysSame, createThinksSame } from "./thinks-same.js";
-import { type AiNames, cut, listRoute, shownModel, taskModel, taskRow, viewRoute } from "./view-routes.js";
+import { type AiNames, cut, listRoute, shownModel, taskModel, taskRow, taskThinking, viewRoute } from "./view-routes.js";
 import { webSearchTool } from "./web-search.js";
 import { openFileRoute, openWrittenMacOS, type OpenWritten } from "./written-file.js";
 
@@ -213,6 +213,10 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
       mode,
       now,
       modelOf: (task) => taskModel(view, task),
+      thinkingOf: (task) => {
+        const model = taskModel(view, task);
+        return model === undefined ? undefined : taskThinking(view, task, model);
+      },
       thinksSame: async (ref) => alwaysSame(deps.model(ref)),
       named,
       usual,

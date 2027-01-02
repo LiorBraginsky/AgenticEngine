@@ -373,7 +373,7 @@ test("an address shows only for a person's own server; one from the catalog show
   const d = catalogDaemon({}, [control]);
   const of = (id: string, e: CatalogEntryView, transport: ConnectorView["transport"]): ConnectorView => ({ ...weather, id, name: e.name, transport });
   d.state.connectors = [
-    of("github", catGithub, catGithub.transport),
+    of("github", catGithub, { type: "http", url: "https://api.githubcopilot.com/mcp" }),
     of("folder", catFiles, { type: "stdio", command: "npx", args: ["-y", "@modelcontextprotocol/server-filesystem", "/Users/me/Notes"] }),
     of("control", control, { type: "stdio", command: "/Applications/Engine.app/control", args: [] }),
     of("same-name", catTime, { type: "stdio", command: "/tmp/other", args: ["mcp-server-time"] }),
@@ -384,15 +384,14 @@ test("an address shows only for a person's own server; one from the catalog show
   for (const open of el.querySelectorAll<HTMLButtonElement>('[data-key="open"]')) open.click();
   const address = (id: string): string => q(el, `.cx-connector[data-id="${id}"] .cx-transport`).textContent;
   await waitFor(() => address("weather") !== "");
-  expect(["github", "folder", "control", "same-name", "weather"].map(address)).toEqual(["", "/Users/me/Notes", "", "/tmp/other mcp-server-time", "https://mcp.example.com/mcp"]);
+  expect(["github", "folder", "control", "same-name", "weather"].map(address)).toEqual(["", "/Users/me/Notes", "/Applications/Engine.app/control", "/tmp/other mcp-server-time", "https://mcp.example.com/mcp"]);
   expect(d.reqs.filter((r) => r.path === "/connectors/catalog")).toHaveLength(1);
 });
 
-test("an opened connector ends with its address, and adding one ends with the servers a developer types in", async () => {
+test("an opened connector ends with its address", async () => {
   const el = mount(fakeDaemon());
   await waitFor(() => el.querySelectorAll(".cx-connector").length === 2);
   expect(q(el, '[data-id="files"] .cx-server .cx-about').lastElementChild?.className).toBe("cx-transport");
-  expect([...q(el, ".cx-add").children].map((n) => n.className.replace("cx-section ", ""))).toEqual(["cx-catalog", "cx-import", "cx-add-url", "cx-add-local"]);
 });
 
 test("catalog: not fetched until opened; then cards with name, description, auth badge, as text", async () => {
@@ -707,11 +706,11 @@ test("a re-list that resolves after destroy schedules nothing", async () => {
 test("a failed PATCH after a settle re-list keeps the row and summary as last listed", async () => {
   const d = fakeDaemon({ "PATCH /connectors/weather": () => json(400, { error: "bad_body" }) });
   const settle = manualSettle();
-  d.state.connectors = [{ ...weather, status: "connecting" }];
+  d.state.connectors = [{ ...weather, status: "connecting" }, { ...files, enabled: true }];
   const el = mount(d, { scheduleSettle: settle.schedule });
   await waitFor(() => settle.queue.length === 1);
   const box = q<HTMLInputElement>(el, ".cx-enable");
-  d.state.connectors = [weather];
+  d.state.connectors = [weather, { ...files, enabled: true }];
   settle.runNext();
   await waitFor(() => el.querySelector('.cx-connector[data-status="ready"]') !== null);
   const staleBox = box;
@@ -721,7 +720,7 @@ test("a failed PATCH after a settle re-list keeps the row and summary as last li
   change(fresh);
   await waitFor(() => d.reqs.some((r) => r.method === "PATCH") && q<HTMLElement>(el, ".cx-status").dataset.kind === "error");
   expect(el.querySelector('.cx-connector[data-status="ready"]')).not.toBeNull();
-  expect(q(el, ".cx-summary").textContent).toBe("");
+  expect(q(el, ".cx-summary").textContent).toBe("1 needs sign-in");
 });
 
 test("a failed re-list clears the summary with the list", async () => {

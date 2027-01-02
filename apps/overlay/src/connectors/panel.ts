@@ -30,12 +30,11 @@ export function summarize(connectors: ConnectorView[]): string {
   return parts.join(" · ");
 }
 
-const BUILT_IN = " (built in)";
+const bare = (url: string): string => url.replace(/\/+$/, "");
 const PARAM = /^\{\{\w+\}\}$/;
 
 function chosenParts(entry: TransportView, mine: TransportView): string[] | undefined {
-  if (entry.type === "http" || mine.type === "http") return entry.type === "http" && mine.type === "http" && entry.url === mine.url ? [] : undefined;
-  if (entry.command.endsWith(BUILT_IN)) return [];
+  if (entry.type === "http" || mine.type === "http") return entry.type === "http" && mine.type === "http" && bare(entry.url) === bare(mine.url) ? [] : undefined;
   const isSame = entry.command === mine.command && entry.args.length === mine.args.length && entry.args.every((arg, i) => PARAM.test(arg) || arg === mine.args[i]);
   return isSame ? mine.args.filter((_, i) => PARAM.test(entry.args[i] ?? "")) : undefined;
 }

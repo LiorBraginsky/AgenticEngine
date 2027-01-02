@@ -16,7 +16,8 @@ export const SETTINGS = [
   { id: "talk-to-engine", name: "Call the orb", page: "general", words: "talk to engine me speak keyboard shortcut hotkey keys voice microphone" },
   { id: "version", name: "Version", page: "general", words: "about update number" },
   { id: "logs", name: "Show logs", page: "general", words: "log files folder finder errors problem report bug debug" },
-  { id: "advanced", name: "Advanced", page: "general", words: "developer expert more" },
+  { id: "activity-log", name: "Activity log", page: "general", words: "who answers you history turns which model time advanced developer expert test agent environment" },
+  { id: "licences", name: "Licences", page: "general", words: "license credits authors open source voices models code" },
   { id: "reset", name: "Reset Engine", page: "general", words: "delete erase clear remove start over data" },
 
   { id: "theme", name: "Theme", page: "look", words: "appearance dark light mode night" },
@@ -69,7 +70,7 @@ export const SETTINGS = [
   { id: "connector-tools", name: "What each connector may do", page: "connectors", words: "permissions allow ask first auto off approve tools" },
   { id: "add-connector", name: "Add a connector", page: "connectors", words: "mcp server url local catalog import browse new" },
 
-  { id: "answers-now", name: "What thinks, listens and speaks", page: "models", words: "the model that answers you now current brain ai llm problem" },
+  { id: "answers-now", name: "What thinks, listens and speaks", page: "models", words: "the model that answers you now current brain ai llm problem model per role for each job" },
   { id: "services", name: "Services", page: "models", words: "and api keys connected connect a service another provider account sign in subscription plan how engine thinks token password secret keychain change delete disconnect stop using what is sent privacy data terms who reads" },
   { id: "connect", name: "Connect a service", page: "models", words: "add another new provider account api key voice speech listens speaks" },
   { id: "mac-models", name: "On this Mac", page: "models", words: "local models thinking listening speaking voice offline private free download remove delete disk space models take storage size gb" },
@@ -89,7 +90,7 @@ export const SETTINGS = [
   { id: "speak-choice", name: "Which voice speaks to you", page: "speaks", words: "speaks with choose switch change speaking voices sound find a voice" },
   { id: "voice-sound", name: "How the voice sounds", page: "speaks", words: "female male accent voice language listen sample speaker" },
 
-  { id: "voice-downloads", name: "Download a voice model", page: "get-voice", words: "get more listening speaking languages credits licence license size gb" },
+  { id: "voice-downloads", name: "Download a voice model", page: "get-voice", words: "get more listening speaking languages size gb" },
 
   { id: "service-list", name: "Services you can connect", page: "connect", words: "provider account api key your own server other compatible" },
 
@@ -104,10 +105,7 @@ export const SETTINGS = [
   { id: "limit-memory", name: "Limit for memory", page: "limits", words: "money budget cost spend facts summaries month" },
   { id: "limit-reached", name: "When a limit is reached", page: "limits", words: "stop pause ask tell money budget over" },
 
-  { id: "role-models", name: "A model for each job", page: "advanced", words: "model per role brain memory fast provider endpoint" },
   { id: "servers", name: "Your own model servers", page: "connect", words: "custom add your own endpoint name base url address type tools local" },
-  { id: "test-agent", name: "Test agent", page: "advanced", words: "developer who answers mock offline real model default" },
-  { id: "activity-log", name: "Activity log", page: "advanced", words: "who answers you history turns which model time" },
 ] as const satisfies readonly Setting[];
 
 export type SettingId = (typeof SETTINGS)[number]["id"];

@@ -39,8 +39,8 @@ test("in General Show in Finder and Open answer a press anywhere in their row", 
   const s = await openPage(e, "general");
   await pressAtLeft(s, s.locator('[data-setting="logs"]'));
   await waitFor("the logs to open", () => opened === 1 || undefined);
-  await pressAtLeft(s, s.locator('[data-setting="advanced"]'));
-  await s.getByRole("heading", { level: 1, name: "Advanced" }).waitFor();
+  await pressAtLeft(s, s.locator('[data-setting="activity-log"]'));
+  await s.getByRole("heading", { level: 1, name: "Activity log" }).waitFor();
 }, T);
 
 test("a hotkey in General answers the pointer", async () => {
@@ -56,7 +56,7 @@ test("a hotkey in General answers the pointer", async () => {
   }
 }, T);
 
-const LIT = [["general", undefined, '[data-setting="advanced"]'], ["models", undefined, '[data-job="listens"]'], ["models", "thinks", ".mm-row"], ["memory", undefined, ".mem-section"]] as const;
+const LIT = [["general", undefined, '[data-setting="activity-log"]'], ["models", undefined, '[data-job="listens"]'], ["models", "thinks", ".mm-row"], ["memory", undefined, ".mem-section"]] as const;
 
 test.each([[640, 480], [960, 640]] as const)("at %i x %i a lit row is rounded, has space beside its words and pushes nothing sideways", async (width, height) => {
   const e = (engine = await startFull());

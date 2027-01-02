@@ -181,10 +181,11 @@ test("the page of looks fits every width of the window", async () => {
   const s = await openLook(LOOK);
   await s.getByRole("button", { name: "How Engine appears" }).click();
   await s.locator(".lk-stage .has-gl canvas").waitFor();
-  for (const width of [640, 761, 840, 921, 960]) {
+  for (const font of ["", "DejaVu Sans, Verdana, sans-serif"]) for (const width of [640, 761, 840, 921, 960]) {
+    await s.evaluate(`document.documentElement.style.setProperty("--ds-font", ${JSON.stringify(font)})`);
     await s.setViewportSize({ width, height: 720 });
     const [list, states, room] = [await s.getByRole("radiogroup", { name: "How Engine appears" }).boundingBox(), await s.getByRole("radiogroup", { name: "Show it" }).boundingBox(), await s.locator(".lk-show").boundingBox()];
-    expect({ width, fits: states!.x >= room!.x && states!.x + states!.width <= room!.x + room!.width }).toEqual({ width, fits: true });
-    expect({ width, apart: states!.x >= list!.x + list!.width || states!.y + states!.height <= list!.y }).toEqual({ width, apart: true });
+    expect({ font, width, fits: states!.x >= room!.x && states!.x + states!.width <= room!.x + room!.width }).toEqual({ font, width, fits: true });
+    expect({ font, width, apart: states!.x >= list!.x + list!.width || states!.y + states!.height <= list!.y }).toEqual({ font, width, apart: true });
   }
 }, T);

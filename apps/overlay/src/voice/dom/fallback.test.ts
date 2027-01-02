@@ -20,6 +20,18 @@ test("the reason names the model and what happened to it", () => {
   expect(fallbackText(view([F]), { ...F, fallback: null }).stands).toBeNull();
 });
 
+test("a chosen voice Engine no longer offers says so, and has no Try again that could never work", async () => {
+  const lost: VoiceFallbackView = { ...F, lang: "uk", model: "holos-uk", why: "not downloaded" };
+  const now: VoiceModelsView = { ...view([lost]), states: { "holos-uk": { state: "missing", bytes: 0 } } };
+  expect(fallbackText(now, lost).reason).toBe("Holos is no longer offered. Pick another voice in Settings.");
+  const slots = createFallbackSlots(() => undefined);
+  slots.update(now);
+  expect(slots.slot("uk").querySelector("button")?.hidden).toBe(true);
+  const load = (): Promise<VoiceModelsResult> => Promise.resolve({ kind: "ok", view: now });
+  const shown = await createFallbackCard("holos-uk", { load, retry: load, leave: () => undefined, onChange: () => undefined, wait: () => new Promise(() => undefined) });
+  expect([shown?.querySelector(".rule-note-head")?.textContent, shown?.querySelector(".rule-note-actions")]).toEqual(["macOS speaks for now", null]);
+});
+
 test("a service that stopped is named with its own trouble, and the card says who speaks now", async () => {
   const cloud: VoiceFallbackView = { ...F, model: "cloud", label: "Northwind", fallback: "kokoro-en", during: "speaking", why: "its limit or credit is used up" };
   const why = (text: string): string => fallbackText(view([cloud]), { ...cloud, why: text }).reason;

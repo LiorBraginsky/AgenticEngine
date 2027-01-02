@@ -2,7 +2,7 @@ import { VOICE_LIBRARIES } from "@agentic/contracts";
 import { background } from "../lifecycle/background.js";
 import type { VoiceModelsResult } from "../settings/api.js";
 import type { ModelState, VoiceModelsView } from "../settings/types.js";
-import { isBusy } from "../settings/voice/load.js";
+import { isBusy, isGone } from "../settings/voice/load.js";
 
 export interface VoiceModelsApi {
   load(): Promise<VoiceModelsResult>;
@@ -25,7 +25,7 @@ export interface Part {
 
 const isHere = (s: ModelState | undefined): boolean => s?.state === "installed" || s?.state === "builtin";
 
-export const allHere = (view: VoiceModelsView, ids: readonly string[]): boolean => ids.every((id) => isHere(view.states[id]));
+export const allHere = (view: VoiceModelsView, ids: readonly string[]): boolean => ids.every((id) => isHere(view.states[id]) || isGone(view, id));
 
 export function sizeMb(view: VoiceModelsView, id: string): number {
   if (view.states[id]?.state === "builtin") return 0;

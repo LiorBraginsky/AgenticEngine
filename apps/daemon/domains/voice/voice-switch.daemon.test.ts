@@ -199,17 +199,17 @@ describe("/voice follows Settings → Voice and language", () => {
     const pid = hub.stats().workerPid;
     expect(pid).toBeDefined();
 
-    await setVoice(true, { mode: "manual", tts: { languages: { en: "pokka", uk: "holos-uk" } } });
-    await waitFor("a voice chosen during the talk to load once it is here", () => hub.voiceHealth().loaded.includes("holos-uk"));
+    await setVoice(true, { mode: "manual", tts: { languages: { en: "kokoro-en", uk: "pokka" } } });
+    await waitFor("a voice chosen during the talk to load once it is here", () => hub.voiceHealth().loaded.includes("kokoro-en"));
     expect(asked).toHaveLength(5);
 
-    await setVoice(true, { mode: "manual", tts: { languages: { en: "zonos3-mini", uk: "holos-uk" } } });
+    await setVoice(true, { mode: "manual", tts: { languages: { en: "zonos3-mini", uk: "pokka" } } });
     await waitFor("the next voice to start downloading", () => asked.length === 6);
     library.stop("zonos3-mini");
     await library.settled();
     await new Promise<void>((r) => setImmediate(r));
     expect(hub.voiceHealth().fallbacks).toEqual([]);
-    await setVoice(true, { mode: "manual", tts: { languages: { en: "pokka", uk: "holos-uk" } } });
+    await setVoice(true, { mode: "manual", tts: { languages: { en: "kokoro-en", uk: "pokka" } } });
 
     await setVoice(false);
     const { code } = await v.closed;

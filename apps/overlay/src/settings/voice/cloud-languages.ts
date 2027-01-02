@@ -8,6 +8,7 @@ import { cloudOf, isUnlisted, ownRowLanguages, textGoesTo, unlistedNote } from "
 import type { Screen } from "./live.js";
 import { loadControl, modelNote } from "./load-control.js";
 import { inUse, tile } from "./menu.js";
+import { isOffered } from "./load.js";
 import { labelOf, languageName } from "./models-text.js";
 
 export function cloudLanguages(s: Screen): HTMLElement[] {
@@ -27,7 +28,7 @@ export function cloudLanguages(s: Screen): HTMLElement[] {
       s.edit((voice) => speakHere(voice, lang, id), `menu ${key}`);
       if (id !== null) s.fetch([id]);
     };
-    const locals = (): PickRow[] => rankFor(s.view.catalog.voiceModels, lang, tableLanguages(s.voice)).map((m): PickRow => ({
+    const locals = (): PickRow[] => rankFor(s.view.catalog.voiceModels, lang, tableLanguages(s.voice)).filter((m) => (isLocal && m.id === model) || isOffered(s.models.view(), m.id)).map((m): PickRow => ({
       id: m.id, label: m.label, lead: "laptop", ...inUse(isLocal && m.id === model), pick: pick(m.id),
       note: modelNote(s, m),
     }));

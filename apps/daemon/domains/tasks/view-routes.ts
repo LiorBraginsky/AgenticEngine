@@ -1,4 +1,4 @@
-import type { TaskMode, TaskModel, TaskPause, TaskRefusal, TaskRow, TasksReply, TaskStepLine, TaskViewReply } from "@agentic/contracts";
+import type { TaskMode, TaskModel, TaskPause, TaskRefusal, TaskRow, TasksReply, TaskStepLine, TaskViewReply, ThinkingLevel } from "@agentic/contracts";
 import type { Handler } from "@agentic/kernel";
 import { basename } from "node:path";
 import { z } from "zod";
@@ -36,6 +36,8 @@ export interface ViewRoutesDeps {
   model?: (task: Task) => Pick<ModelClient, "taskPlan" | "ref"> | undefined;
   move?: Pick<MoveConsent, "card">;
   aiNames?: (modelRef: string) => AiNames;
+  thinking?: () => ThinkingLevel | undefined;
+  thinksSame?: (modelRef: string) => boolean;
 }
 
 export const Targets = z.object({
@@ -84,6 +86,9 @@ function modelNow(deps: Pick<ViewRoutesDeps, "model">, task: Task): string | und
   return client === undefined ? undefined : refKey(client.ref);
 }
 
+export const taskThinking = (deps: Pick<ViewRoutesDeps, "thinking" | "thinksSame">, { thinking }: Task, model: TaskModel): NonNullable<TaskRow["thinking"]> =>
+  deps.thinksSame?.(model.ref) === true ? "always_same" : (thinking ?? deps.thinking?.() ?? "quick");
+
 export function taskRow(deps: ViewRoutesDeps, task: Task): TaskRow {
   const { id, status, reason, retryAt, createdAt, updatedAt, endedAt } = task;
   const away = deps.awayFrom?.(id);
@@ -95,7 +100,7 @@ export function taskRow(deps: ViewRoutesDeps, task: Task): TaskRow {
     title: visibleText(task.title),
     status,
     ...(deps.store.endedNotAllowed(task) ? { notAllowed: true as const } : {}),
-    ...(model === undefined ? {} : { model }),
+    ...(model === undefined ? {} : { model, thinking: taskThinking(deps, task, model) }),
     reason,
     retryAt,
     pausedBy: deps.pausedBy(id),

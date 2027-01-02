@@ -15,7 +15,8 @@ CREATE TABLE IF NOT EXISTS tasks (
   result        TEXT,
   created_at    INTEGER NOT NULL,
   updated_at    INTEGER NOT NULL,
-  ended_at      INTEGER
+  ended_at      INTEGER,
+  thinking      TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks(status, updated_at);
 
@@ -53,10 +54,16 @@ export function databaseFormat(db: Database): number {
   return (db.query("PRAGMA user_version").get() as { user_version: number }).user_version;
 }
 
+function ensureThinkingColumn(db: Database): void {
+  const columns = db.query("PRAGMA table_info(tasks)").all() as { name: string }[];
+  if (!columns.some((c) => c.name === "thinking")) db.exec("ALTER TABLE tasks ADD COLUMN thinking TEXT");
+}
+
 export function prepareTaskTables(db: Database): boolean {
   return db.transaction(() => {
     if (databaseFormat(db) > DATABASE_FORMAT) return false;
     db.exec(TASKS_DDL);
+    ensureThinkingColumn(db);
     return true;
   }).immediate();
 }

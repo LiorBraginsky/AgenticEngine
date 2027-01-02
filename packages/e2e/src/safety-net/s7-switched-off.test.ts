@@ -179,7 +179,7 @@ const TOOLS_ON: Record<string, ToolShape> = {
   projects_list: { args: { query: "string" }, required: [], enums: {}, closed: true },
   rituals_set: { args: { name: "string", purpose: "string", times: "array", days: "array", enabled: "boolean" }, required: ["name"], enums: {}, closed: false },
   rule_save: { args: { rule: "string", quote: "string" }, required: ["rule"], enums: {}, closed: true },
-  task_message: { args: { task: "string", text: "string" }, required: ["task", "text"], enums: {}, closed: false },
+  task_message: { args: { task: "string", text: "string", thinking: "string" }, required: ["task", "text"], enums: { thinking: ["quick", "balanced", "careful"] }, closed: false },
   task_read: { args: { task: "string", from_step: "integer", from_character: "integer" }, required: ["task"], enums: {}, closed: false },
   task_find: {
     args: { query: "string", state: "string", skip: "integer" },
@@ -187,7 +187,7 @@ const TOOLS_ON: Record<string, ToolShape> = {
     enums: { state: ["working", "waiting", "done", "failed", "stopped"] },
     closed: false,
   },
-  task_start: { args: { title: "string", brief: "string", folder: "string", model: "string" }, required: ["title", "brief"], enums: {}, closed: false },
+  task_start: { args: { title: "string", brief: "string", folder: "string", model: "string", thinking: "string" }, required: ["title", "brief"], enums: { thinking: ["quick", "balanced", "careful"] }, closed: false },
   task_stop: { args: { task: "string" }, required: ["task"], enums: {}, closed: false },
 };
 

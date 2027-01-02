@@ -1,4 +1,4 @@
-import type { TaskAnswer, TaskFailure, TaskStatus, TaskStepKind, TaskStepStatus } from "@agentic/contracts";
+import { THINKING_LEVELS, type TaskAnswer, type TaskFailure, type TaskStatus, type TaskStepKind, type TaskStepStatus, type ThinkingLevel } from "@agentic/contracts";
 import type { Database } from "@agentic/kernel";
 import { prepareTaskTables } from "./schema.js";
 import { DONE_BEFORE_CRASH, writeStepText, type StepText } from "./texts.js";
@@ -17,6 +17,7 @@ export interface Task {
   reason: TaskFailure | null;
   modelRef: string | null;
   contextChars: number | null;
+  thinking: ThinkingLevel | null;
   retryAt: number | null;
   result: string | null;
   createdAt: number;
@@ -63,7 +64,8 @@ interface WorkStep {
 export type NewStep = PersonStep | WorkStep;
 
 const TASK_COLUMNS = `id, thread_id AS threadId, title, status, reason, model_ref AS modelRef, context_chars AS contextChars,
-  retry_at AS retryAt, result, created_at AS createdAt, updated_at AS updatedAt, ended_at AS endedAt`;
+  retry_at AS retryAt, result, created_at AS createdAt, updated_at AS updatedAt, ended_at AS endedAt,
+  CASE WHEN thinking IN (${THINKING_LEVELS.map((level) => `'${level}'`).join(",")}) THEN thinking END AS thinking`;
 const STEP_COLUMNS = `task_id AS taskId, n, kind, status, name, call_id AS callId, input, output, ask, ask_hash AS askHash, answer,
   attempts, model_ref AS modelRef, created_at AS createdAt, ended_at AS endedAt`;
 
@@ -74,12 +76,12 @@ export class TaskStore {
     return prepareTaskTables(db) ? new TaskStore(db) : undefined;
   }
 
-  create(task: { threadId: string; title: string; modelRef?: string }, brief: StepText, now: number, briefStatus: "done" | "queued" = "done"): Task {
+  create(task: { threadId: string; title: string; modelRef?: string; thinking?: ThinkingLevel }, brief: StepText, now: number, briefStatus: "done" | "queued" = "done"): Task {
     const id = crypto.randomUUID();
     this.db.transaction(() => {
       this.db
-        .query("INSERT INTO tasks (id, thread_id, title, status, model_ref, created_at, updated_at) VALUES (?, ?, ?, 'working', ?, ?, ?)")
-        .run(id, task.threadId, task.title, task.modelRef ?? null, now, now);
+        .query("INSERT INTO tasks (id, thread_id, title, status, model_ref, thinking, created_at, updated_at) VALUES (?, ?, ?, 'working', ?, ?, ?, ?)")
+        .run(id, task.threadId, task.title, task.modelRef ?? null, task.thinking ?? null, now, now);
       this.addStep(id, { kind: "user", status: briefStatus, said: brief }, now);
     })();
     return this.task(id)!;

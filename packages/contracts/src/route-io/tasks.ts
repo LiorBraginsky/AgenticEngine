@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { THINKING_LEVELS } from "../thinking.js";
 
 export const TASK_STATUSES = ["working", "waiting", "done", "failed", "stopped"] as const;
 export type TaskStatus = (typeof TASK_STATUSES)[number];
@@ -63,6 +64,7 @@ export const TaskRow = z.object({
   status: z.enum(TASK_STATUSES),
   notAllowed: z.literal(true).optional(),
   model: TaskModel.optional(),
+  thinking: z.union([z.enum(THINKING_LEVELS), z.literal("always_same")]).optional(),
   reason: z.enum(TASK_FAILURES).nullable(),
   retryAt: z.number().nullable(),
   pausedBy: z.enum(TASK_PAUSES).nullable().optional(),
@@ -124,6 +126,8 @@ export const TaskAnswerRequest = z.strictObject({ n: z.number().int().positive()
 export type TaskAnswerRequest = z.infer<typeof TaskAnswerRequest>;
 export const TaskContinueRequest = z.strictObject({ model: z.string().min(1).max(300).nullable().optional() });
 export type TaskContinueRequest = z.infer<typeof TaskContinueRequest>;
+export const TaskThinkingRequest = z.strictObject({ thinking: z.enum(THINKING_LEVELS) });
+export type TaskThinkingRequest = z.infer<typeof TaskThinkingRequest>;
 export const TaskMessageRequest = z.strictObject({ text: z.string().trim().min(1).max(TASK_MESSAGE_MAX_CHARS) });
 export type TaskMessageRequest = z.infer<typeof TaskMessageRequest>;
 

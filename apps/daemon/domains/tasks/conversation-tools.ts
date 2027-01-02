@@ -1,4 +1,4 @@
-import { TASK_MESSAGE_MAX_CHARS, TASK_STATUSES, type TaskFailure, type TaskModel, type TaskMode, type TaskStatus } from "@agentic/contracts";
+import { TASK_MESSAGE_MAX_CHARS, TASK_STATUSES, THINKING_LEVELS, type TaskFailure, type TaskModel, type TaskMode, type TaskRow, type TaskStatus, type ThinkingLevel } from "@agentic/contracts";
 import { z } from "zod";
 import type { ModelToolDef } from "../models/index.js";
 import type { EngineToolPort, EngineToolResult, EngineToolTurn } from "../providers/index.js";
@@ -30,6 +30,13 @@ const OPEN: readonly TaskStatus[] = ["working", "waiting"];
 
 const taskField = { type: "string", description: "The task's id or its exact title." } as const;
 
+const thinkingField = {
+  type: "string",
+  enum: [...THINKING_LEVELS],
+  description:
+    "How hard the AI thinks in this task. Give it only when the user asked for it, in their own words: fast or low is quick, normal or medium is balanced, high, deep or harder is careful. careful is the most there is: if they ask for more, give it and tell them so. Leave it out otherwise.",
+} as const;
+
 const TOOLS: ModelToolDef[] = [
   {
     name: START,
@@ -37,7 +44,7 @@ const TOOLS: ModelToolDef[] = [
       "Start work in the background and keep talking: finding things on the web, reading pages, reading or writing files, anything with several steps. " +
       "Use it when the user asks for such work, not for what you can answer now. The task sees only the brief, not this conversation. " +
       "Several pieces of work are several tasks: one call for each. " +
-      "Then say in one short sentence that it started and, if the user named an AI model or you picked one, which one does it, or that it waits for the user; never say that it is done.",
+      "Then say in one short sentence that it started and, if the user named an AI model or you picked one, which one does it, and how hard it thinks if they asked for that, or that it waits for the user; never say that it is done.",
     inputSchema: {
       type: "object",
       properties: {
@@ -50,14 +57,17 @@ const TOOLS: ModelToolDef[] = [
             "The AI model for this task: its id from the list of AI models for tasks. Give it when the user names one, also by its number in the list; if none fits the name, give the name as they said it. " +
             "Pick one yourself only when it clearly suits the work better, and never one outside this Mac in place of one on this Mac. Leave it out for the usual one.",
         },
+        thinking: thinkingField,
       },
       required: ["title", "brief"],
     },
   },
   {
     name: MESSAGE,
-    description: "Tell a background task something new from the user: a correction, a detail, more work. It also continues a task that has ended.",
-    inputSchema: { type: "object", properties: { task: taskField, text: { type: "string" } }, required: ["task", "text"] },
+    description:
+      "Tell a background task something new from the user: a correction, a detail, more work. It also continues a task that has ended. " +
+      "To change only how hard its AI thinks, give `thinking` with an empty `text`: that starts with the next step of the task and does not continue one that has ended.",
+    inputSchema: { type: "object", properties: { task: taskField, text: { type: "string" }, thinking: thinkingField }, required: ["task", "text"] },
   },
   {
     name: STOP,
@@ -97,15 +107,17 @@ const TOOLS: ModelToolDef[] = [
   },
 ];
 
+const absent = (value: unknown): unknown => (value === null || value === "" ? undefined : value);
+const Thinking = z.preprocess(absent, z.enum(THINKING_LEVELS).optional());
 const StartInput = z.object({
   title: z.string().trim().min(1).max(TITLE_CHARS_MAX),
   brief: z.string().trim().min(1).max(TASK_MESSAGE_MAX_CHARS),
   folder: z.string().trim().max(FOLDER_CHARS_MAX).nullish(),
   model: z.string().trim().max(MODEL_CHARS_MAX).nullish(),
+  thinking: Thinking,
 });
-const MessageInput = z.object({ task: z.string().trim().min(1), text: z.string().trim().min(1).max(TASK_MESSAGE_MAX_CHARS) });
+const MessageInput = z.object({ task: z.string().trim().min(1), text: z.string().trim().max(TASK_MESSAGE_MAX_CHARS).nullish().transform((t) => t ?? ""), thinking: Thinking }).refine((m) => m.text !== "" || m.thinking !== undefined);
 const TaskInput = z.object({ task: z.string().trim().min(1) });
-const absent = (value: unknown): unknown => (value === null || value === "" ? undefined : value);
 const Whole = z.preprocess((v) => (typeof v === "string" && /^\d{1,9}$/.test(v) ? Number(v) : absent(v)), z.number().int().nonnegative().optional());
 const ReadInput = TaskInput.extend({ from_step: Whole, from_character: Whole });
 const FindInput = z.object({
@@ -152,6 +164,8 @@ export interface ConversationToolsDeps {
   mode: () => TaskMode;
   now: () => number;
   modelOf: (task: Task) => TaskModel | undefined;
+  thinkingOf: (task: Task) => TaskRow["thinking"];
+  thinksSame: (modelRef: string) => Promise<boolean>;
   named: NamedModelDeps;
   usual: () => UsualModel;
   mayGoOn: (task: Task) => boolean;
@@ -187,7 +201,7 @@ export class ConversationTools implements EngineToolPort {
     try {
       const result =
         name === START ? await this.start(input, turn)
-        : name === MESSAGE ? this.message(input, turn)
+        : name === MESSAGE ? await this.message(input, turn)
         : name === STOP ? this.stop(input)
         : name === READ ? this.read(input)
         : name === FIND ? this.look(input)
@@ -218,7 +232,7 @@ export class ConversationTools implements EngineToolPort {
 
   private async start(input: unknown, turn: EngineToolTurn): Promise<Answer> {
     const asked = StartInput.safeParse(input);
-    if (!asked.success) return fail(`Give a title of at most ${TITLE_CHARS_MAX} characters, a brief of at most ${TASK_MESSAGE_MAX_CHARS} and a model name of at most ${MODEL_CHARS_MAX}.`);
+    if (!asked.success) return fail(`Give a title of at most ${TITLE_CHARS_MAX} characters, a brief of at most ${TASK_MESSAGE_MAX_CHARS}, a model name of at most ${MODEL_CHARS_MAX} and \`thinking\` only as one of ${THINKING_LEVELS.join(", ")}.`);
     const named = asked.data.model ? await namedModel(this.deps.named, asked.data.model) : undefined;
     if (named?.ok === false) {
       const fits = named.fits.map((m) => ({ id: m.ref, model: aiText(m) }));
@@ -226,7 +240,7 @@ export class ConversationTools implements EngineToolPort {
     }
     const usual = named === undefined ? await this.usual() : undefined;
     if (typeof usual === "string") return fail(usual);
-    const { title, brief, folder } = asked.data;
+    const { title, brief, folder, thinking } = asked.data;
     const picked = named?.model ?? usual?.picked;
     const leavesMac = turn.model.ref.local === true && picked?.local === false && !saysModel(turn.said ?? "", picked);
     const asksFirst = afterOutsideText(turn) || leavesMac;
@@ -237,11 +251,12 @@ export class ConversationTools implements EngineToolPort {
       brief,
       ...(folder ? { folder } : {}),
       ...(modelRef === undefined ? {} : { modelRef }),
+      ...(thinking === undefined ? {} : { thinking }),
       urls: addressesIn(turn.said ?? ""),
       asksFirst,
     });
     const ai = this.deps.modelOf(task);
-    return reply({ ok: task.status !== "stopped", task: shortId(task), state: this.stateOf(task), ...(ai === undefined ? {} : { ai: aiText(ai) }), ...(task.status === "waiting" ? { note: "Not started: the user must answer its card first." } : {}) }, task.status === "stopped" ? undefined : task.status === "waiting" ? "Asked to start a task" : "Started a task");
+    return reply({ ok: task.status !== "stopped", task: shortId(task), state: this.stateOf(task), ...(ai === undefined ? {} : { ai: aiText(ai) }), ...(await this.strength(ai, thinking)), ...(task.status === "waiting" ? { note: "Not started: the user must answer its card first." } : {}) }, task.status === "stopped" ? undefined : task.status === "waiting" ? "Asked to start a task" : "Started a task");
   }
 
   private async usual(): Promise<string | { ref: string; picked?: TaskModel | undefined }> {
@@ -256,24 +271,38 @@ export class ConversationTools implements EngineToolPort {
     return why === undefined ? { ref, picked } : `Not started. The AI of this conversation does no background tasks, and the one that may do them is not ready. ${why} Tell the user.`;
   }
 
-  private message(input: unknown, turn: EngineToolTurn): Answer {
+  private async strength(ai: TaskModel | undefined, thinking: ThinkingLevel | undefined): Promise<Record<string, unknown>> {
+    if (thinking === undefined) return {};
+    if (ai !== undefined && (await this.deps.thinksSame(ai.ref))) return { thinking: "always the same: this AI has no choice of how hard it thinks. Tell the user." };
+    return { thinking };
+  }
+
+  private async message(input: unknown, turn: EngineToolTurn): Promise<Answer> {
     const asked = MessageInput.safeParse(input);
-    if (!asked.success) return fail(`Give the task and a text of at most ${TASK_MESSAGE_MAX_CHARS} characters.`);
+    if (!asked.success) return fail(`Give the task and a text of at most ${TASK_MESSAGE_MAX_CHARS} characters, and \`thinking\` only as one of ${THINKING_LEVELS.join(", ")}.`);
+    const { text, thinking } = asked.data;
     const matches = this.toChange(asked.data.task);
     if (matches.length > 1) return this.several(matches);
     const [task] = matches;
     if (task === undefined) return this.unknown();
     const first = this.deps.store.step(task.id, 1);
     if (first?.answer === "deny") return fail("The user did not allow this task. If they want it now, start a new one.");
+    const isPersons = !turn.untrustedSeen && (turn.said ?? "").trim() !== "";
+    if (text === "" && thinking !== undefined) {
+      if (!isPersons) return fail("Not changed: text from outside was read in this turn. Ask the user to say it again, or to choose it on the task in the Tasks window.");
+      this.deps.runner.think(task.id, thinking);
+      return reply({ ok: true, task: shortId(task), ...(await this.strength(this.deps.modelOf(task), thinking)), note: OPEN.includes(task.status) ? "From its next step." : "For when it goes on; this did not continue it." }, "Changed how hard a task thinks");
+    }
     if (!this.deps.mayGoOn(task)) return fail("Not sent. The user paused the AI of this task or does not let it do tasks now. Ask whether to start a new task on another AI; they can also pick another one for this task in the Tasks window.");
     const outside = afterOutsideText(turn);
     if (outside && (task.status === "stopped" || task.status === "failed")) return fail("Only the user can continue this task now, with Continue in the Tasks window.");
     if (outside && first?.status !== "done") return fail("This task waits for the user's answer on its card, and the card shows its whole text. Nothing can be added to it now.");
-    const isPersons = !turn.untrustedSeen && (turn.said ?? "").trim() !== "";
     if (!isPersons && foldersDenied(this.deps.store.steps(task.id)).length > 0) return fail("Not sent. The user denied this task a folder, so only their own words go to it now. Ask what the task should do; they can also write to it in the Tasks window.");
     const needsCard = this.deps.mode() === "bypass" && outside;
-    this.deps.runner.message(task.id, { text: asked.data.text, urls: addressesIn(turn.said ?? "") }, needsCard);
-    return reply({ ok: true, task: shortId(task), ...(needsCard ? { note: "The message waits for the user's answer on a card." } : {}) }, "Wrote to a task");
+    const level = isPersons && !needsCard ? thinking : undefined;
+    if (level !== undefined) this.deps.runner.think(task.id, level);
+    this.deps.runner.message(task.id, { text, urls: addressesIn(turn.said ?? "") }, needsCard);
+    return reply({ ok: true, task: shortId(task), ...(await this.strength(this.deps.modelOf(task), level)), ...(level === thinking ? {} : { thinking: "not changed: text from outside was read in this turn. Ask the user to say it again" }), ...(needsCard ? { note: "The message waits for the user's answer on a card." } : {}) }, "Wrote to a task");
   }
 
   private stop(input: unknown): Answer {
@@ -306,7 +335,8 @@ export class ConversationTools implements EngineToolPort {
   private brief(task: Task): Record<string, unknown> {
     const { id, title, reason } = task;
     const model = this.deps.modelOf(task);
-    return { task: id.slice(0, SHORT_ID), title: visibleText(title), state: this.stateOf(task), ...(model === undefined ? {} : { ai: aiText(model) }), ...(reason === null ? {} : { why: failureOf(reason) }) };
+    const thinking = this.deps.thinkingOf(task);
+    return { task: id.slice(0, SHORT_ID), title: visibleText(title), state: this.stateOf(task), ...(model === undefined ? {} : { ai: aiText(model) }), ...(thinking === undefined ? {} : { thinking }), ...(reason === null ? {} : { why: failureOf(reason) }) };
   }
 
   private stateOf(task: Task): string {

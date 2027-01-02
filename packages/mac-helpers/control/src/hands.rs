@@ -14,7 +14,8 @@ use crate::calls::{Answered, Call, Failed, Look, StepIs, Target};
 use crate::drafts::{Drafts, Field};
 use crate::forward::{app_of, comes_forward, wait_until};
 use crate::input;
-use crate::listing::{change, element_id, listing, names, only_looks_up, same_name, Change, Name};
+use crate::edits::Where;
+use crate::listing::{LISTED_CHARS, MAX_SHOWN, change, element_id, listing, names, only_looks_up, same_name, Change, Name};
 use crate::page::went_out;
 use crate::place::Line;
 use crate::rpc::{foreseen, working_at};
@@ -37,8 +38,6 @@ const CHANGED: &str = "Nothing was done. The window has changed since you read i
 const ACT_WITHIN: Duration = Duration::from_secs(20);
 const TOO_LATE: &str = "Nothing was done. The app answers too slowly right now: call read_window and try again.";
 const ELSEWHERE: &str = "Nothing was done. The app is open, but its window did not come to the front: it is on another desktop or hidden, and macOS did not switch to it. Say that to the user and ask them to click the app in the Dock; then go on. macOS switches by itself when \"When switching to an application, switch to a Space with open windows for the application\" is on in System Settings, Desktop & Dock.";
-const LISTED_CHARS: usize = 200;
-const MAX_SHOWN: usize = 4_000;
 
 type Done = Result<Did, Failed>;
 
@@ -95,6 +94,7 @@ struct ThisCall {
     just_read: Option<(Shown, Instant)>,
     sent_from: Option<Sent>,
     is_on_now: bool,
+    replaced: String,
 }
 
 struct Sent {
@@ -202,7 +202,10 @@ impl Hands {
             Call::PressEnterFinal { app, name, element, text } => self.press_enter(&Target { app, name, element }, Some(&text), this),
             Call::LookFinal { app, name, element, text } => self.look_final(&Target { app, name, element }, text.is_some(), this),
             Call::PressSamePlace { app, name, element, text, place } => self.press_same_place(&Target { app, name, element }, text.as_deref(), &place, this),
-            Call::TypeText { app, name, element, text, replace, take } => self.type_text(&Target { app, name, element }, &text, replace, take, this),
+            Call::TypeText { app, name, element, text, replace, at_end, old_text, take } => {
+                let at = old_text.as_deref().map_or(if replace { Where::All } else if at_end { Where::End } else { Where::Cursor }, Where::InPlaceOf);
+                self.type_text(&Target { app, name, element }, &text, at, take, this)
+            }
             Call::Scroll { app, name, element, direction, pages } => self.scroll(&Target { app, name, element }, direction, pages.unwrap_or(1), this),
             Call::InPlan(step, _) => self.carry_out(*step, this),
         }
@@ -211,7 +214,7 @@ impl Hands {
     fn told(&mut self, done: Done, held_in: Option<i32>, this: &mut ThisCall) -> Result<String, Failed> {
         match done {
             Ok(Did::Said(text)) => Ok(text),
-            Ok(Did::Acted(what, pid) | Did::Unsure(what, pid)) => Ok(format!("{what} {}", self.after(pid, this))),
+            Ok(Did::Acted(what, pid) | Did::Unsure(what, pid)) => Ok(format!("{what}{} {}", std::mem::take(&mut this.replaced), self.after(pid, this))),
             Err(Failed { code: "window_changed", why }) => {
                 let same_app = held_in.is_some() && front(&self.ignored).map(|f| f.pid) == held_in;
                 let now = if same_app { self.read().map_or_else(|e| e.why, |text| format!("This is how it looks now.\n{text}")) } else { "Call read_window to see what is in front now.".into() };
@@ -330,6 +333,12 @@ impl Hands {
             Place::At(rects) => rects.first().copied().ok_or_else(|| Failed::new("out_of_sight", "Nothing was done. This element is scrolled out of sight: scroll to it first.")),
             Place::Covered | Place::Gone => Err(changed()),
         }
+    }
+
+    fn shown(&self, held: &Held) -> String {
+        let nodes = self.readings.iter().find(|r| std::ptr::eq(&r.sight, held.sight)).map_or(&[][..], |r| &r.nodes);
+        let lines = nodes.iter().filter(|node| node.parent == Some(held.n) && node.role == "paragraph").map(|node| node.value.as_str());
+        std::iter::once(held.node.value.as_str()).chain(lines).collect::<Vec<_>>().join("\n")
     }
 
     fn touches(&self, held: &Held, this: &mut ThisCall) {

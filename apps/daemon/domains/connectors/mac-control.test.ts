@@ -549,6 +549,15 @@ test("what the user asked for is done and sent without a card, also after outsid
   expect(await again.call("press_enter_final", TEXT)).toContain("say yes");
 });
 
+test("the check before a send is told which part of a draft was corrected", async () => {
+  judged(() => ({ does: "sends", line: "Ann" }));
+  const { about } = asks(true, true);
+  const { call } = await asking("write Ann that I come at 5, not at 4");
+  await call("type_text", { ...TEXT, text: "5", old_text: "4" });
+  await call("press_final", IN_CHAT);
+  expect(about.at(-1)?.wrote).toEqual([{ app: "Chats", field: "Message", text: "5", in_place_of: "4" }]);
+});
+
 test("what the user did not ask for takes a yes each time, and a yes to one send allows no other", async () => {
   judged(() => ({ does: "sends", line: "Ann" }));
   asks(false, false);

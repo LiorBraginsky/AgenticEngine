@@ -9,11 +9,12 @@ import { resultText } from "./results.js";
 import { Texts, type Written } from "./texts.js";
 import type { Work } from "./work.js";
 
-const Where = z.object({ app: z.string().catch(""), name: z.string().catch(""), window: z.string().catch(""), text: z.string().catch(""), replace: z.boolean().catch(false) });
+const Where = z.object({ app: z.string().catch(""), name: z.string().catch(""), window: z.string().catch(""), text: z.string().catch(""), replace: z.boolean().catch(false), old_text: z.string().catch("") });
+const REPLACED_SHOWN = 200;
 const whereIn = (call: ApprovedCall): z.infer<typeof Where> => Where.parse(call.arguments);
 const writtenIn = (call: ApprovedCall): Written | undefined => {
-  const { app, name, text, replace } = whereIn(call);
-  return text === "" ? undefined : { app, field: name, text, ...(replace ? { in_place_of_all_before: true as const } : {}) };
+  const { app, name, text, replace, old_text } = whereIn(call);
+  return text === "" ? undefined : { app, field: name, text, ...(replace ? { in_place_of_all_before: true as const } : {}), ...(old_text === "" ? {} : { in_place_of: old_text.length > REPLACED_SHOWN ? `${old_text.slice(0, REPLACED_SHOWN)}…` : old_text }) };
 };
 type SoFar = ReturnType<Texts["soFar"]>;
 const printOf = ({ look, lines, holds }: SeenPlace, place: SendPlace | undefined): string => JSON.stringify(place ? [place.id, lines.some(({ id }) => id === place.id), holds] : [look, lines, holds]);

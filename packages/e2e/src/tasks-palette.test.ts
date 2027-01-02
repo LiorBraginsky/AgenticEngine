@@ -438,3 +438,26 @@ test("each task shows the AI that does it, and a running one can go on with anot
   expect(state.sent).toEqual([{ path: "continue", body: { model: "google:gemini-3.8-flash" } }]);
   await e.shot(page, "palette-task-ai");
 }, T);
+
+test("in the palette a person makes one task think harder: only this is sent, and the task shows it", async () => {
+  const { e, page, state } = await palettePage();
+  const model = { ref: "aa:one", name: "Claude Opus 5.6", service: "Claude", local: false };
+  let thinking: TaskRow["thinking"] = "quick";
+  state.rows = () => [row(OTHER, "Plan the trip to Lviv", { model, thinking })];
+  await focusWindow(page);
+  await page.getByRole("option", { name: /^Tasks/ }).click();
+  await page.getByText("Plan the trip to Lviv").click();
+  const chip = page.getByRole("combobox", { name: /^How hard it thinks/ });
+  await chip.click();
+  await page.getByText("Only for this task. Starts with its next step.").waitFor();
+  await e.shot(page, "palette-strength");
+  thinking = "careful";
+  await page.getByRole("option", { name: /^Careful/ }).click();
+  await waitFor("the level to be sent", () => state.sent.length === 1 || undefined);
+  expect(state.sent).toEqual([{ path: "thinking", body: { thinking: "careful" } }]);
+  await page.getByRole("combobox", { name: "How hard it thinks: Careful" }).waitFor();
+  thinking = "always_same";
+  await page.getByText("Always thinks the same").waitFor();
+  expect(await chip.count()).toBe(0);
+  await e.shot(page, "palette-strength-same");
+}, T);

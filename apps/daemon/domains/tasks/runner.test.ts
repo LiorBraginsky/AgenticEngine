@@ -1115,3 +1115,32 @@ describe("while the system holds back a folder", () => {
     expect([t.runner.pausedBy(id), t.runner.awayFrom(id)]).toStrictEqual([null, undefined]);
   });
 });
+
+test("a new strength reaches the next step: the one in progress goes on, and the task's own level wins over the one in Settings", async () => {
+  const asked = gate();
+  const held = gate();
+  const levels: unknown[] = [];
+  let isCancelled = false;
+  const t = setup(
+    [
+      async function* (req, signal) {
+        levels.push(req.thinking);
+        asked.open();
+        await held.opened;
+        isCancelled = signal?.aborted === true;
+        yield* call("read");
+      },
+      async function* (req) {
+        levels.push(req.thinking);
+        yield* text("the report");
+      },
+    ],
+    { thinking: () => "balanced" },
+  );
+  const id = t.start();
+  await asked.opened;
+  expect(t.runner.think(id, "careful")).toBe(true);
+  held.open();
+  expect((await t.settled(id)).status).toBe("done");
+  expect([levels, isCancelled]).toStrictEqual([["balanced", "careful"], false]);
+});

@@ -110,6 +110,18 @@ describe("the parts", () => {
     expect(Object.values(colours(look([...many, ...now], "service", "month"))).toSorted()).toStrictEqual(["other/1", "other/2", "other/3"]);
   });
 
+  test("no two parts shown together look the same, however many models and companies there were in the year", () => {
+    const old = Array.from({ length: 9 }, (_, i) => row("2026-06-01", { provider: i < 4 ? "north" : `p${i}`, model: `old${i}`, usd: 100 - i }));
+    const now = Array.from({ length: 5 }, (_, i) => row("2026-12-31", { provider: "north", model: `new${i}`, usd: 5 - i }));
+    const apart = Array.from({ length: 5 }, (_, i) => row("2026-12-31", { provider: `late${i}`, model: `late${i}`, usd: 5 - i }));
+    for (const rows of [[...old, ...now], [...old, ...apart]]) {
+      for (const by of ["model", "service"] as const) {
+        const seen = look(rows, by, "month").paid.map(colour);
+        expect({ by, twice: seen.filter((c, i) => seen.indexOf(c) !== i) }).toEqual({ by, twice: [] });
+      }
+    }
+  });
+
   test("one model from two places is two models, told apart by the place", () => {
     const s = look([row("2026-12-31", { usd: 2 }), row("2026-12-31", { provider: "compat", endpoint: "mine" })], "model", "month");
     expect(s.paid.map((p) => p.name)).toStrictEqual(["m, p", "m, mine"]);

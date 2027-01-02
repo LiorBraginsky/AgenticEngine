@@ -98,6 +98,18 @@ function coloursOf(rows: readonly UsageDayRow[], keyOf: (r: UsageDayRow) => stri
   }));
 }
 
+function toldApart(shown: readonly string[], colours: ReadonlyMap<string, Colour>): Map<string, Colour> {
+  const taken = new Set<string>();
+  const mark = ({ tone, shade }: Colour): string => `${tone} ${shade}`;
+  return new Map(shown.map((key): [string, Colour] => {
+    const own = colours.get(key) ?? OTHERS;
+    const all = Array.from({ length: SHADES }, (_, i): Colour => ({ tone: own.tone, shade: (own.shade + i) % SHADES }));
+    const colour = all.find((c) => !taken.has(mark(c))) ?? own;
+    taken.add(mark(colour));
+    return [key, colour];
+  }));
+}
+
 function named(rows: ReadonlyMap<string, readonly UsageDayRow[]>, by: SpendBy, names: SpendNames): SpendPart[] {
   const parts = [...rows].flatMap(([key, own]): SpendPart[] => {
     const first = own[0];
@@ -139,7 +151,7 @@ export function spendingOf(rows: readonly UsageDayRow[], { by, span, now, names 
   const priced = parts.filter((p) => p.sum.usd !== null);
   const shown = priced.slice(0, TONES.length);
   const rest = priced.slice(TONES.length);
-  const colours = coloursOf(rows, KEY[by]);
+  const colours = toldApart(shown.map((p) => p.key), coloursOf(rows, KEY[by]));
   const restKeys = rest.map((p) => p.key);
   const other = rest.length === 0 ? [] : [paid({ key: "other", name: OTHER, service: "", sum: sumUsage(restKeys.flatMap((k) => own.get(k) ?? [])) }, OTHERS, restKeys, rest.map((p) => p.name))];
   return { ...seen, paid: [...shown.map((p) => paid(p, colours.get(p.key) ?? OTHERS, [p.key])), ...other], unpriced: parts.filter((p) => p.sum.usd === null) };

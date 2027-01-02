@@ -4,7 +4,7 @@ import { loadSettings, loadUsageDays, type SettingsApiDeps, type UsageDaysResult
 import { block, setting } from "./dom.js";
 import { nameOf } from "./index-of-settings.js";
 import { modelName } from "./my-models.js";
-import { serviceMark, serviceOf, type Service } from "./model-service.js";
+import { OWN_SERVER, serviceMark, serviceOf, type Service } from "./model-service.js";
 import { buildRef } from "./refs.js";
 import { spendingOf, yearStart, type PaidPart, type SpendBy, type Spending, type SpendNames, type SpendPart, type SpendSpan, type SpendTime } from "./spending-sums.js";
 import type { SettingsView } from "./types.js";
@@ -30,7 +30,9 @@ const refOf = (r: UsageRow): string => buildRef({ vendor: r.provider, model: r.m
 function serviceFrom(view: SettingsView | undefined, row: UsageRow): Service {
   const name = sourceName(row, view?.catalog);
   if (row.billing === "local") return { name, local: true };
-  return view === undefined ? { name } : { ...serviceOf(view, refOf(row)), name };
+  if (view === undefined) return { name };
+  const { name: kind, logo } = serviceOf(view, refOf(row));
+  return kind === OWN_SERVER ? { name: kind } : { name, ...(logo === undefined ? {} : { logo }) };
 }
 
 function namesFrom(view: SettingsView | undefined): SpendNames {
@@ -94,7 +96,7 @@ const noPrice = (sum: UsageSum): string => (sum.billings.has("metered") ? "No pr
 
 function legend({ paid, unpriced, all }: Spending, detailed: boolean, markOf: (row: UsageRow) => Element): HTMLElement {
   const line = (part: SpendPart, from: string, mark: HTMLElement, end: readonly string[]): HTMLElement => el("li", "us-line", [
-    el("span", "us-mark", [mark, part.first === undefined ? null : markOf(part.first)]),
+    el("span", "us-mark", [mark, part.first !== undefined ? markOf(part.first) : part.key === "other" ? el("i", "us-blank") : null]),
     el("span", "us-name", [part.name, detailed ? el("small", undefined, [`${from} · ${detailOf(part.sum)}`]) : null]),
     ...end.slice(0, -1).map((text) => el("span", "us-share", [text])),
     el("strong", undefined, [end.at(-1)]),
